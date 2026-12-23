@@ -303,6 +303,7 @@ struct Setter {
         case "motionblur": return try toggle("motion blur", k.motionBlur) { $0.motionBlur = $1 }
         case "reversed", "reverse", "backwards":
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions can play backwards.") }
+            if Edits.shown(k).isStill, v.bool == true { call.warn("\(k.label) shows one frame all the time, so “reversed” does nothing there."); return "" }
             // (A speed ramp has its own direction.)
             let t = try toggle("reversed", k.playsBackwards) { _, _ in }
             guard !t.isEmpty, let on = v.bool else { return t }
