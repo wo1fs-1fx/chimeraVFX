@@ -428,6 +428,12 @@ enum Words {
         return LookStore.shared.all.contains { keys.contains(Easing.key($0.name)) } ? nil : name
     }
 
+    /// The look that is meant by the name of an effect: “cinematic”, and also “warm look”, where “warm” alone is a color.
+    static func lookCalled(_ s: String) -> Look? {
+        guard let n = styled(s), !EffectRegistry.shared.all.contains(where: { $0.kind == .filter && isCalled($0, n) }) else { return known(s, [.filter, .audio]) == nil ? look(s) : nil }
+        return anyLook(s)
+    }
+
     private static func isCalled(_ d: EffectDef, _ name: String) -> Bool { let k = forms(name); return k.contains(Easing.key(d.id)) || k.contains(Easing.key(d.name)) }
 
     static let colors: Set<String> = ["black", "white", "gray", "grey", "red", "orange", "yellow", "gold", "green", "teal", "cyan", "blue", "navy", "purple", "violet", "pink", "magenta", "brown", "silver"]
@@ -567,7 +573,7 @@ enum Words {
         let k = Easing.key(word), list = LookStore.shared.all, all = list.filter { $0.origin == .mine } + list.filter { $0.origin == .builtIn }
         func by(_ w: String) -> String? { looksByWord[w] ?? (asked ? looksAskedFor[w] : nil) }
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
-            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? by(w).flatMap({ n in all.first { $0.name == n } }) { return l }
+            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? (by(w) ?? (w == k ? nil : looksAskedFor[w])).flatMap({ n in all.first { $0.name == n } }) { return l }
         }
         guard word.utf8.count < 400, !denies(word) else { return nil }
         // "the Golden Reel look, please"

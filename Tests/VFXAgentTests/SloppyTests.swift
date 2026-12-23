@@ -98,6 +98,14 @@ import VFXCore
             b.ok(["op": "set", "clip": "c1", "scale": value])
             #expect(try point(b, "c1", "scale") == want, "\(value.string())")
         }
+        // A sign for each side. (A list of numbers is how a mirrored picture is stored.)
+        for (value, want) in [("100%", Vec2(100, 100)), ("+20%, +20%", Vec2(120, 120)), (.array(["-20%", "-20%"]), Vec2(100, 100)), (.object(["x": "+10", "y": "+10"]), Vec2(110, 110)), ("+=10, +=10", Vec2(120, 120)), ("+10% -20%", Vec2(130, 100)), ("-100, 100", Vec2(-100, 100)), (.array([-50, -50]), Vec2(-50, -50))] as [(JSON, Vec2)] {
+            let r = b.ok(["op": "set", "clip": "c1", "scale": value])
+            #expect(try point(b, "c1", "scale") == want, "\(value.string()): \(r.all)")
+        }
+        #expect(b.ok(["op": "set", "clip": "c2", "scale": "+20%, +20%"]).warnings == ["“scale”: “+20%” was read as a change, 100% + 20% = 120%. To set it to 20% write “20%”."])
+        b.ok(["op": "set", "clip": "c2", "position": "10, 10"]); b.ok(["op": "set", "clip": "c2", "position": "+=10, -=30"])
+        #expect(try point(b, "c2", "position") == Vec2(20, -20))
         // Times and lengths, as trim has them.
         for (value, start, end) in [(["duration": "+1"], 1, 5), (["length": "-50%"], 1, 3), (["start": "+0.5"], 1.5, 3.5), (["end": "-1"], 1.5, 2.5)] as [(JSON, Double, Double)] {
             b.ok(["op": "set", "clip": "c4", "set": value])

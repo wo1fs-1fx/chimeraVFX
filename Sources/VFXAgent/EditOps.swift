@@ -286,6 +286,9 @@ enum Editing {
         let kinds = ["effect": ["effect", "effects", "filter", "filters", "fx"], "look": ["look", "colorlook", "grade", "colorgrade", "lut"], "transition": ["transition"], "motion": ["motion", "animation"], "stack": ["stack", "effectstack"], "style": ["style", "vibe"]]
         var all = rest.merging(given["set"].map(Call.unpacked)?.object ?? [:]) { a, _ in a }, notes: [String] = [], steps: [[String: JSON]] = []
         guard let batch = Op.find("batch"), !(given["clip"]?.array?.contains { $0.object != nil } ?? false) else { return nil }
+        // {"fade": true}, {"fade": "out"}. (A number is how well a clip can be seen.)
+        let fade = all.keys.contains { ["motion", "animation"].contains(Easing.key($0)) } ? nil : all.keys.first { Easing.key($0) == "fade" && Motion.fade(all[$0]) != nil }
+        if let fade { all["motion"] = Motion.fade(all.removeValue(forKey: fade)).map { .string($0) } }
         let found = kinds.compactMap { kind, names in all.keys.sorted().first { names.contains(Easing.key($0)) && (kind != "style" || isStyle(all[$0])) }.map { (kind: kind, name: $0) } }.sorted { $0.kind < $1.kind }
         // With a place in time the length is that of the clip, otherwise that of the movement or the transition.
         let isPlaced = all.keys.contains { ["start", "starttime", "end", "endtime", "in", "out", "speed"].contains(Easing.key($0)) }, alone = all.count == 1
@@ -316,7 +319,7 @@ enum Editing {
             for (k, w) in all where belongs(k, w) { step[k] = w; all[k] = nil }
             step["op"] = .string(op.name); step[x.kind] = v
             steps.append(step)
-            used.append(x.name); names.append(op.name == "style" ? "the command style" : op.name)
+            used.append(x.kind == "motion" ? fade ?? x.name : x.name); names.append(op.name == "style" ? "the command style" : op.name)
         }
         guard !steps.isEmpty || !found.isEmpty else { return nil }
         if !used.isEmpty { notes.append("\(Read.list(used.map { "“\($0)”" })) \(used.count == 1 ? "isn't a property" : "aren't properties") of a clip, so \(Read.list(names)) \(names.count == 1 ? "was" : "were") used.") }

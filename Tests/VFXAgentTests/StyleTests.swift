@@ -101,7 +101,7 @@ struct StyleTests {
                                   ("c1, c6", "reverb", #"add_effect {"clip": "c1, c6", "effect": "Reverb"}"#), ("c1", "cube", "add_transition {"), ("c1", "follow button", "add_title {"), ("c1", "aurora", #"add_generator {"generator": "Aurora"}"#), ("c1", "clouds", "add_effect {"), ("c1", "clear voice", "list_effects {"),
                                   ("c1", "hue", #"style {"style": "hue shift 90", "clip": "c1"}"#), ("c1", "coarse burlap", #"add_effect {"clip": "c1", "effect": "canvas", "preset": "Coarse Burlap"}"#), ("c1", "white background", #"update_project {"background": "white"}"#), ("c1", "more speed", "“speed”: 0.5"),
                                   ("c1", "4:3", #""settings": {"ratio": "43"}}. The shape of the whole project: update_project {"format": "4:3"}."#), ("c1", "24 fps", #"update_project {"fps": 24}"#), ("c1", "fast cuts", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "cut it in half", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "crop the top", #"set {"clip": "c1", "set": {"cropTop": 10}}"#), ("c1", "crop to 4:5", #"update_project {"format": "4:5"}"#),
-                                  ("c1", "louder", #""set": {"volume": "louder"}"#), ("c1", "faster", #""set": {"speed": 2}"#), ("c6", "cathedral", #"add_effect {"clip": "c6", "effect": "Reverb", "preset": "Cathedral"}"#)] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
+                                  ("c1", "louder", #""set": {"volume": "louder"}"#), ("c1", "minimal lower third", #"add_title {"title": "Clean Line", "#), ("c6", "muted", #"set {"clip": "c6", "set": {"muted": true}}"#), ("c1", "faster", #""set": {"speed": 2}"#), ("c6", "cathedral", #"add_effect {"clip": "c6", "effect": "Reverb", "preset": "Cathedral"}"#)] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
         for (id, words, none) in [("c1", "no movement", "movement"), ("c1", "original colors, no transitions", "look or transition"), ("c2", "no effects, no sound effects", "sound effects"), ("c1", "no silent movie", "Silent Movie"), ("c1", "no crop", "crop"), ("c6", "no reverb", "Reverb")] {
             let was = try b.comp, r = Talk(b, tools: .all).call("style", ["project": "trip", "clip": .string(id), "style": .string(words)])
             #expect(try b.comp == was && r.text.contains("” has no \(none)."), "\(r.text)")
@@ -239,6 +239,11 @@ struct StyleTests {
         k = try style("red glow, black and white").k
         #expect(has(k, "color") == "#000000" && k.effects.map(\.type) == ["outline", "glow", "blackWhite"], "\(k.effects.map(\.type))")
         #expect(try has(style("not bold").k, "weight") == 400 && has(style("bold, no italics").k, "weight") == 700)
+        // The space between them can be less than usual, and it goes without a number.
+        for (words, v) in [("letter spacing: -3", -3), ("wide letter spacing", 20), ("tracking -2", -2), ("uppercase, spaced out", 20), ("letter spacing tight", -4)] as [(String, JSON)] { #expect(try has(style(words).k, "tracking") == v && b.clip(t).effects.count == 3, "\(words)") }
+        b.no(["op": "style", "clip": .string(t), "style": "more letter spacing"], #""set": {"tracking": 6}"#); b.no(["op": "style", "clip": .string(t), "style": "handwriting"], #""set": {"font": "Bradley Hand"}"#)
+        b.no(["op": "style", "clip": .string(t), "style": "typewriter font"], #""set": {"font": "Menlo"}"#); b.no(["op": "style", "clip": .string(t), "style": "minimal lower third"], #""set": {"position": "lower third"}"#)
+        #expect(try style("make the text pop").r.message.contains("the movement Pop.") && style("bouncy").r.message.contains("the movement Bounce Drop.") && b.clip(t).effects.count == 3)
         // The commands for texts have no “style”, but they know that this is one.
         let css = "font: Helvetica; color: #ff0000", n = b.ok(["op": "add_text", "text": "Two", "at": 1, "style": .string(css)])
         #expect(n.warnings.contains { $0.contains("To give it that look: style {\"style\": \"\(css)\", \"clip\": \"\(n.clip)\"}") }, "\(n.all)")

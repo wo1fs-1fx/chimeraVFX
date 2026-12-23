@@ -231,7 +231,7 @@ enum Montage {
         }
         let idle = before.media.filter { m in m.kind != .audio && !isSong(m) && !items.contains { $0.path == m.path } }
         if call.has("media"), !idle.isEmpty, items.count < 4 { call.warn("It only shows what “media” names. The project also has \(Read.list(idle.prefix(8).map(\.label))). For a montage of all of them: \(Show.call("cut_to_beat", ["project": .string(before.id), "replace": true])).") }
-        if call.has("media"), sounds.contains(where: { !isSong($0) }) { call.warn("\(Read.list(sounds.filter { !isSong($0) }.map(\.name))) \(sounds.count == 1 ? "is" : "are") sound and can't be shown.") }
+        if call.has("media"), case let deaf = sounds.filter({ !isSong($0) }), !deaf.isEmpty { call.warn("\(Read.list(deaf.map { "“\($0.name)”" })) \(deaf.count == 1 ? "is" : "are") sound and can't be shown.") }
         guard !items.isEmpty else { throw CommandError("There are no videos or pictures to show. Bring some in with import_media, or name files in “media”.") }
 
         var notes: [String] = [], energy: Energy?, beats: [Double] = [], bars: [Double] = []

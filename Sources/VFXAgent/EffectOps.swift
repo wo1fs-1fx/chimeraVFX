@@ -215,15 +215,21 @@ public enum Effects {
         if k?.kind == .text, kind(name)?.command == "add_text", let k { return "What \(k.label) says is changed by \(Show.call("set", ["clip": .string(k.id), "text": "<the new words>"])). Effects for it: \(Show.call("list_effects", ["query": "glow"]))." }
         let clip = JSON.string(k?.id ?? "<the clip>"), time: [String: JSON] = k.map { ["at": .number($0.start), "duration": .number($0.duration)] } ?? [:]
         if ["background", "backdrop"].contains(Easing.key(name)) {
+            if k?.kind == .audio { return "A sound in the background is a quiet one: \(Show.call("set", ["clip": clip, "volume": 25]))." }
             if k?.kind == .text { return "To put a color behind the words: \(Show.call("set", ["clip": clip, "set": ["boxColor": "navy"]]))." }
             // (Under lane 1 it would go between the clips of the main lane, and under others nobody knows whether there is room.)
             return "To blur what lies behind a person: \(Show.call("add_effect", ["clip": clip, "effect": "backgroundBlur"])).\((k?.lane ?? 0) > 0 ? "" : " To put a color behind the clip: \(Show.call("add_solid", .object(["color": "navy", "lane": .num((k?.lane ?? 0) - 1)].merging(time) { a, _ in a }))).")"
         }
         guard let t = kind(name) else { return nil }
+        if let k {
+            if k.kind == .audio && t.arg == "blend" || [.audio, .adjustment].contains(k.kind) && t.arg == "flip" { return nil }
+            if t.command == "freeze_frame", ![.video, .comp].contains(k.kind) { return "\(k.label) is \(k.article) clip: only videos and groups have frames to hold." }
+            if t.arg == "speed", !k.kind.hasSourceTime { return "\(k.label) is \(k.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead." }
+        }
         var args = [t.arg: t.value]
         switch t.command {
         case "add_text": args.merge(time) { a, _ in a }
-        case "add_clip": if t.names.contains("photo") { args.merge(["at": .number(k?.start ?? 0), "lane": .num((k?.lane ?? 0) + 1), "scale": 32, "position": "bottom right"]) { a, _ in a } }
+        case "add_clip": if t.names.contains("photo") { args.merge(["at": .number(k?.start ?? 0), "lane": .num(max(0, k?.lane ?? 0) + 1), "scale": 32, "position": "bottom right"]) { a, _ in a } }
         case "freeze_frame": args.merge(["clip": clip, "at": .number(k.map { ($0.start + $0.duration / 2).rounded() } ?? 1)]) { a, _ in a }
         default: args.merge(["clip": clip].merging(t.arg == "blend" ? ["blend": .string(name)] : [:]) { a, _ in a }) { $1 }
         }
@@ -1357,7 +1363,7 @@ public enum Effects {
     /// Another look is on these clips than the one that was named. Which one, and the ways to go on: `way` gets the clips and the effect.
     private static func otherLook(_ name: String, _ clips: [Clip], _ way: (_ clip: JSON, _ effect: JSON, _ look: String) -> String) -> CommandError? {
         let on = clips.compactMap { k in k.effects.last { $0.type == ChimeraFX.effect }.map { (clip: k, effect: $0) } }
-        guard Words.known(name, [.filter, .audio]) == nil, let l = Words.look(name), let one = on.first else { return nil }
+        guard let one = on.first, let l = Words.lookCalled(name) else { return nil }
         let there = on.prefix(4).map { "\($0.clip.label) has the look “\(Show.look($0.effect) ?? "?")” (\($0.effect.id))" }
         return CommandError("\(Read.list(there)), not “\(l.name)”. \(way(.string(on.map(\.clip.id).joined(separator: ", ")), .string(on.count == 1 ? one.effect.id : ChimeraFX.effect), l.name))")
     }
@@ -1924,6 +1930,11 @@ public enum Effects {
         }
         if u.object != nil || u.array != nil {
             let whole: JSON = u.array.map { ["format": "chimerafx.look", "version": 2, "name": "Look", "passes": [["name": "Base", "tools": .array($0)]]] } ?? u
+            // {"name": "Teal Punch", "strength": 50} is a look by its name, and how much of it. (With values it is one of its own that is called so.)
+            if let n = whole["name"]?.text, case let o = (whole.object ?? [:]).filter({ $0.key != "name" }), o.keys.allSatisfy({ ["strength", "amount", "intensity"].contains(Easing.key($0)) }) {
+                let l = try look(named: .string(n), note: note)
+                return o.isEmpty ? l : (try ChimeraFX.build(from: .object(try described(["look": .string(l.name), "name": .string(l.name), "strength": o.first?.value ?? 100], note))), l.name)
+            }
             // {"exposure": 10, "grain": 20} in “look” is a description, not a look.
             if whole["passes"] == nil, whole["tools"] == nil { return (try ChimeraFX.build(from: .object(try described(whole.object ?? [:], note))), whole["name"]?.text ?? "Grade") }
             let c = try ChimeraFX.check(whole.string())

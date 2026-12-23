@@ -844,6 +844,7 @@ final class Finder {
         if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
         if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        if let l = Words.lookCalled(s), let e = c.effects.last(where: { Show.look($0) == l.name }) { return e }
         // (By the name of another look it isn't meant.)
         if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {
             if Words.look(s) != nil { return nil }

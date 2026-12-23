@@ -292,7 +292,9 @@ enum Settings {
             // Nobody means 20 stops. 1.2 is 1.2 times as bright, and 0.2 a part of what is possible.
             let stops: Double
             if percent ? a <= 100 : a > 3 { stops = n.value / 50 } else if percent { stops = log2(max(0.01, n.value / 100)) } else if words.isDisjoint(with: bright) { return v } else { stops = n.value >= 1 ? log2(n.value) : n.value * 2 }
-            return told(s.range.map { stops.clamped($0.lowerBound, $0.upperBound) } ?? stops, "is in stops", ", where 1 is twice as bright")
+            // (“+20%” is so much more than there is.)
+            let up = isMore && a > 3, x = told(s.range.map { stops.clamped($0.lowerBound, $0.upperBound) } ?? stops, "is in stops", "\(up ? " more" : ""), where 1 is twice as bright")
+            return up ? .string("+=\((x.double ?? 0).short)") : x
         }
         // Contrast and the like are 0 as long as nothing changes, and 1 in most code. ("+2" is two more.)
         if s.unit == .percent, s.def.number == 0, !isMore, let r = s.range, r.lowerBound < 0, n.unit == "x" || n.unit.isEmpty && n.value > 1 && n.value <= 3 { return told((n.value - 1) * 100, "counts from 0, where nothing changes") }

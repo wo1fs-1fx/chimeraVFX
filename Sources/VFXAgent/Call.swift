@@ -22,6 +22,8 @@ final class Call {
     /// What no argument is called: properties of the clip for some commands, mistakes for others.
     private(set) var rest: [String: JSON] = [:]
     private(set) var warnings: [String] = []
+    /// Arguments that said what is usual without them, and count as not given.
+    private(set) var usual: Set<String> = []
     /// How long the movements of a new clip take, as far as that is said: "fade in 1s".
     private(set) var pace: [String: Double] = [:]
     /// The project as it was named, and the one that turned out to be.
@@ -63,7 +65,7 @@ final class Call {
                 continue
             }
             // Where they have nothing to say, some models send what the description says about that.
-            if a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { continue }
+            if a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { usual.insert(a.name); continue }
             try take(a, k, v)
         }
         leaveOutZeros()
@@ -120,10 +122,10 @@ final class Call {
         }
     }
 
-    /// “Golden hour at 40 percent” and “40% golden hour” in the place of a name are “golden hour 40%”.
+    /// “Golden hour at 40 percent” and “40% golden hour” in the place of a name are “golden hour 40%”. (A file is called what it is called.)
     static func percents(_ j: JSON) -> JSON {
         if let a = j.array { return .array(a.map(percents)) }
-        guard case .string(let s) = j, s.range(of: #"(?i)\d\s*(%|percent|per cent|pct)"#, options: .regularExpression) != nil else { return j }
+        guard case .string(let s) = j, !"/~".contains(s.prefix(1)), !s.lowercased().hasSuffix(".cube"), s.range(of: #"(?i)\d\s*(%|percent|per cent|pct)"#, options: .regularExpression) != nil else { return j }
         return .string(s.replacingOccurrences(of: #"(?i)(\d)\s*(percent|per cent|pct)\b"#, with: "$1%", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\s+(at|with|by)\s+(\d+(\.\d+)?\s*%)"#, with: " $2", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)^\s*(\d+(\.\d+)?\s*%)\s+(of\s+)?([^,;%]+?)\s*$"#, with: "$4 $1", options: .regularExpression))
