@@ -1310,7 +1310,10 @@ public enum Adding {
             if let d = call.detour("title", name) { throw d }
             // (A mere likeness to something else would only lead away from titles.)
             if let o = Words.place(name, except: "add_title"), o.sure { throw CommandError("There is no title “\(name)”. \(o.hint)") }
-            throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")
+            // {"title": "Ada Lovelace", "text": "Mathematician"}: a name and what stands under it, or a design that isn't there. Only who sent it knows.
+            let under = call["texts"].flatMap { j in Read.lines(j) ?? Call.unpacked(j).text.map { [$0] } } ?? []
+            let read = under.count == 1 && under[0].count < 200 ? " If these words are to be read, above “\(under[0])”: \(call.again(["title": nil, "texts": .list([name] + under)]))." : ""
+            throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name)))\(read) Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
         let own = Set(t.fields.map { Easing.key($0.name) }), given = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
         var more = call.takeRest { isMotion($0) && !own.contains(Easing.key($0)) }

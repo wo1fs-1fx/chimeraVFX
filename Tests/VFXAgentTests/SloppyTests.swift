@@ -436,6 +436,11 @@ import VFXCore
         #expect(try texts(["title": "big headline", "texts": ["Opening", "Night"]]) == ["Opening\nNight"])
         #expect(b.ok(["op": "add_title", "text": "Other words"]).warnings.contains { $0.contains("Clean Title") })
         b.no(["op": "add_title", "title": "Wobble Title", "text": "Hello"], "There is no title “Wobble Title”", "Neon Sign")
+        // A name with a job under it. The words and the design come under one name here, so the call for the words is told.
+        b.no(["op": "add_title", "title": "Ada Lovelace", "text": "Mathematician", "at": 3], "There is no title “Ada Lovelace”.", "above “Mathematician”: add_title {\"project\": \"trip\", \"texts\": [\"Ada Lovelace\", \"Mathematician\"], \"at\": 3}.")
+        b.ok(["op": "add_title", "at": 3, "texts": ["Ada Lovelace", "Mathematician"]])
+        #expect(b.c.clips.filter { $0.kind == .text && $0.start >= 3 }.map(\.says).sorted() == ["Ada Lovelace", "Mathematician"])
+        b.ok(["op": "undo"])
         // A look that is only a little like it is no help to anybody who wants a title.
         #expect(!b.no(["op": "add_title", "title": "Pop Block", "text": "Hello"], "There is no title “Pop Block”", "Titles: ", "Neon Sign").message.contains("is a look"))
         // A word that only one design has is the one that is meant.
