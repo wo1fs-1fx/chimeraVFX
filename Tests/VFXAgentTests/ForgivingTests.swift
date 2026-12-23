@@ -9,6 +9,13 @@ import VFXCore
     @Test func framesInWords() throws {
         #expect(Format.size("vertical (1080x1920)")! == (1080, 1920) && Format.size("landscape (1920×1080)")! == (1920, 1080))
         #expect(Format.size("4K 9:16")! == (2160, 3840) && Format.size("Full HD portrait")! == (1080, 1350) && Format.size("720p vertical")! == (720, 1280))
+        for (s, w, h) in [("9x16", 1080, 1920), ("16 x 9", 1920, 1080), ("9 by 16", 1080, 1920), ("4x5", 1080, 1350), ("1x1", 1080, 1080), ("21x9", 2560, 1080), ("3:2", 1620, 1080), ("2.39:1", 2582, 1080)] { #expect(Format.size(s).map { [$0.w, $0.h] } == [w, h], "\(s)") }
+        #expect(Format.size("10x10") == nil && Format.size("9/10") == nil && Format.size("1:30") == nil)
+        for (s, fps, rest) in [("1080p60", 60, "1080p"), ("1080p60fps", 60, "1080p"), ("1080p24p", 24, "1080p"), ("1080p at 60 fps", 60, "1080p"), ("4K @ 30", 30, "4K"), ("1920x1080@24", 24, "1920x1080"), ("vertical, 60 fps", 60, "vertical"), ("16:9 23.976 fps", 23.976, "16:9"), ("60 fps", 60, "")] { #expect(Format.rate(s).map { $0 == (fps, rest) } == true, "\(s)") }
+        for s in ["1080p", "1080p 16:9", "1080p 10-bit", "1080p 25%", "1080p 24 MB", "1920x1080", "30"] { #expect(Format.rate(s) == nil, "\(s)") }
+        let b = Bench(), r = b.ok(["op": "create_project", "name": "Fast", "format": "1080p60"])
+        #expect(r.message.contains("1920×1080, 60 fps") && b.ok(["op": "update_project", "project": "fast", "format": "vertical, 25 fps"]).message == "Changed frame 1920×1080 → 1080×1920; 60 → 25 fps.")
+        #expect(b.ok(["op": "create_project", "name": "Slow", "format": "1080p60", "fps": 24]).warnings == ["“fps” is 24, so the 60 in “1080p60” was left out."])
         #expect(Format.size("youtube shorts")! == (1080, 1920) && Format.size("very big") == nil && Format.size("big wide one")! == (1920, 1080))
     }
 
