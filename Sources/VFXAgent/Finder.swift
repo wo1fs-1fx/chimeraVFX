@@ -586,10 +586,10 @@ final class Finder {
         for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
             let name = String(s.dropFirst(w.count))
             // (The end of the video isn't that of a clip; a clip that isn't there should be told.)
-            if let c = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? clip(.string(name)) : try clip(.string(name)) { return c.start + c.duration * part }
+            if let k = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? clip(.string(name)) : try clip(.string(name)), case let c = Titles.asOne(k, comp) { return c.start + c.duration * part }
         }
         for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
-            if let c = try? clip(.string(String(s.dropLast(w.count)))) { return c.start + c.duration * part }
+            if let k = try? clip(.string(String(s.dropLast(w.count)))), case let c = Titles.asOne(k, comp) { return c.start + c.duration * part }
         }
         if let c = comp.clip(s) { return c.start }
         return nil
