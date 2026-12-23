@@ -267,6 +267,9 @@ import VFXRender
         let all = try Bench.colors(), r = all.ok(["op": "add_transition", "transition": "fade to black", "clip": "all"])
         #expect(try all.comp.clips.filter { $0.transitionIn?.type == "dipToColor" }.count == 4 && r.message.contains(#"If only the end of the whole video was meant: undo, then add_transition {"project": "trip", "transition": "fade to black", "at": "end"}"#), "\(r.message)")
         #expect(all.ok(["op": "undo"]).ok && all.ok(["op": "add_transition", "transition": "fade to black", "clip": "all", "side": "end"]).message.hasPrefix("The whole video fades to black"))
+        // A cut beside an end of the video is named: nothing fades in there.
+        all.ok(["op": "undo"])
+        #expect(all.ok(["op": "add_transition", "at": "4, end"]).message == "Cross Dissolve (1 s, its usual “duration”) on 2 places: c2 → c3 at 0:04.00, the end of c5 (0:09.00–0:10.00).")
     }
 
     /// The same transition was sent 33 times in a row, and the answer was always the same.

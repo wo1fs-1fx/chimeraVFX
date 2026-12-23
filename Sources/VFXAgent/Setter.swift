@@ -14,6 +14,8 @@ struct Setter {
     let comp: ID
     /// The clips that are named: each is changed for itself. What is linked to one of them goes along with it.
     var own: Set<ID> = []
+    /// A flip in the same call says itself how a clip is turned.
+    var flips = false
 
     /// Applies settings to clips. Gives one line for each clip that changed.
     /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
@@ -22,7 +24,7 @@ struct Setter {
         // Who says "all" means those it makes sense for.
         let asked = Set((call["clip"]?.string() ?? "").split { !$0.isLetter && !$0.isNumber }.map(String.init)), vague = ids.count > 1 && !ids.contains(where: asked.contains)
         var all = Setter.ordered(settings)
-        let some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
+        let some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids), flips: all.contains { let k = Easing.key($0.name); return k.hasPrefix("flip") || k.hasPrefix("mirror") })
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
@@ -226,7 +228,7 @@ struct Setter {
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
-        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old)
+        let read = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old), new = flips ? read : Setter.facing(read, value, slot, k, note: call.warn)
         if slot.spec.id == "text", slot.owner == .clip, !prop.keys.isEmpty, let r = try Titles.recount(k, new.text, c, call, in: &p) { return r.isEmpty ? nil : r }
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
@@ -638,6 +640,15 @@ struct Setter {
         let word = Easing.key(v.array?.compactMap(\.text).joined() ?? v.text ?? ""), both = word == "both" || word == "xy"
         let across = both || word.contains("hor") || ["h", "x", "left", "right", "leftright", "lefttoright"].contains(word), up = both || word.contains("ver") || ["v", "y", "up", "down", "updown", "upsidedown", "topbottom", "toptobottom"].contains(word)
         return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
+    }
+
+    /// One number says how large a clip gets, so what is mirrored stays that. (Two numbers say it of each side, and one below 0 turns it itself.)
+    static func facing(_ v: Value, _ j: JSON, _ s: Slot, _ k: Clip, note: (String) -> Void) -> Value {
+        guard s.owner == .clip, s.spec.id == "scale", s.part == nil, Read.number(j) != nil, v.point.x > 0, v.point.y > 0 else { return v }
+        let q = k.prop("scale"), now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point), isBack = [now.reduce(0) { $0 + $1.x } < 0, now.reduce(0) { $0 + $1.y } < 0]
+        guard isBack.contains(true) else { return v }
+        note("\(k.label) stays \(mirrored(isBack, isBack)). To turn it back: \(Show.call("set", ["clip": .string(k.id), "set": ["flip": false]])).")
+        return .point(Vec2(v.point.x * (isBack[0] ? -1 : 1), v.point.y * (isBack[1] ? -1 : 1)))
     }
 
     /// What was turned round, in words: that a scale of -100% is a mirrored picture not everybody knows.

@@ -133,6 +133,9 @@ enum Motion {
     /// "at": "end" or "when": "out": whether it arrives or leaves that way.
     private static let ends = ["end": "out", "ending": "out", "out": "out", "exit": "out", "leave": "out", "leaving": "out", "outro": "out", "start": "in", "beginning": "in", "in": "in", "enter": "in", "entrance": "in", "arrive": "in", "intro": "in", "both": "in out", "inout": "in out", "startandend": "in out", "bothends": "in out"]
 
+    /// Which end a word names: "in", "out" or "in out".
+    static func end(of j: JSON?) -> String? { j?.text.flatMap { ends[Easing.key($0)] } }
+
     /// Which way it goes and how strongly, in words of their own: "motion": "slide", "direction": "left", "intensity": "high"; and "in": "fade", "out": "fade".
     @Sendable static func ways(_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
         func take(_ words: Set<String>) -> String? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0)?.text } }
@@ -415,7 +418,11 @@ enum Motion {
         let loud = [start, goal].compactMap { $0 } + (call["keyframes"].flatMap { try? points($0, name, all: alone, note: { _ in }) } ?? []).map(\.value)
         let decibels = s.spec.id == "volume" && s.owner == .clip && loud.contains { Read.number($0).map { $0.unit == "db" || $0.unit.isEmpty && $0.value < 0 } ?? false }
         func unit(_ j: JSON) -> JSON { decibels ? Read.number(j).flatMap { $0.unit.isEmpty && (0...24).contains($0.value) ? .string("\($0.value.tidy.short)dB") : nil } ?? j : j }
-        func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(unit(seen(j, name, s)), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
+        let turns = loud.contains { Read.number($0).map { $0.value < 0 } ?? false }
+        func value(_ j: JSON, at t: Double) throws -> Value {
+            let v = s.merged(try Read.value(unit(seen(j, name, s)), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t))
+            return turns ? v : Setter.facing(v, j, s, k, note: call.warn)
+        }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
         // (One keyframe moves nothing: with a start and a goal besides it, those are meant.)
         if let j = call["keyframes"], case var given = try points(j, name, all: alone, note: call.warn), given.count > 1 || start == nil || goal == nil {
@@ -577,7 +584,7 @@ enum Motion {
                     if let r = r.first(where: { $0.clip == k.id }) { said += r.changes; call.warn("“\(x.name)” can't be animated, so it was set for the whole clip.") }
                     continue
                 }
-                let old = Motion.now(s, now, at: t), v = s.merged(try Read.value(seen(x.value, x.name, s), s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old)
+                let old = Motion.now(s, now, at: t), v = Setter.facing(s.merged(try Read.value(seen(x.value, x.name, s), s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old), x.value, s, now, note: call.warn)
                 var q = s.prop(now)
                 let path = q.followsPath(s.spec), fresh = q.keys.isEmpty && t > 0.001
                 if fresh { q.setKey(0, q.value, path: path) }
@@ -1055,7 +1062,7 @@ enum Motion {
             // (Letters that come one by one are the text's own business, and an outline that draws itself is the shape's.)
             let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds != [.shape] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
             for k in named where !own.isEmpty {
-                let list = clips.count > 1 ? try own.filter { try preset($0).kinds.contains(k.kind) } : own
+                let list = clips.count > 1 ? try own.filter { let m = try preset($0); return m.kinds.contains(k.kind) || k.kind == .audio && isFade(m) } : own
                 if list.count < own.count { odd.append(k) }
                 if !list.isEmpty { done.append((k.id, try move(list, k, &p))) }
             }
