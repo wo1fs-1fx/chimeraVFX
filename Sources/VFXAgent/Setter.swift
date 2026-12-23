@@ -464,7 +464,11 @@ struct Setter {
     }
 
     func speed(_ k: Clip, _ s: Double, in p: inout Project) throws -> String {
-        guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.") }
+        guard k.kind.hasSourceTime else {
+            // (At its own pace everything runs anyway.)
+            if s == 1 { return "" }
+            throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.")
+        }
         if let c = p.comp(comp), let ramp = k.props["timeRemap"]?.keys, let a = ramp.first?.v.number, let b = ramp.last?.v.number {
             // One speed takes the place of a ramp and shows the same part of the file.
             guard b - a > c.frame else { throw CommandError("\(k.label) shows a still or runs backwards by its keyframes for time, so it has no single speed. Remove them first: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "timeRemap"])).") }

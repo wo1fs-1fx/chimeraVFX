@@ -165,6 +165,14 @@ import simd
         b.no(["op": "track", "clip": "c2", "at": 1], "left, top, right and bottom")
         b.no(["op": "track", "clip": "c2", "at": 1, "follow": "the ball"], "face", "box")
         b.no(["op": "track", "clip": "c2", "at": 1, "follow": "face"], "No face")
+        // A box without its moment is worth nothing to somebody who said what to look for.
+        #expect(b.no(["op": "track", "clip": "c2", "follow": "face", "box": box(1)], "No face").warnings.contains { $0.contains("“box” was left out") })
+        b.no(["op": "track", "clip": "c2", "at": 1, "box": box(1), "effect": "mask"], "has no mask", "add_mask {")
+        b.no(["op": "track", "clip": "c2", "at": 1, "box": box(1), "effect": "censor"], "no effect “censor”", "add_effect {")
+        // What is attached goes along all the same.
+        let r = b.ok(["op": "track", "clip": "c2", "at": 1, "box": box(1), "from": 0.8, "to": 1.2, "attach": "c3", "effect": "mask"])
+        #expect(try r.warnings.contains { $0.contains("“effect” was left out") } && b.clip("c3").parent != nil)
+        b.ok(["op": "undo"])
         b.no(["op": "track", "clip": "c3", "at": 1, "box": box(1)], "attach")
         b.no(["op": "track", "clip": "c2", "at": 1, "box": "10, 20"], "left, top, right and bottom")
         b.no(["op": "track", "clip": "c2", "at": 9, "box": box(1)], "on screen from")
