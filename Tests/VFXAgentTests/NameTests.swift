@@ -371,6 +371,44 @@ import VFXRender
         #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "brightness", "settings": ["amount": 20]]).all.contains("in stops"))
     }
 
+    /// Low contrast is less than there was. A low twist is a little of it, and so is a low amount of an effect. “+10” is ten more than now, and Kelvin don't say which way it goes.
+    @Test func lessAndMoreThanThereWas() throws {
+        let b = try Bench.colors()
+        func value(_ effect: String, _ settings: JSON, _ id: String) -> Double? { put(effect, settings, on: b)[id]?.number }
+        for (id, word, v) in [("contrast", "low", -30), ("saturation", "very low", -60), ("saturation", "minimal", -60), ("temperature", "low", -30), ("exposure", "low", -0.9), ("contrast", "subtle", 20), ("contrast", "a little", 20), ("contrast", "very subtle", 10), ("contrast", "high", 70)] {
+            #expect(value("colorAdjust", [id: .string(word)], id) == v, "\(id) \(word)")
+        }
+        #expect(value("colorAdjust", ["contrast": "normal", "tint": "low"], "contrast") == nil && value("motionTile", ["speed": "low"], "speed") == 40 && value("hueSaturation", ["brightness": "low"], "brightness") == -30 && value("lensDistortion", ["corners": "low"], "corners") == 20)
+        #expect(b.ok(["op": "set", "clip": "c2", "contrast": "low"]).message.contains("contrast -30%") && b.ok(["op": "set", "clip": "c2", "temperature": "warm"]).warnings.contains("“temperature” takes a number here, so “warm” was ignored."))
+        func now(_ v: String, _ id: String = "contrast") -> Double? { b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "settings": [id: .string(v)]]); return b.k("c2").effects.last?.params[id]?.value.number }
+        #expect(now("30") == 30 && now("+10") == 40 && now("+2") == 42 && now("-10") == -10 && now("1", "exposure") == 1 && now("+0.5", "exposure") == 0.5)
+        #expect(b.ok(["op": "set", "clip": "c2", "contrast": "+20"]).warnings == ["“colorAdjust.contrast”: “+20” was read as a change, -10% + 20% = 10%. To set it to 20% write “20%”."])
+        b.ok(["op": "animate", "clip": "c2", "property": "contrast", "from": "+20", "to": "+40"])
+        let moves = b.k("c2").effects.last?.params["contrast"]?.keys ?? []
+        #expect(moves.map(\.v) == [.number(20), .number(40)])
+        for v in [5600, "3200K"] as [JSON] { b.no(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "settings": ["temperature": v]], "isn't in Kelvin", "Warmer: \"temperature\": 30. Colder: \"temperature\": -30.") }
+    }
+
+    /// The values of a look go from -100 to 100, and 0 changes nothing. What is counted in another way is read so or refused, and what goes too far is told.
+    @Test func valuesOfALook() throws {
+        let b = try Bench.colors()
+        func look(_ values: JSON, _ says: String, _ note: String...) {
+            b.ok(["op": "remove_effect", "clip": "c1", "effect": "all"])
+            let r = b.ok(.object((values.object ?? [:]).merging(["op": "apply_look", "clip": "c1"]) { $1 }))
+            #expect(r.message.contains(says) && note.allSatisfy(r.warnings.contains), "\(values.string()): \(r.all)")
+        }
+        look(["contrast": 1.2, "saturation": 1.3], "Contrast (+16%), Saturation (Sat 130%)", "“contrast” counts from 0, where nothing changes: 1.2 was read as 20.", "“saturation” counts from 0, where nothing changes: 1.3 was read as 30.")
+        look(["contrast": "110%", "saturation": 80], "Contrast (+8%), Saturation (Sat 180%)", "“contrast” counts from 0, where nothing changes: 110% was read as 10.")
+        look(["brightness": 200], "Exposure (+1.00 stops)")
+        look(["contrast": "low", "grain": "strong", "vignette": "none"], "Contrast (-24%), Film Grain (70%", "“contrast”: “low” was read as -30%.")
+        look(["glow": 150, "temperature": 400], "Warm / Cool (Warmer 100)", "“glow” goes from 0 to 100, so 150 became 100.", "“temperature” goes from -100 to 100, so 400 became 100.")
+        for v in [5600, 3200, "6500K"] as [JSON] { b.no(["op": "apply_look", "clip": "c1", "temperature": v], "isn't in Kelvin", #""clip": "c1", "temperature": 30}"#, #""clip": "c1", "temperature": -30}"#) }
+        // “+10” is ten more than the look has.
+        b.ok(["op": "apply_look", "clip": "c2", "look": "Honey Hour"])
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "temperature": "+10"]).all.contains("(Warmer 32") && b.ok(["op": "apply_look", "clip": "c3", "look": "Honey Hour", "temperature": "+10"]).all.contains("“temperature”: “+10” was read as a change, 22 + 10 = 32. To set it to 10 write 10."))
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "temperature": 10]).message.contains("(Warmer 10"))
+    }
+
     /// A color for something that isn't there shows nothing: it is turned on with it.
     @Test func whatASettingNeedsIsTurnedOn() throws {
         let b = try Bench.colors()

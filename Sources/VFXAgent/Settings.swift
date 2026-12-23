@@ -251,9 +251,16 @@ enum Settings {
 
     /// Numbers as other tools count them: half an effect, 1.2 times the contrast, brightness from -100 to 100.
     static func value(_ v: JSON, _ s: ParamSpec, as name: String, note: (String) -> Void) -> JSON {
-        guard let n = Read.number(v), s.kind == .number || s.kind == .angle, n.value != 0 else { return v }
+        guard s.kind == .number || s.kind == .angle else { return v }
+        let words = Set(parts(name) + [Easing.key(name)])
+        // A low amount of the effect “contrast” is a little more contrast. Low contrast itself is less.
+        if s.def.number == 0, s.range?.lowerBound ?? -1 < 0, let w = v.text, let part = Read.degrees[Easing.key(w)]?.part, part < 0.4, !words.isDisjoint(with: ["amount", "strength", "intensity", "power", "effect"]), let top = (s.slider ?? s.range)?.upperBound {
+            note("“\(name)” counts from 0, where nothing changes: “\(w)” was read as \((top * part).short)\(s.unit.rawValue).")
+            return .number(top * part)
+        }
+        guard let n = Read.number(v), n.value != 0 else { return v }
         if case .bool = v { return v }
-        let words = Set(parts(name) + [Easing.key(name)]), a = abs(n.value), percent = n.unit == "%"
+        let a = abs(n.value), percent = n.unit == "%", isMore = v.text?.hasPrefix("+") ?? false
         func told(_ x: Double, _ why: String, _ more: String = "") -> JSON {
             let r = (x * 100).rounded() / 100
             note("“\(name)” \(why): \(v.text ?? "") was read as \(r.short)\(s.unit.rawValue)\(more).")
@@ -265,8 +272,8 @@ enum Settings {
             if percent ? a <= 100 : a > 3 { stops = n.value / 50 } else if percent { stops = log2(max(0.01, n.value / 100)) } else if words.isDisjoint(with: bright) { return v } else { stops = n.value >= 1 ? log2(n.value) : n.value * 2 }
             return told(s.range.map { stops.clamped($0.lowerBound, $0.upperBound) } ?? stops, "is in stops", ", where 1 is twice as bright")
         }
-        // Contrast and the like are 0 as long as nothing changes, and 1 in most code.
-        if s.unit == .percent, s.def.number == 0, let r = s.range, r.lowerBound < 0, n.unit == "x" || n.unit.isEmpty && n.value > 1 && n.value <= 3 { return told((n.value - 1) * 100, "counts from 0, where nothing changes") }
+        // Contrast and the like are 0 as long as nothing changes, and 1 in most code. ("+2" is two more.)
+        if s.unit == .percent, s.def.number == 0, !isMore, let r = s.range, r.lowerBound < 0, n.unit == "x" || n.unit.isEmpty && n.value > 1 && n.value <= 3 { return told((n.value - 1) * 100, "counts from 0, where nothing changes") }
         // 1.5 of something in percent is half as much again, where that much is possible: 1.5% of it can't be seen.
         if s.unit == .percent, n.unit.isEmpty, n.value > 1, n.value < 3, n.value != n.value.rounded(), let top = s.range?.upperBound, top >= n.value * 100 { return told(n.value * 100, "is in percent") }
         // A part of a setting in pixels or degrees is a part of what is usual there. So is a strength of 40 where 3 seconds are the most.

@@ -141,9 +141,10 @@ enum Read {
         return l.count == a.count ? l : nil
     }
 
-    static func value(_ j: JSON, _ s: ParamSpec, old: Value, name: String? = nil, _ scene: Scene, note: (String) -> Void) throws -> Value {
+    /// - Parameter more: "+10" is so much more than now, also where it could be a value. (Not in keyframes, and not for one that is new.)
+    static func value(_ j: JSON, _ s: ParamSpec, old: Value, name: String? = nil, _ scene: Scene, more: Bool = false, note: (String) -> Void) throws -> Value {
         let name = name ?? s.id
-        if let r = try relative(j, s, old: old, name: name, scene, note: note) { return r }
+        if let r = try relative(j, s, old: old, name: name, scene, more: more, note: note) { return r }
         func fail(_ want: String) -> CommandError { CommandError("“\(name)” \(want), not \(quoted(j)).") }
         switch s.kind {
         case .number, .angle:
@@ -161,6 +162,7 @@ enum Read {
                 note("“\(name)”: \(quoted(j)) was read as \(v.short)\(s.unit == .none ? "" : [.percent, .degrees, .times].contains(s.unit) ? s.unit.rawValue : " " + s.unit.rawValue).")
                 return .number(v)
             }
+            if ["temperature", "warmth"].contains(s.id), s.range?.upperBound ?? 0 <= 100, let e = kelvin(name, j, { "\"\(s.id)\": \($0.short)" }) { throw e }
             guard let n = number(j) else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
             // "size": "2x"
             if n.unit == "x", s.unit == .px, case let was = old.number, was != 0 {
@@ -214,9 +216,11 @@ enum Read {
     }
 
     /// "+=10", "-=5%", "*=1.5", and "+20%" or "-10" of what is never below zero, where a sign can only mean more or less than now.
-    private static func relative(_ j: JSON, _ s: ParamSpec, old: Value, name: String, _ scene: Scene, note: (String) -> Void) throws -> Value? {
+    private static func relative(_ j: JSON, _ s: ParamSpec, old: Value, name: String, _ scene: Scene, more: Bool, note: (String) -> Void) throws -> Value? {
         guard let t = j.text?.trimmingCharacters(in: .whitespaces), let was = old.components, s.kind != .color else { return nil }
-        let own = ["+=", "-=", "*=", "/="].first { t.hasPrefix($0) }, bare = own == nil && s.id != "position" && (s.id == "scale" || s.range?.lowerBound ?? -1 >= 0)
+        // (From 0 it comes to the same. Stops and decibels are often written with a plus.)
+        let up = more && t.hasPrefix("+") && [.percent, .degrees].contains(s.unit) && was.contains { $0 != 0 }
+        let own = ["+=", "-=", "*=", "/="].first { t.hasPrefix($0) }, bare = own == nil && s.id != "position" && (s.id == "scale" || up || s.range?.lowerBound ?? -1 >= 0)
         guard let sign = own ?? (bare ? ["+": "+=", "-": "-="][String(t.prefix(1))] : nil) else { return nil }
         guard let by = numbers(.string(String(t.dropFirst(own == nil ? 1 : 2)))) else {
             if own == nil { return nil }
@@ -237,7 +241,7 @@ enum Read {
         if own == nil, s.id == "scale", zip(was, now).contains(where: { $0 * $1 <= 0 }) { return nil }
         let new = old.with(components: now), v = s.coerce(new) ?? new
         if own == nil {
-            let much = by[0].value.short + (by[0].unit.isEmpty && s.unit != .none ? (s.unit == .percent ? "" : " ") + s.unit.rawValue : by[0].unit)
+            let much = by[0].value.short + (by[0].unit.isEmpty && s.unit != .none ? ([.percent, .degrees].contains(s.unit) ? "" : " ") + s.unit.rawValue : by[0].unit)
             note("“\(name)”: \(quoted(j)) was read as a change, \(Show.value(old, s)) \(sign.prefix(1)) \(much) = \(Show.value(new, s)).\(by[0].unit == "%" && s.unit != .percent ? "" : " To set it to \(much) write \(quoted(.string(much.replacingOccurrences(of: " ", with: "")))).")")
         }
         if v != new, let b = bounds(s) { note("“\(name)” goes \(b), so it is \(Show.value(v, s)).") }
@@ -246,13 +250,27 @@ enum Read {
 
     /// "large" and "subtle": so many times what is usual, or so much of the most where nothing is usual.
     static let degrees: [String: (times: Double, part: Double)] = Dictionary([
-        (["tiny", "verylow", "verysmall", "veryweak", "minimal"], (0.3, 0.1)), (["low", "small", "subtle", "light", "soft", "weak", "slight", "mild", "gentle"], (0.6, 0.2)),
+        (["tiny", "verylow", "verysmall", "veryweak", "minimal", "verysubtle", "verylight", "verysoft", "veryslight"], (0.3, 0.1)), (["low", "small", "subtle", "light", "soft", "weak", "slight", "slightly", "alittle", "abit", "mild", "gentle"], (0.6, 0.2)),
         (["medium", "normal", "moderate", "default", "regular", "standard", "average"], (1, 0.4)), (["high", "large", "strong", "big", "intense"], (1.5, 0.7)), (["heavy", "veryhigh", "verystrong", "verylarge"], (1.8, 0.8)),
         (["extreme", "huge", "max", "maximum", "extralarge", "giant", "massive"], (2.2, 1)),
     ].flatMap { words, v in words.map { ($0, v) } }) { a, _ in a }
 
+    /// Kelvin tell which light a picture was taken in, and not which way it is to go.
+    static func kelvin(_ name: String, _ j: JSON, _ way: (Double) -> String) -> CommandError? {
+        guard let n = number(j), n.unit == "k" || abs(n.value) >= 1000 else { return nil }
+        return CommandError("“\(name)” isn't in Kelvin: it goes from -100 (colder) to 100 (warmer), and 0 changes nothing. Warmer: \(way(30)). Colder: \(way(-30)).")
+    }
+
+    /// Where 0 is as much as there was, and below it there is less. (A low twist or a low speed is a little of it.)
+    private static func isShare(_ s: ParamSpec) -> Bool {
+        s.def.number == 0 && (s.id == "exposure" || s.unit == .decibels || s.unit == .percent && s.range?.lowerBound == -100 && !["tint", "balance", "corners", "height"].contains(s.id))
+    }
+
     private static func much(_ j: JSON, _ s: ParamSpec, _ scene: Scene) -> Double? {
         guard let t = j.text, let d = degrees[Easing.key(t)], let top = (s.slider ?? s.range)?.upperBound else { return nil }
+        let share = isShare(s), less: Double = ["low": 0.3, "weak": 0.3, "verylow": 0.6, "veryweak": 0.6, "minimal": 0.6][Easing.key(t)] ?? 0
+        if share || s.unit == .degrees && s.def.number == 0, ["normal", "default", "regular", "standard", "average"].contains(Easing.key(t)) { return 0 }
+        if share, less > 0, let v = (s.slider ?? s.range).map({ $0.lowerBound * less }) { return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }
         // Low is quiet, not a little less than full.
         if s.id == "volume" { return min(100, 125 * d.part).rounded() }
         // The letters of a text count in the frame's own pixels.

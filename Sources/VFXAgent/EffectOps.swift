@@ -955,16 +955,45 @@ public enum Effects {
     /// The simple values that are declared; the rest of what ChimeraFX understands (film, print, halation, shadowColor…) works too.
     private static let amounts = ["exposure", "contrast", "saturation", "temperature", "teal_orange", "fade", "grain", "vignette", "glow", "black_white"]
 
-    /// Values as the look builder wants them: it counts from -100 to 100. Stops and fractions, which many people write, are read as such.
-    private static func described(_ given: [String: JSON], _ note: (String) -> Void) -> [String: JSON] {
-        var out: [String: JSON] = [:]
-        for (k, v) in given {
-            let key = Easing.key(k), known = ChimeraFX.ingredients.first { Easing.key($0.key) == key }?.range != nil || amounts.contains { Easing.key($0) == key }
-            guard known, let n = Read.number(v)?.value, n != 0, v.text?.contains("%") != true, v != .bool(true) else { out[k] = v; continue }
-            if ["exposure", "brightness"].contains(key), abs(n) <= 3 { out[k] = .number(n * 50); note("“\(k)” \(n.short) was read as stops: \((n * 50).short), where 50 is one stop.") }
-            else if abs(n) < 1 { out[k] = .number(n * 100); note("“\(k)” goes to 100, so \(n.short) was read as \((n * 100).short).") } else { out[k] = v }
+    /// Values as the look builder wants them: it counts from -100 to 100, and 0 changes nothing. Stops, fractions, words and 1.2 for a little more, which many people write, are read as such.
+    private static func described(_ given: [String: JSON], _ note: (String) -> Void) throws -> [String: JSON] {
+        var out = given
+        for (k, v) in given.sorted(by: { $0.key < $1.key }) {
+            let key = ["brightness": "exposure", "warmth": "temperature", "temp": "temperature"][Easing.key(k)] ?? Easing.key(k)
+            guard let r = ChimeraFX.ingredients.first(where: { Easing.key($0.key) == key })?.range, v != .bool(true) else { continue }
+            if Easing.key(v.text ?? "") == "none" { out[k] = 0; continue }
+            if let w = v.text, Read.degrees[Easing.key(w)] != nil {
+                out[k] = .number(try Read.value(v, ParamSpec(id: key, name: k, kind: .number, def: .number(0), range: r, unit: .percent), old: .number(0), name: k, Read.Scene(frame: .zero), note: note).number)
+                continue
+            }
+            guard let n = Read.number(v), n.value != 0 else { continue }
+            if key == "temperature", let e = Read.kelvin(k, v, { "\"\(k)\": \($0.short)" }) { throw e }
+            let x = n.value, plain = n.unit != "%" && n.unit != "x", some = ["exposure", "contrast", "saturation", "vibrance"].contains(key)
+            // (120 is more than there can be, and 120 % of what it was in most programs.)
+            let times = n.unit == "x" ? x : x > 100 && x <= 300 ? x / 100 : plain && x > 1 && x <= 3 && key != "exposure" && v.text?.hasPrefix("+") != true ? x : 0
+            var y = x
+            if some, times > 0 {
+                y = (key == "exposure" ? log2(times) * 500 : (times - 1) * 1000).rounded() / 10
+                note("“\(k)” counts from 0, where nothing changes: \(v.text ?? "") was read as \(y.short).")
+            } else if plain, key == "exposure", abs(x) <= 3 {
+                y = x * 50
+                note("“\(k)” \(x.short) was read as stops: \(y.short), where 50 is one stop.")
+            } else if plain, abs(x) < 1 {
+                y = x * 100
+                note("“\(k)” goes to 100, so \(x.short) was read as \(y.short).")
+            }
+            let z = y.clamped(r.lowerBound, r.upperBound)
+            if z != y { note("“\(k)” goes from \(r.lowerBound.short) to \(r.upperBound.short), so \(y.short) became \(z.short).") }
+            if z != x { out[k] = .number(z) }
         }
         return out
+    }
+
+    /// "+=17" and "+17" count from what is there. (Stops are written with a plus.)
+    private static func raised(_ k: String, _ j: JSON, _ now: Double, _ note: (String) -> Void) -> Double? {
+        guard let t = j.text, case let own = ["+=", "-="].contains(t.prefix(2)), own || t.hasPrefix("+") && now != 0 && k != "exposure", let n = Read.number(.string(String(t.dropFirst(own ? 2 : 1))))?.value else { return nil }
+        if !own { note("“\(k)”: “\(t)” was read as a change, \(now.short) + \(n.short) = \((now + n).short). To set it to \(n.short) write \(n.short).") }
+        return now + (t.hasPrefix("-") ? -n : n)
     }
 
     /// What values make of the look a clip has: they change it, and are a grade of their own where there is none. "+=17" counts from what is there.
@@ -975,7 +1004,7 @@ public enum Effects {
         var v = values, kept: [String] = []
         for (k, j) in values {
             let now = base.map { ChimeraFX.amount(of: k, in: $0) } ?? 0, isGray = k == "blackAndWhite"
-            if let t = j.text, ["+=", "-="].contains(t.prefix(2)), let n = Double(t.dropFirst(2)) { v[k] = .number(now + (t.hasPrefix("-") ? -n : n)) }
+            if let n = raised(k, j, now, call.warn) { v[k] = .number(n) }
             // Many send every value there is, with a 0 for those they say nothing about.
             else if isNone(j), isGray ? some || !gray : some && base != nil { v[k] = nil; if isGray ? gray : now != 0 { kept.append(isGray ? "black_white" : k) } }
         }
@@ -1012,7 +1041,7 @@ public enum Effects {
         if u.object != nil || u.array != nil {
             let whole: JSON = u.array.map { ["format": "chimerafx.look", "version": 2, "name": "Look", "passes": [["name": "Base", "tools": .array($0)]]] } ?? u
             // {"exposure": 10, "grain": 20} in “look” is a description, not a look.
-            if whole["passes"] == nil, whole["tools"] == nil { return (try ChimeraFX.build(from: .object(described(whole.object ?? [:], note))), whole["name"]?.text ?? "Grade") }
+            if whole["passes"] == nil, whole["tools"] == nil { return (try ChimeraFX.build(from: .object(try described(whole.object ?? [:], note))), whole["name"]?.text ?? "Grade") }
             let c = try ChimeraFX.check(whole.string())
             c.warnings.forEach(note)
             return (c.json, c.name)
@@ -1139,7 +1168,8 @@ public enum Effects {
             let more = when.reduce(into: ["look": call["look"] ?? .object(values)]) { $0[times[Easing.key($1.name)] ?? $1.name] = $1.value }
             throw CommandError("A look lasts as long as its clip. For a part of the video: \(Show.call("add_adjustment", .object(more))).")
         }
-        values = described(values, call.warn).merging(asked) { a, _ in a }
+        if let t = values["temperature"], let e = Read.kelvin("temperature", t, { call.again(["temperature": .number($0)]) }) { throw e }
+        values = try described(values, call.warn).merging(asked) { a, _ in a }
         var json: String?, name = "", changed = false, onTop: [String: JSON] = [:]
         if let j = call["look"], values.isEmpty || ![.object([:]), .array([])].contains(Call.unpacked(j)) {
             let l = try look(named: j, call)
@@ -1147,7 +1177,12 @@ public enum Effects {
             name = "the look “\(l.name)”"
             // Values together with a look change that look.
             if values["blackAndWhite"]?.bool == false { values["blackAndWhite"] = nil }
-            if !values.isEmpty { values["base"] = try JSON.parse(l.json); json = try ChimeraFX.build(from: .object(values)); changed = true }
+            if !values.isEmpty {
+                let base = try JSON.parse(l.json)
+                for (k, j) in values { if let n = raised(k, j, ChimeraFX.amount(of: k, in: base), call.warn) { values[k] = .number(n) } }
+                values["base"] = base
+                (json, changed) = (try ChimeraFX.build(from: .object(values)), true)
+            }
         } else { onTop = values }
         guard json != nil || strength != nil || !onTop.isEmpty else { throw CommandError(whichLook) }
         // In a mask or over a part of its clip it is one more, and the one for all of the picture stays.
