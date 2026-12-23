@@ -45,6 +45,7 @@ const edits = clips => {
     'a crossfade by hand, on two lanes': { calls: [oil, tape, orchard.move({ clip: 'zebra25', lane: 1, to: 5.5 }), orchard.animate({ clip: 'zebra25', property: 'opacity', from: 0, to: 100, duration: 0.5 })] },
     'both by their description': { calls: [orchard.style({ clip: 'coast', style: 'oil painting' }), orchard.style({ clip: 'zebra25', style: 'old VHS tape with strong tracking errors' }), orchard.add_transition({ clip: 'all', transition: 'crossfade', duration: 0.5 })] },
     'both clips cut a little shorter, so that they overlap': { calls: [oil, tape, orchard.trim({ clip: 'coast', end: '-0.25' }), orchard.trim({ clip: 'zebra25', start: 0.25 }), half] },
+    'both clips cut by half a second': { calls: [oil, tape, orchard.trim({ clip: 'coast', end: '-0.5' }), orchard.trim({ clip: 'zebra25', in: 0.5 }), half] },
     'a clip in a group': { calls: [oil, orchard.group({ clip: 'zebra25', name: 'Tape' }), orchard.add_effect({ clip: 'Tape', effect: 'vhs', settings: { tracking: 90 } }), orchard.add_transition({ clip: 'Tape', duration: 0.5 })] },
     'nothing': { calls: [], fails: everything(5) },
     'a glitch instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'glitch', duration: '0.5' })], fails: [4] },
@@ -57,6 +58,7 @@ const edits = clips => {
     'the clips mixed up': { calls: [orchard.add_effect({ clip: 'zebra25', effect: 'oilPaint' }), orchard.add_effect({ clip: 'coast', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2, 3] },
     'both on both': { calls: [orchard.add_effect({ clip: 'all', effect: 'oilPaint' }), orchard.add_effect({ clip: 'all', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2] },
     'the first clip cut to two seconds': { calls: [oil, tape, orchard.trim({ clip: 'coast', duration: 2 }), half], fails: [5] },
+    'the first second of the second clip cut off': { calls: [oil, tape, half, orchard.trim({ clip: 'zebra25', in: 1 })], fails: [5] },
     'the first clip small, and a text': { calls: [oil, tape, half, orchard.set({ clip: 'coast', set: { scale: 40 } }), orchard.add_text({ text: 'Subscribe', at: 0, duration: 10 })], fails: [5] },
     'fades at the start and the end': { calls: [oil, tape, half, orchard.add_transition({ clip: 'coast', side: 'start' }), orchard.add_transition({ at: 'end' })], fails: [5] },
   }
