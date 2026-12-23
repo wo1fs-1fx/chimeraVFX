@@ -365,7 +365,11 @@ enum Editing {
             return ((done, ids, f.comp.id, f.comp.duration, p), "Set \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "") of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         let now = call.edited ?? p, c = now.comp(comp)
-        if done.isEmpty { return CommandResult("\(call.limited ? "Nothing was changed:" : "Nothing to change:") \(Finder.some(all.compactMap { c?.clip($0) })) \(call.limited ? all.count == 1 ? "stays as it is" : "stay as they are" : "\(all.count == 1 ? "is" : "are") like that already").", data: data(all)) }
+        if done.isEmpty {
+            // (Of all clips, those that can have it: a song has no opacity.)
+            let clips = all.compactMap { c?.clip($0) }, able = clips.filter { k in every.contains { Finder.slot($0.name, k, note: { _ in }) != nil } }, all = able.isEmpty ? clips : able
+            return CommandResult("\(call.limited ? "Nothing was changed:" : "Nothing to change:") \(Finder.some(all)) \(call.limited ? all.count == 1 ? "stays as it is" : "stay as they are" : "\(all.count == 1 ? "is" : "are") like that already").", data: data(clips.map(\.id)))
+        }
         if let c {
             for d in done.prefix(12) { if let k = c.clip(d.clip) { Check.place(k, now, c).forEach(call.warn) } }
             func says(_ names: Set<String>) -> Bool { every.contains { names.contains(Easing.key($0.name)) } }
