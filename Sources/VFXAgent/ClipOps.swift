@@ -519,7 +519,7 @@ public enum Adding {
         // (A song in the same call has nothing of what the pictures got.)
         let seen = clips.filter { $0.kind != .audio }, who = clips.count == 1 ? "It" : seen.isEmpty || seen.count == clips.count ? "Each" : seen.count == 1 ? seen[0].id : "Each picture"
         if title == nil, !call.got.isEmpty { text += " \(who) \(Read.list(call.got))." }
-        text += " The timeline is \(Show.time(c.duration)) long."
+        text += " \(Editing.called(c, p)) is \(Show.time(c.duration)) long."
         if call.draft == nil {
             let music = clips.filter { $0.kind == .audio }
             if let s = music.lazy.compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) } else if let k = music.last, k.end <= pictures + c.frame, let s = Tune.end(k, p, c) { call.warn(s) }
@@ -1288,7 +1288,7 @@ public enum Adding {
     }
 
     /// Names for the first and the second line, whatever they are called in a design.
-    private static let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"]
+    static let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"]
     static let second: Set<String> = ["subtitle", "subtext", "sub", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondary", "secondarytext", "bottomtext", "secondline"]
     /// Everything that a line of a title is called, except for what a clip has itself.
     static let lineNames = Set(PresetRegistry.shared.titles.flatMap { $0.fields.map { Easing.key($0.name) } }).union(second).subtracting(["start", "place"])

@@ -278,7 +278,27 @@ enum Editing {
     }
 
     /// How long the video is now, or the group that the clips are in, when that changed.
-    static func length(_ old: Double, _ c: Comp?, _ p: Project) -> String { c.map { abs($0.duration - old) > 0.004 ? " \($0.id == p.main ? "The timeline" : "“\($0.name)”") is \(Show.time($0.duration)) long now." : "" } ?? "" }
+    static func length(_ old: Double, _ c: Comp?, _ p: Project) -> String { c.map { abs($0.duration - old) > 0.004 ? " \(called($0, p)) is \(Show.time($0.duration)) long now." : "" } ?? "" }
+    static func called(_ c: Comp, _ p: Project) -> String { c.id == p.main ? "The timeline" : "“\(c.name)”" }
+
+    /// The clip that plays a group stays as long as it is when the group gets longer or shorter: what is new at the end is never seen then, or the last
+    /// picture stands still. With `old` only what has changed since.
+    static func outgrown(_ p: Project, since old: Project? = nil) -> [Check.Item] {
+        p.comps.filter { $0.id != p.main }.flatMap { c -> [Check.Item] in
+            let was = old?.comp(c.id)?.duration, e = c.frame, isSound = !c.clips.contains { $0.kind != .audio }
+            if let was, abs(was - c.duration) < e / 2 { return [] }
+            return p.comps.flatMap { o in o.clips.filter { $0.kind == .comp && $0.comp == c.id && $0.enabled && !$0.hasTimeCurve }.compactMap { k -> Check.Item? in
+                let end = k.sourceIn + k.sourceDuration, long = (c.duration - k.sourceIn) / k.speed, isLong = end > c.duration + e, rest = Show.seconds(k.duration - max(0, long)), side = k.reversed ? "first" : "last"
+                // (Who shows only a part of it wants no more.)
+                guard isLong || end < c.duration - e && end > (was ?? .infinity) - e else { return nil }
+                let from = k.sourceIn > e ? " from \(Show.time(k.sourceIn)) of its group on" : "", pace = k.speed == 1 ? "" : " at \(k.speed.tidy.short)× speed"
+                let what = c.duration < e ? "empty" : !isLong ? "\(Show.seconds(c.duration)) long now, so what comes after \(Show.time(end)) in it is never seen" : "only \(Show.seconds(c.duration)) long, so \(isSound ? "nothing is heard in its \(side) \(rest)" : "its \(side) picture stands still for \(rest)")"
+                var way: [String: JSON] = ["op": long > e ? "trim" : "delete_clips", "project": .string(p.id), "clip": .string(k.id)]
+                if long > e { way[k.reversed ? "out" : "duration"] = .number((k.reversed ? c.duration : long).tidy) }
+                return Check.Item(text: "\(k.label) runs \(Show.seconds(k.duration))\(pace)\(from), but the group it plays is \(what).", clips: [k.id], time: k.start + (k.reversed ? 0 : max(0, min(long, k.duration))), fix: k.locked || o.lane(k.lane).locked ? Optional<JSON>.none : .object(way))
+            } }
+        }
+    }
 
     // MARK: set, get_clip
 
@@ -1180,7 +1200,7 @@ enum Editing {
         // (What goes on after the last picture is told with its call.)
         let hole = !empty && !bare && gone.contains { k in k.lane == 0 && k.start < (row.map(\.end).max() ?? 0) && !row.contains { $0.contains(k.start) && !Timeline.isGap($0) } }
         let names = Titles.grouped(gone, before).map(\.name)
-        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(empty ? " The timeline is empty now; undo brings it all back." : length(old, c, p) + (bare ? " The main lane is empty now." : hole ? " The main lane shows nothing there now." : ""))", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
+        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(empty ? " \(called(before, p)) is empty now; undo brings it all back." : length(old, c, p) + (bare ? " The main lane is empty now." : hole ? " The main lane shows nothing there now." : ""))", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
 
     /// Those among clips that something else fits, too: a kind, a name, a lane, a moment.
@@ -1390,7 +1410,7 @@ enum Editing {
         // A video that has to be shorter is often meant to keep all of its clips.
         if next.isEmpty, !whole.isEmpty, a > 1, main.count > 1, call.draft == nil, !call.has("keep") { call.warn("For a video of \(Show.seconds(a)) with all of its clips, take this back with undo, then: \(Show.call("trim", ["clip": .string(main.map(\.id).joined(separator: ", ")), "duration": .number((a / Double(main.count)).tidy)])).") }
         if !soft.isEmpty { said += " \(soft.joined(separator: "; "))." }
-        return CommandResult("\(said) The timeline is \(Show.time(c.duration)) long now.", data: ["duration": .number(c.duration.tidy), "deleted": .list(lost.map(\.id)), "clips": .list(next.map(\.id))])
+        return CommandResult("\(said) \(called(c, p)) is \(Show.time(c.duration)) long now.", data: ["duration": .number(c.duration.tidy), "deleted": .list(lost.map(\.id)), "clips": .list(next.map(\.id))])
     }
 
     static func duplicate(_ call: Call) throws -> CommandResult {
