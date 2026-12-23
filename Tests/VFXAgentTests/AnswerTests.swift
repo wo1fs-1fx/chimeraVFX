@@ -119,10 +119,13 @@ import VFXRender
         #expect(b.k(snow.clip).effects[0].params == [:] && snow.all.contains(#"set_effect {"clip": "\#(snow.clip)", "effect": "snow", "preset": "Quiet Night"}"#), "\(snow.all)")
         b.ok(["op": "add_effect", "clip": "c3", "effect": "halftone", "settings": ["size": 12, "ink": "red"]])
         let had = try b.clip("c3").effects
-        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small dots"], "Presets: Comic")
+        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small lines"], "Presets: Comic")
         b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "dots"], #"set_effect {"clip": "c3", "effect": "\#(had[0].id)", "preset": "Giant Dots"}"#)
         b.ok(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "Halftone"])
         #expect(try b.clip("c3").effects == had)
+        // Dots are what it is made of, so they can be small, and the rest stays as it was.
+        b.ok(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small dots"])
+        #expect(try b.clip("c3").effects[0].params == had[0].params.merging(["size": Prop(.number(7.2))]) { $1 })
         b.ok(["op": "add_effect", "clip": "c5", "effect": "controls", "settings": ["slider": 40]])
         #expect(try b.ok(["op": "set_effect", "clip": "c5", "effect": "controls", "preset": "smooth"]).all.contains("has no presets") && !b.clip("c5").effects[0].params.isEmpty)
         // Faded colors are no fade.
