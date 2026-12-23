@@ -346,6 +346,11 @@
     {"sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}, "says": ["3 times now", "undo {\"project\": \"trip\", \"steps\": 2}"]},
     {"sent": {"name": "undo", "arguments": {"project": "trip", "steps": 2}}}
   ], "means": [{"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}]},
+  {"about": "The last clip is another one each time", "calls": [
+    {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "last"}}},
+    {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "last"}}, "says": ["it was done twice"]},
+    {"sent": {"name": "undo", "arguments": {"project": "trip"}}}
+  ], "means": [{"name": "delete_clips", "arguments": {"project": "trip", "clip": "c6"}}]},
   {"about": "What is deleted already is no mistake", "calls": [
     {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c5"}}},
     {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c5"}}, "says": ["That is done"]}
