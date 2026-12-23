@@ -648,6 +648,15 @@ import VFXRender
         b.ok(["op": "add_solid", "color": "red", "duration": 2])
         let full = b.ok(["op": "create_project", "name": "City Night", "fps": 60])
         #expect(try b.comp.fps == 25 && full.warnings.contains { $0.contains("It has 25 fps, not 60.") && $0.contains(#"update_project {"project": "city-night", "fps": 60}"#) }, "\(full.all)")
+        // “format” can have the rate in it, too, or nothing but that.
+        let tall = Bench()
+        tall.id = tall.ok(["op": "create_project", "name": "Trip", "format": "vertical"]).project ?? ""
+        for (s, fps) in [("vertical 60fps", 60.0), ("50 fps", 50)] {
+            let r = tall.ok(["op": "create_project", "name": "Trip", "format": .string(s)]), now = try tall.comp
+            #expect(now.width == 1080 && now.height == 1920 && now.fps == fps && r.message.contains("1080×1920") && r.warnings.contains { $0.contains("fps before; undo") }, "\(s): \(r.all)")
+        }
+        tall.ok(["op": "add_solid", "color": "red", "duration": 2])
+        #expect(tall.ok(["op": "create_project", "name": "Trip", "format": "25 fps"]).warnings == [#"It has 50 fps, not 25. To change that: update_project {"project": "trip", "fps": 25}."#])
         let c = Bench()
         c.id = c.ok(["op": "create_project", "name": "Rome", "format": "640x360"]).project ?? ""
         c.ok(["op": "add_solid", "color": "red", "duration": 2])
@@ -857,7 +866,7 @@ import VFXRender
     /// "format": "vertical" for a video that isn't: the file came out as it was, or with bars.
     @Test func theShapeOfAFile() throws {
         let b = try Bench.colors(), out = b.folder.appendingPathComponent("a.mp4").path
-        b.no(["op": "export_video", "format": "vertical"], "“Trip” is 640×360, so its file can't be “vertical”", #"update_project {"project": "trip", "format": "1080x1920"}"#)
+        for s in ["vertical", "Instagram Reels"] { b.no(["op": "export_video", "format": .string(s)], "“Trip” is 640×360, so its file can't be “\(s)”", #"update_project {"project": "trip", "format": "1080x1920"}"#) }
         let r = b.ok(["op": "export_video", "file": .string(out), "size": "360x640", "to": 0.2])
         #expect(r.warnings.contains { $0.contains("360×640 has another shape than the video (640×360), so the file has bars at the top and the bottom") }, "\(r.all)")
         #expect(b.ok(["op": "export_video", "file": .string(out), "size": "320x180", "to": 0.2, "overwrite": true]).warnings.allSatisfy { !$0.contains("bars") })

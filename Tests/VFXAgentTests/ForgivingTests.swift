@@ -17,6 +17,9 @@ import VFXCore
         #expect(r.message.contains("1920×1080, 60 fps") && b.ok(["op": "update_project", "project": "fast", "format": "vertical, 25 fps"]).message == "Changed frame 1920×1080 → 1080×1920; 60 → 25 fps.")
         #expect(b.ok(["op": "create_project", "name": "Slow", "format": "1080p60", "fps": 24]).warnings == ["“fps” is 24, so the 60 in “1080p60” was left out."])
         #expect(Format.size("youtube shorts")! == (1080, 1920) && Format.size("very big") == nil && Format.size("big wide one")! == (1920, 1080))
+        // Instagram shows more than one shape: a word beside it says which, and how fine it is says nothing about that.
+        for (s, w, h) in [("Instagram Reels", 1080, 1920), ("instagram story", 1080, 1920), ("Instagram Reels 9:16", 1080, 1920), ("Reels 4K (Instagram)", 2160, 3840), ("instagram square", 1080, 1080), ("post 1:1", 1080, 1080), ("instagram landscape", 1920, 1080),
+                          ("Instagram", 1080, 1350), ("Instagram post", 1080, 1350), ("instagram portrait", 1080, 1350), ("instagram film 1080p", 1080, 1350), ("Instagram 4k", 2160, 2700)] { #expect(Format.size(s).map { [$0.w, $0.h] } == [w, h], "\(s)") }
     }
 
     // MARK: Nothing, and the wrong kind of thing
