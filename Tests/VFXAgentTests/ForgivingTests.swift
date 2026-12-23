@@ -268,6 +268,21 @@ import VFXCore
         b.no(["op": "add_transition", "at": 0, "side": "start", "transition": "crossfade"], "Nothing comes before c1")
     }
 
+    /// Seen for “make the clouds black and white”: an effect that isn't there and "enabled": false, both filled in, beside a “preset” that says what is wanted.
+    @Test func anEffectInThePlaceOfAPreset() throws {
+        let b = try Bench.colors()
+        b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "black_white", "enabled": false], "no effect “grain”, and “black_white” is an effect of its own. To put that on: add_effect {\"project\": \"trip\", \"clip\": \"c3\", \"effect\": \"blackWhite\"}.")
+        b.no(["op": "set_effect", "clip": "c2, c3", "effect": "glow", "preset": "vhs", "enabled": false], "have no effect “glow”", "add_effect {\"project\": \"trip\", \"clip\": \"c2, c3\", \"effect\": \"vhs\"}.")
+        #expect(try b.clip("c2").effects.isEmpty && b.clip("c3").effects.isEmpty)
+        // What is a preset of it is none of that, and neither is nothing at all.
+        for c in [["op": "set_effect", "clip": "c3", "effect": "glow", "preset": "Dreamy", "enabled": false], ["op": "set_effect", "clip": "c3", "effect": "glow", "enabled": false]] as [JSON] { #expect(!b.run(c).all.contains("of its own"), "\(c.string())") }
+        // A new one comes without a preset, and says what the word is.
+        let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "grain", "preset": "black_white"])
+        #expect(r.warnings.contains { $0.contains("so none is on.") && $0.hasSuffix("“black_white” is an effect of its own: add_effect {\"clip\": \"c3\", \"effect\": \"blackWhite\"}.") }, "\(r.all)")
+        b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "vhs"], "“vhs” is an effect of its own: add_effect {\"clip\": \"c3\", \"effect\": \"vhs\"}.")
+        #expect(b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "Gold Dust"], "has no preset “Gold Dust”").message.contains("of its own") == false)
+    }
+
     @Test func whatHasNoEndsAndNoMotion() throws {
         let b = try Bench.colors()
         // "to": "center" is filled in for a star as well.

@@ -400,6 +400,14 @@ public enum Effects {
         return Settings.named(rest, value, d).map { [$0.id: value] }
     }
 
+    /// “black_white” beside "effect": "grain" is no preset of that but something of its own: the call that puts it on.
+    private static func apart(_ name: String, from d: EffectDef, on clip: JSON) -> String? {
+        guard d.kind == .filter else { return nil }
+        let own = Words.known(name, [.filter, .audio])?.id, look = own == nil ? Words.look(name)?.name : nil
+        guard let id = own ?? look, id != d.id else { return nil }
+        return "“\(name)” is \(look == nil ? "an effect" : "a look") of its own: \(Show.call(look == nil ? "add_effect" : "apply_look", ["clip": clip, look == nil ? "effect" : "look": .string(id)]))."
+    }
+
     static func preset(_ name: String, _ d: EffectDef, new: Bool = false, on clip: JSON, as id: ID? = nil, _ call: Call) throws -> EffectPreset {
         let k = Easing.key(name)
         if let p = called(name, d) { return p }
@@ -407,17 +415,17 @@ public enum Effects {
         if plain.contains(k) { return EffectPreset("Default", [:]) }
         if d.presets.isEmpty {
             let own = d.allParams.map(\.id)
-            call.warn("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
+            call.warn("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")\(apart(name, from: d, on: clip).map { " " + $0 } ?? "")")
             return EffectPreset("Default", [:])
         }
         // Its own name again means it as it comes. And a new effect was wanted in any case.
         if new || telling(name, d).isEmpty {
             // ("fade to black" says a color, too, and that counts more than the one of a preset. So the transition gets its own name.)
             let first = JSON.string(d.presets[0].name), way = d.kind == .transition ? call.again(["preset": first, "transition": .string(d.id)]) : Show.call("set_effect", ["clip": clip, "effect": .string(id ?? d.id), "preset": first])
-            call.warn("“\(d.name)” has no preset “\(name)”, so none is on. It has: \(d.presets.map(\.name).joined(separator: ", ")). To put the first one on: \(way).\(fade(name, on: clip))")
+            call.warn("“\(d.name)” has no preset “\(name)”, so none is on. It has: \(d.presets.map(\.name).joined(separator: ", ")). \(apart(name, from: d, on: clip) ?? "To put the first one on: \(way).")\(fade(name, on: clip))")
             return EffectPreset("Default", [:])
         }
-        throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).\(fade(name, on: clip))")
+        throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).\(apart(name, from: d, on: clip).map { " " + $0 } ?? "")\(fade(name, on: clip))")
     }
 
     /// Nobody has changed anything about it since it was added.
@@ -1728,6 +1736,11 @@ public enum Effects {
             if on != false, mask == nil, let b = base(name), clips.allSatisfy({ Finder.effect(b.id, $0) == nil }), case let d = (try? def(name, [.filter, .audio], "effect", over: clips.first { $0.kind.isVisual } ?? clips.first)) ?? b, let x = call.handed(to: "add_effect", without: "settings", (["effect": .string(name), "preset": presetName.map(JSON.string), "settings": settings.isEmpty ? nil : .object(settings)] as [String: JSON?]).compactMapValues { $0 }, "\(Finder.some(clips, 4)) had no \(d.name) yet, so it was added.") { throw x }
             // Before anything is said about its settings: that there is no such effect at all, or not on it.
             if clips.allSatisfy(\.effects.isEmpty) { do { _ = try def(name, [.filter, .audio], "effect") } catch let e as Elsewhere { throw CommandError(e.description) } }
+            // (Seen: "effect": "glow", "enabled": false beside "preset": "black_white", all filled in. Only the last can be meant.)
+            if let w = presetName, base(name)?.presets.contains(where: { Easing.key($0.name) == Easing.key(w) }) != true, let own = Words.known(w, [.filter, .audio])?.id ?? Words.look(w)?.name, clips.allSatisfy({ Finder.effect(own, $0) == nil }) {
+                let isLook = EffectRegistry.shared[own] == nil, more: [String: JSON] = ["project": .str(call.found), "clip": .string(clips.map(\.id).joined(separator: ", ")), isLook ? "look" : "effect": .string(own)]
+                throw CommandError("\(Finder.some(clips, 4)) \(clips.count == 1 ? "has" : "have") no effect “\(name)”, and “\(w)” is \(isLook ? "a look" : "an effect") of its own. To put that on: \(Show.call(isLook ? "apply_look" : "add_effect", .object(more))).")
+            }
             if clips.count == 1 { _ = try one(name, clips[0]) }
         }
         if settings.contains(where: { $1.object != nil || $0 == "from" }), let e = try clips.lazy.compactMap({ k in k.effects.isEmpty ? nil : try name == nil ? fitting(settings, presetName, k, call) : Finder.effect(name ?? "", k) }).first, let d = EffectRegistry.shared[e.type], let x = moved(d, as: clips.count == 1 && clips[0].effects.filter({ $0.type == d.id }).count > 1 ? e.id : d.id, named: name, settings, presetName, call) { throw x }
