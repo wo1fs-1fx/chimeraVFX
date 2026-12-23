@@ -97,7 +97,7 @@ extension Op {
             (set["center"], set["size"]) = (b.center, b.size)
             given["set"] = .object(set)
         }, run: Effects.setMask),
-        Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id"]), .comp],
+        Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id", "shape", "type"]), .comp],
            aliases: ["delete_mask", "clear_masks", "remove_masks"], order: ["clip", "mask"], example: ["clip": "c1"], run: Effects.removeMask),
         Op("set_matte", .effects, .changes, "Shows a clip only where another one is, like video inside letters. The other clip isn't drawn itself", [
             .clip, .need("by", .text, "The clip that gives the shape; \"none\" removes it", aliases: ["matte", "source", "with", "shape", "through", "matte_clip"]),
@@ -153,12 +153,12 @@ public enum Effects {
     /// Words in “preset” that are no preset but say how the effect should be: "strong tracking errors", "trackingError" where there is a “Tracking Trouble”,
     /// "black_white". All of that was dropped, and the tape was as it comes; nine of nine that wanted strong errors on it ended there.
     /// - Returns: The preset that is meant, or settings.
-    static func meant(_ name: String, _ d: EffectDef, on clip: JSON, note: (String) -> Void) -> (preset: String?, settings: [String: JSON])? {
+    static func meant(_ name: String, _ d: EffectDef, on clip: JSON, alone: Bool, note: (String) -> Void) -> (preset: String?, settings: [String: JSON])? {
         let k = Easing.key(name), w = Op.words(name)
         guard called(name, d) == nil, k.count > 1 else { return nil }
         if ["blackwhite", "blackandwhite", "bw", "bandw", "mono", "monochrome", "grayscale", "greyscale", "gray", "grey", "colorless", "nocolor"].contains(k), let s = d.param("saturation"), s.kind == .number {
             let none = s.def.number == 0 ? min(0, s.range?.lowerBound ?? 0) : 0
-            note("“\(d.name)” has no preset “\(name)”, so its “saturation” is \(none.short)%: it has no colors. For black and white and nothing else: undo, then \(Show.call("add_effect", ["clip": clip, "effect": "blackWhite"])).")
+            note("“\(d.name)” has no preset “\(name)”, so its “saturation” is \(none.short)%: it has no colors. For black and white and nothing else: \(alone ? "undo, then " : "")\(Show.call("add_effect", ["clip": clip, "effect": "blackWhite"]))\(alone ? "" : ", instead of this one").")
             return (nil, ["saturation": .number(none)])
         }
         if let s = Style.settings(name, of: d) {
@@ -333,7 +333,7 @@ public enum Effects {
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
         let ready = implied.removeValue(forKey: "preset")
         var word = (take("preset") ?? ready)?.text
-        if let w = word, let m = meant(w, d, on: call["clip"] ?? "<the clip>", note: call.warn) {
+        if let w = word, let m = meant(w, d, on: call["clip"] ?? "<the clip>", alone: call.draft == nil, note: call.warn) {
             word = m.preset
             for (k, v) in m.settings where Settings.named(k, v, d).map({ s in !settings.contains { Settings.named($0.key, $0.value, d)?.id == s.id } }) ?? true { settings[k] = v }
         }
@@ -650,7 +650,7 @@ public enum Effects {
                 let e = try one(name, k)
                 guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
                 var said: [String] = [], settings = settings, word = presetName
-                if let w = word, let m = meant(w, d, on: .string(k.id), note: call.warn) { word = m.preset; settings.merge(m.settings) { a, _ in a } }
+                if let w = word, let m = meant(w, d, on: .string(k.id), alone: call.draft == nil, note: call.warn) { word = m.preset; settings.merge(m.settings) { a, _ in a } }
                 if let n = word {
                     let v = try preset(n, d, on: .string(k.id), note: call.warn)
                     Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].params = v.values.compactMapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } } }
@@ -1015,6 +1015,9 @@ public enum Effects {
         guard let first = k.masks.first else { throw CommandError("\(k.label) has no masks. Add one with add_mask.") }
         guard let name else { return first }
         if let m = k.masks.first(where: { $0.id == name || Easing.key($0.name) == Easing.key(name) }) { return m }
+        // “ellipse” is the one of that shape, when there is only one.
+        let shape = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "box": "rectangle", "square": "rectangle"][Easing.key(name)] ?? Easing.key(name)
+        if case let same = k.masks.filter({ $0.shape.rawValue == shape }), same.count == 1 { return same[0] }
         throw CommandError("\(k.label) has no mask “\(name)”. It has: \(k.masks.map { "\($0.id) “\($0.name)”" }.joined(separator: ", ")).")
     }
 

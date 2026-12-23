@@ -60,6 +60,9 @@ import VFXCore
         #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking error") }, "\(strong.all)")
         let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
         #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
+        // In a batch “undo” would take back all of it.
+        let some = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
+        #expect(some.all.contains("instead of this one") && !some.all.contains("undo, then"), "\(some.all)")
         // One word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)

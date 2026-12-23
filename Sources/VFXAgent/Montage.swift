@@ -260,9 +260,10 @@ enum Montage {
             if t.contains("other") || t.contains("second") { return 2 }
             let words = ["one": 1, "two": 2, "three": 3, "four": 4, "six": 6, "eight": 8, "sixteen": 16], raw = call["beats"]?.text?.lowercased() ?? "", said = Op.words(raw).lazy.compactMap { words[$0] }.first
             // "2.0" is two of them and no twenty, and "2 bars" as many as two bars have.
-            let first = raw.range(of: #"-?\d+([.,]\d+)?"#, options: .regularExpression).flatMap { Double(raw[$0].replacingOccurrences(of: ",", with: ".")) } ?? said.map(Double.init)
+            let digits = raw.range(of: #"-?\d+([.,]\d+)?"#, options: .regularExpression), first = digits.flatMap { Double(raw[$0].replacingOccurrences(of: ",", with: ".")) } ?? said.map(Double.init)
             let much = first.map { $0 * (raw.contains("bar") || raw.contains("measure") ? Double(bar) : 1) }, n = much.flatMap { $0 > 0 && $0 < 100 ? max(1, Int($0.rounded())) : nil } ?? 0
             if let much, n > 0, abs(much - Double(n)) > 0.01 { call.warn("“beats” counts whole beats, so \(Read.quoted(call["beats"] ?? .null)) was read as \(n).") }
+            else if let digits, n > 0, raw[digits.upperBound...].contains(where: \.isNumber) { call.warn("“beats” is one number, so \(Read.quoted(call["beats"] ?? .null)) was read as \(n).") }
             guard (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
             return n
         }
