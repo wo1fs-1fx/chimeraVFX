@@ -96,12 +96,13 @@ public final class Exporter: @unchecked Sendable {
 
     /// Runs on the calling thread. `progress` gets 0…1 and returns false to stop (a half-written file is removed).
     /// Give it a media source of its own, so it doesn't fight the viewer over the decoders.
-    public static func export(_ project: Project, comp: ID? = nil, to url: URL, _ settings: ExportSettings, media: MediaSource, sound: SoundMixing & SoundSource, subjects: SubjectSource?,
+    /// - Parameter over: whether it may replace a file. Without it, only one that is there when it begins; what comes in the meantime stays.
+    public static func export(_ project: Project, comp: ID? = nil, to url: URL, _ settings: ExportSettings, media: MediaSource, sound: SoundMixing & SoundSource, subjects: SubjectSource?, over: Bool? = nil,
                               progress: (Double) -> Bool = { _ in true }) throws -> Result {
         var plan = try ExportPlan(project, comp: comp, settings)
         let began = Date()
         var target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes)
-        let lost = Replaced(target.final)
+        let lost = Replaced(target.final), wanted = target.final, over = over ?? FileManager.default.fileExists(atPath: wanted.path)
         if let used = project.media.first(where: { lost.contains($0, of: project.id) }) {
             target.discard()
             throw CommandError("\(target.final.path) is a file this project uses (“\(used.name)”). Exporting there would destroy it: choose another name.")
@@ -145,15 +146,18 @@ public final class Exporter: @unchecked Sendable {
                 plan = try ExportPlan(project, comp: comp, settings, share: share)
                 problems = try write()
             }
-            try target.finish()
+            try target.finish(over: over)
             _ = progress(1)
-            let notes = plan.notes + (broken > 1 && plan.frames > 0 ? ["This Mac's video hardware gave up twice, so the file was made without it. That is slower, and the picture is just as good."] : [])
+            let notes = plan.notes + (target.final == wanted ? [] : [taken(wanted, target.final)]) + (broken > 1 && plan.frames > 0 ? ["This Mac's video hardware gave up twice, so the file was made without it. That is slower, and the picture is just as good."] : [])
             return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: problems, notes: notes, took: Date().timeIntervalSince(began))
         } catch {
             target.discard()
             throw ExportTarget.explain(error, target.final)
         }
     }
+
+    /// What to say when a file got another name than was told before.
+    public static func taken(_ wanted: URL, _ now: URL) -> String { "There already was a “\(wanted.lastPathComponent)” when it was done, so this one is “\(now.lastPathComponent)”." }
 
     static let stopped = CommandError("The export was stopped.")
 }

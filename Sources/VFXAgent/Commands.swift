@@ -329,6 +329,7 @@ public final class CommandEngine: @unchecked Sendable {
             if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
             n += 1
             let draft = Draft()
+            defer { draft.letGo() }
             draft.isLoose = !all
             tries.append(draft.copies)
             var r = try steps(list, call, draft, all: all)

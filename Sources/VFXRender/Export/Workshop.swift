@@ -77,11 +77,38 @@ struct Workshop {
 extension Exporter {
     /// Names of exports that wait for their turn or are being made: nothing is there yet.
     private static let promised = OSAllocatedUnfairLock(initialState: [String: Int]())
-    private static func key(_ u: URL) -> String { u.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(u.lastPathComponent).path.lowercased() }
+    /// The same however the way there is written, and also before its folder is made: that is looked up as far as it is there.
+    private static func key(_ u: URL) -> String {
+        var folder = u.standardizedFileURL.deletingLastPathComponent(), rest = u.lastPathComponent
+        while folder.path.count > 1 {
+            if let p = realpath(folder.path, nil) { defer { free(p) }; return "\(String(cString: p))/\(rest)".lowercased() }
+            rest = "\(folder.lastPathComponent)/\(rest)"
+            folder.deleteLastPathComponent()
+        }
+        return "/\(rest)".lowercased()
+    }
 
     /// Keeps a name for an export that is going to be made, so that no other takes it. `release` gives it back.
-    public static func promise(_ u: URL) { promised.withLock { $0[key(u), default: 0] += 1 } }
-    public static func release(_ u: URL) { promised.withLock { l in let k = key(u), n = l[k] ?? 0; l[k] = n > 1 ? n - 1 : nil } }
+    public static func promise(_ u: URL) { let k = key(u); promised.withLock { $0[k, default: 0] += 1 } }
+    public static func release(_ u: URL) { giveBack(key(u)) }
+    private static func giveBack(_ k: String) { promised.withLock { l in let n = l[k] ?? 0; l[k] = n > 1 ? n - 1 : nil } }
+
+    /// A name that is kept for a file to come for as long as somebody holds this: until it is written, or whatever was to write it was given up.
+    public final class Promise: Sendable {
+        public let url: URL
+        private let key: String
+        fileprivate init(_ url: URL, _ key: String) { self.url = url; self.key = key }
+        deinit { Exporter.giveBack(key) }
+    }
+
+    /// Finds the next free name and keeps it, in one go: two that look for one at the same moment get two.
+    /// - Parameter itself: it is to be this very place, also when another file is on its way there.
+    public static func keep(_ url: URL, itself: Bool = false, mine: (URL) -> Bool = { _ in false }) -> Promise {
+        while true {
+            let u = itself ? url : freeName(url, mine: mine), k = key(u)
+            if promised.withLock({ l in if !itself, l[k] != nil { return false }; l[k, default: 0] += 1; return true }) { return Promise(u, k) }
+        }
+    }
 
     /// The same place, or the next free name when something is there or is going to be: “Trip.mp4”, “Trip 2.mp4”, “Trip 3.mp4”. A name that is
     /// `mine` is as good as free.
