@@ -289,13 +289,20 @@ import VFXRender
         b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.tower.path)]])
         let list = b.ok(["op": "list_media"]).message.split(separator: "\n").dropFirst().joined(separator: "\n")
         for (media, want) in [("m1 “beach”, m2 “street” and m3 “tower”", "m1 m2 m3"), ("m1 “beach” and m2 “street”", "m1 m2"), (list, "m1 m2 m3"), ("- m1 “beach”\n- m3 “tower”", "m1 m3"), ("m1 and m2", "m1 m2"), ("m1 m3", "m1 m3"),
-                              ("m1-m3", "m1 m2 m3"), ("m1–m2 & m3", "m1 m2 m3"), ("beach and street.mov", "m1 m2"), ("beach (m1), tower.png", "m1 m3"), ("['m2', 'm1']", "m2 m1")] {
+                              ("m1-m3", "m1 m2 m3"), ("m1–m2 & m3", "m1 m2 m3"), ("beach and street.mov", "m1 m2"), ("beach (m1), tower.png", "m1 m3"), ("['m2', 'm1']", "m2 m1"),
+                              ("m1: beach and street", "m1 m2"), ("m1 - beach.mov + tower (m3)", "m1 m3"), ("video m1 (beach), then the video m2 “street”", "m1 m2"), ("m1 “beach” / m2 “street”", "m1 m2"), ("m1 “beach” street.mov", "m1 m2"), ("- beach\n- `tower.png`", "m1 m3")] {
             let r = b.ok(["op": "add_clip", "media": .string(media)])
             #expect(try b.comp.clips.compactMap(\.media).joined(separator: " ") == want && !r.all.contains("Note"), "\(media): \(r.all)")
             b.ok(["op": "undo"])
         }
         b.no(["op": "add_clip", "media": "m1 and m9"], "There is no media “m9” in this project")
         b.no(["op": "add_clip", "media": "m1 “street”"], "There is no media “m1 “street”” in this project")
+        // The whole disk is no material, and of two paths in one text the second alone was taken.
+        for (op, arg) in [("import_media", "files"), ("add_clip", "media")] {
+            for disk in ["/", "~"] { b.no(["op": .string(op), arg: .string(disk)]) }
+            b.no(["op": .string(op), arg: "/Users/"], "“/Users/” is a folder with much more in it than the files for a video.")
+        }
+        b.no(["op": "add_clip", "media": .string("\(b.folder.path)/beach.mov or \(b.folder.path)/street.mov")], "There is no file or folder at")
         // What is no file is told.
         #expect(b.ok(["op": "add_clip", "media": "m1 “beach” (the first 2 s), m2"]).warnings.contains { $0.contains("“(the first 2 s)” behind m1 “beach”") })
         b.ok(["op": "undo"])
@@ -321,6 +328,10 @@ import VFXRender
         #expect(try add("Rome, Italy.mov, talk.mov").kinds == [.video, .video] && add("salt and pepper.png").kinds == [.image] && add("Rome, Italy and salt and pepper").kinds == [.video, .image])
         try FileManager.default.linkItem(at: Material.sunset, to: folder.appendingPathComponent("talk, more.jpg"))
         #expect(try add("talk, more.jpg").kinds == [.image])
+        let rome = try #require(b.project.media.first { $0.name == "Rome, Italy" }).id
+        #expect(try add("\(rome): Rome, Italy and salt and pepper.png").kinds == [.video, .image] && add("salt and pepper + Rome, Italy (\(rome)), talk.wav").kinds == [.image, .video, .audio])
+        // Its id and the name of another can mean either of them.
+        b.no(["op": "add_clip", "media": .string("m1 talk, more.jpg")], "The file “more.jpg” isn't in this project yet")
         let all = b.ok(["op": "import_media", "files": .string("\(path("Rome, Italy.mov")), \(path("salt and pepper.png"))")])
         #expect(all.message.contains("Nothing new") && all.warnings.isEmpty, "\(all.all)")
         b.no(["op": "import_media", "files": .string("/nowhere/Venice, Italy.mov, \(path("none.mov"))")], "There is no file or folder at /nowhere/Venice, Italy.mov.")
