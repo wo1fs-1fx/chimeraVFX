@@ -60,22 +60,48 @@ enum MediaReading {
     /// The film as the player has it.
     static func film(_ item: MediaItem, _ project: ID) -> Footage? { if case .footage(let f)? = OpenFiles.shared.open(item, project: project) { f } else { nil } }
 
-    /// The sound of a file, all its tracks and channels in one, as blocks of samples that follow each other without a gap.
-    /// `use` returns false when it has heard enough.
+    /// The sound of a file, all its tracks and channels in one, as blocks of samples that follow each other without a gap. What is damaged is silent,
+    /// as it is in the player. `use` returns false when it has heard enough.
     static func sound(_ item: MediaItem, project: ID, rate: Double, from: Double = 0, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws {
-        let a = try open(item, project: project), t = tracks(a, .audio)
+        var a = try open(item, project: project), t = tracks(a, .audio)
         guard !t.isEmpty else { throw without("sound", item, a, project) }
-        let r = try AVAssetReader(asset: a)
+        let end = t.compactMap { ($0.now("timeRange") as NSValue?)?.timeRangeValue.end.seconds }.filter(\.isFinite).max() ?? 0
+        // macOS' reader ends some seconds before a damaged place, as it reads ahead. Small pieces lead up to it and past it, and grow again behind it.
+        var at = Int((from * rate).rounded()), next = from, piece = Double.infinity, skip = 0.25, isHeard = false
+        while true {
+            let r = try AVAssetReader(asset: a), was = at
+            guard try listen(a, t, r, rate, next, next + piece, &at, use) else { return }
+            isHeard = isHeard || at > was
+            if r.status != .failed {
+                next += piece
+                piece = min(60, piece * 2)
+                skip = 0.25
+            } else {
+                next = max(next, Double(at) / rate)
+                if piece > 0.5 { piece = 0.5 } else { next += skip; skip *= 2 }
+                // (It may be gone.)
+                a = try open(item, project: project); t = tracks(a, .audio)
+            }
+            guard next < end - 0.01, !t.isEmpty else {
+                if !isHeard, r.status == .failed { throw broken(item, r) }
+                return
+            }
+        }
+    }
+
+    /// Reads a stretch of it and counts the samples in `at`. False when somebody has heard enough.
+    private static func listen(_ a: AVAsset, _ t: [AVAssetTrack], _ r: AVAssetReader, _ rate: Double, _ from: Double, _ to: Double, _ at: inout Int, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws -> Bool {
         let o = AVAssetReaderAudioMixOutput(audioTracks: t, audioSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
         ])
         o.alwaysCopiesSampleData = false
-        guard r.canAdd(o) else { throw CommandError("The sound of “\(item.name)” can't be read.") }
+        guard r.canAdd(o) else { throw CommandError("This Mac can't read the sound.") }
         r.add(o)
-        if from > 0 { r.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), duration: .positiveInfinity) }
-        guard r.startReading() else { throw broken(item, r) }
+        func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 48_000) }
+        if from > 0 || to.isFinite { r.timeRange = CMTimeRange(start: time(from), end: to.isFinite ? time(to) : .positiveInfinity) }
+        guard r.startReading() else { return true }
         defer { r.cancelReading() }
-        var at = 0, mono: [Float] = []
+        var mono: [Float] = []
         while let s = o.copyNextSampleBuffer() {
             guard let b = CMSampleBufferGetDataBuffer(s), let f = CMSampleBufferGetFormatDescription(s), let d = CMAudioFormatDescriptionGetStreamBasicDescription(f)?.pointee else { continue }
             let channels = Int(d.mChannelsPerFrame), count = CMSampleBufferGetNumSamples(s)
@@ -95,9 +121,9 @@ enum MediaReading {
                 vDSP_vsmul(p + first, 1, &part, p + first, 1, vDSP_Length(count))
             }
             at += count
-            if try !mono.withUnsafeBufferPointer(use) { return }
+            if try !mono.withUnsafeBufferPointer(use) { return false }
         }
-        if r.status == .failed { throw broken(item, r) }
+        return true
     }
 
     /// All of it at once.

@@ -296,6 +296,11 @@ import VideoToolbox
         #expect(found.map { $0.upperBound - $0.lowerBound }.reduce(0, +) > n * 0.75, "\(found)")
         let kinds = try Analysis.sounds(item, project: "p")
         #expect(kinds.contains { $0.what == "speech" && $0.start > 5 } && !kinds.contains { $0.what == "speech" && $0.start < 5 }, "\(kinds)")
+        // A long one that begins with music is still one in which somebody talks.
+        var long = Tape(100)
+        long.add(band(110, 30).sound, at: 0, 0.6)
+        for t in stride(from: 32, to: 99 - n, by: n + 0.4) { long.add(voice, at: t) }
+        #expect(Analysis.isSpoken(try file(long.x), project: "p"))
     }
 
     @Test func transcribing() throws {

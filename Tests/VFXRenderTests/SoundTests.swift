@@ -71,10 +71,11 @@ enum Studio {
 
     /// A movie or an M4A with AAC sound, as cameras and other programs make them. Only a MOV can have a picture. `from` cuts off its
     /// beginning with an edit list.
-    static func movie(_ name: String, _ tracks: [(samples: [Float], start: Double)], picture: Bool, from: Double = 0) async throws -> URL {
+    static func movie(_ name: String, _ tracks: [(samples: [Float], start: Double)], picture: Bool, from: Double = 0, streams: Bool = false) async throws -> URL {
         let url = folder.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: url.path) { return url }
         let writer = try AVAssetWriter(outputURL: url, fileType: name.hasSuffix("m4a") ? .m4a : name.hasSuffix("mov") ? .mov : .mp4)
+        writer.shouldOptimizeForNetworkUse = streams
         var inputs: [(AVAssetWriterInput, [CMSampleBuffer])] = []
         for t in tracks {
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000])
@@ -329,6 +330,37 @@ enum Studio {
         try Data("not a sound".utf8).write(to: text)
         #expect(throws: CommandError.self) { try Studio.store.sound(text).length() }
         #expect(throws: CommandError.self) { try Studio.store.sound(Studio.folder.appendingPathComponent("gone.wav")) }
+    }
+
+    /// What is damaged or missing is silent, and all the rest is heard, in its place. macOS' reader gives up many seconds before it.
+    @Test func damagedSounds() async throws {
+        let url = try await Studio.movie("whole.m4a", [(Studio.noise(60), 0)], picture: false, streams: true), whole = try Data(contentsOf: url)
+        let from = try #require(whole.range(of: Data("mdat".utf8))).upperBound, body = whole.count - from, right = try sound(url)
+        func listen(_ u: URL, from: Double = 0) throws -> [Float] {
+            var all: [Float] = []
+            try MediaReading.sound(MediaItem(id: "m", name: "m", kind: .audio, path: u.path), project: "p", rate: 48_000, from: from) { all.append(contentsOf: $0); return true }
+            return all
+        }
+        /// The seconds in which nothing is heard or something else than should be.
+        func wrong(_ x: [Float]) -> [Int] {
+            (0..<59).filter { s in let r = s * 48_000 + 100..<(s + 1) * 48_000 - 100; return x.count < r.upperBound || Studio.apart(x[r], right[r]) > 0.01 }
+        }
+        #expect(try wrong(listen(url)) == [])
+        // Who listens from the middle on gets nothing before it.
+        let half = try listen(url, from: 30)
+        #expect(abs(half.count - 30 * 48_000) < 3000 && Studio.apart(half[48_000..<96_000], right[(31 * 48_000)..<(32 * 48_000)]) < 0.01)
+
+        let cut = Studio.folder.appendingPathComponent("cut.m4a"), holes = Studio.folder.appendingPathComponent("holes.m4a")
+        try whole.prefix(from + body * 6 / 10).write(to: cut)
+        var d = whole
+        for part in [20, 50, 80] { let a = from + body * part / 100; d.replaceSubrange(a..<a + 1000, with: Data(count: 1000)) }
+        try d.write(to: holes)
+        // 36 seconds are there of the first one, and the second one is damaged at 12, 30 and 48.
+        for (who, listen) in [("player", sound), ("listener", { try listen($0) })] as [(String, (URL) throws -> [Float])] {
+            let (short, some) = (try wrong(listen(cut)), try wrong(listen(holes)))
+            #expect((35...36).contains(short.first ?? 0), "\(who): \(short)")
+            #expect((3...7).contains(some.count) && some.allSatisfy { s in [12, 30, 48].contains { abs($0 - s) < 2 } }, "\(who): \(some)")
+        }
     }
 
     @Test func theCacheDropsTheOldest() throws {
