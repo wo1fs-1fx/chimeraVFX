@@ -210,6 +210,10 @@ import VFXEffects
             let r = b.ok(["op": .string(x.op), "clip": x.op == "set" ? "c4" : "c2", "lane": x.lane])
             #expect(lanes() == x.to && b.c.clips.allSatisfy { $0.start == old.clip($0.id)?.start }, "\(x): \(r.all)")
         }
+        // With a picture beside it, too.
+        let both = b.ok(["op": "move", "clip": "c2, c5", "lane": "down"])
+        #expect(lanes() == below && b.k("c5").lane == -5, "\(both.all)")
+        b.ok(["op": "undo"])
         b.ok(["op": "move", "clip": "c1", "lane": 2])
         #expect(b.ok(["op": "set", "clip": "c3", "lane": 0]).warnings.contains { $0.contains("so it lies above the main lane") } && lanes() == up)
         let copy = b.ok(["op": "duplicate", "clip": "c2", "lane": -1]).clips.map { b.k($0) }
