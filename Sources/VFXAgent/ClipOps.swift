@@ -138,7 +138,7 @@ struct Spot {
             if lane == 0 { call.warn("Sound goes below the pictures, so it is on lane -1. On the main lane the picture would be black while it plays.") }
             (lane, how) = (-1, "connect")
         }
-        if let lane, c.lane(lane).locked { throw CommandError("\(Show.lane(lane).prefix(1).uppercased() + Show.lane(lane).dropFirst()) is locked. Use another one, or unlock it with set_lane.") }
+        if let lane { try Finder.open(lane, c, p, else: lane == 0 ? "" : " Without “lane” a free one is taken.") }
         if let a = next {
             k.lane = lane ?? a.lane
             k.start = call.has("after") ? a.end : a.start
@@ -159,6 +159,8 @@ struct Spot {
             case .sound: k.lane = lane ?? -1; how = how ?? "connect"; k.start = 0
             }
         }
+        // (Above and below it a free lane is taken.)
+        if k.lane == 0 { try Finder.open(0, c, p, else: " To lay it over the pictures instead add \"how\": \"connect\".") }
         let want = k
         var placed: Clip
         if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p) } else {

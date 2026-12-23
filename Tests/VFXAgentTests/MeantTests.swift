@@ -189,6 +189,28 @@ import VFXCore
         #expect(all.contains("beach"))
     }
 
+    /// What is locked was meant to stay, and the call that unlocks it works: on a locked lane that is the lane, not its clips.
+    @Test func locksHold() throws {
+        let b = try film(), hello = try id("Hello", b), all = Set(try left(b))
+        b.ok(["op": "set_lane", "lane": 1, "locked": true])
+        b.no(["op": "delete_clips", "clip": .string(hello)], #"set_lane {"lane": 1, "locked": false}"#)
+        #expect(b.ok(["op": "set", "clip": .string(hello), "set": ["locked": false]]).warnings.contains { $0.contains("still can't be changed") })
+        b.no(["op": "delete_range", "from": 1, "to": 2], #""keep": "\#(hello)"}"#, "set_lane")
+        b.no(["op": "delete_clips", "clip": "all", "type": "text"], "set_lane")
+        b.ok(["op": "set_lane", "lane": 1, "locked": false])
+        b.ok(["op": "add_transition", "clip": "street", "transition": "crossfade"])
+        b.ok(["op": "set_lane", "lane": 0, "locked": true])
+        let was = try b.comp.clips
+        for call: JSON in [["op": "add_transition", "transition": "wipe"], ["op": "add_transition", "transition": "wipe", "at": 6], ["op": "add_transition", "clip": "all", "transition": "wipe"], ["op": "remove_transition", "clip": "all"], ["op": "remove_transition", "at": 6],
+                           ["op": "add_clip", "media": "beach"], ["op": "add_solid", "color": "black"], ["op": "duplicate", "clip": "beach"], ["op": "set", "clip": .string(hello), "set": ["lane": 0]], ["op": "move", "clip": .string(hello), "lane": 0],
+                           ["op": "cut_to_beat", "music": .string(Material.song.path), "duration": 4, "replace": true]] { b.no(call, "locked", "set_lane") }
+        #expect(try b.comp.clips == was)
+        b.ok(["op": "delete_clips", "clip": "all"])
+        #expect(try Set(left(b)) == ["beach", "street"])
+        b.ok(["op": "undo"])
+        #expect(try Set(left(b)) == all)
+    }
+
     // MARK: Undo in a batch
 
     /// A batch is one step: “undo, then …” would have thrown away all of it.

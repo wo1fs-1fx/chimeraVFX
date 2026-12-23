@@ -364,7 +364,7 @@ enum Editing {
             try put(list, clips.filter { k in !sound.contains { $0.id == k.id } })
             try put(list.filter { !long.contains(Easing.key($0.name)) }, sound)
             done += try close(sound, call, f.comp.id, in: &p)
-            for o in own { try put(o.what, try f.unlocked(try f.clips(o.who))) }
+            for o in own { try put(o.what, unlock ? try f.clips(o.who) : try f.unlocked(try f.clips(o.who))) }
             let names = Array(Set(every.map(\.name))).sorted()
             return ((done, ids, f.comp.id, f.comp.duration, p), "Set \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "") of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
@@ -766,7 +766,7 @@ enum Editing {
             let own = Set(clips.map(\.id)), along = Edits.partners(own, c), set = own.union(along)
             let up = ["up": 1, "down": -1, "higher": 1, "lower": -1][Easing.key(call["lane"]?.text ?? "")]
             let lane = try up.map { first.lane + $0 } ?? call.lane(c)
-            if let lane, c.lane(lane).locked { throw CommandError("Lane \(lane) is locked. Unlock it with set_lane, or use another one.") }
+            if let lane { try Finder.open(lane, c, p) }
             for side in ["after", "before"] {
                 guard let j = call[side], let t = j.text, t.contains(where: { ":.".contains($0) }), let s = TimeText.read(j, rate: c.rate, length: c.duration), (try? f.clip(j)) == nil else { continue }
                 throw CommandError("“\(side)” is another clip, and “\(t)” is a time. To start there: \(Show.call("move", ["clip": .string(first.id), "to": .number(s.tidy)])). Seconds later or earlier: “by”, like -0.5.")
@@ -920,6 +920,8 @@ enum Editing {
         let told = call.warnings, now = ["at", "time"].contains(Easing.key(mark.name)) ? try f.time(mark.value, mark.name) : nil
         let hits = Set(Titles.whole(try now.map { t in f.comp.clips.filter { $0.contains(t) } } ?? f.clips(isLane ? .string("lane \(w)") : mark.value), f.comp).map(\.id)), left = list.filter { hits.contains($0.id) }
         call.hush(to: told)
+        // (What it fits can be locked, and then it isn't among them.)
+        if left.isEmpty, case let shut = f.comp.clips.filter({ hits.contains($0.id) }), !shut.isEmpty, shut.allSatisfy(f.comp.isLocked) { _ = try f.unlocked(shut) }
         guard !left.isEmpty else { throw CommandError("Nothing was deleted: “\(mark.name)” \(Read.quoted(mark.value)) doesn't fit \(Finder.some(list))\(hits.isEmpty ? "" : ", only \(Finder.some(f.comp.clips.filter { hits.contains($0.id) }))"). Name what is to go in “clip” alone.") }
         if left.count < list.count {
             let names = Titles.grouped(list.filter { !hits.contains($0.id) }, f.comp).map(\.name)
@@ -982,8 +984,11 @@ enum Editing {
             // ("from": "end-2", "to": 12 can only be about the end of the video.)
             if b < a, call["from"]?.text?.lowercased().hasPrefix("end") ?? false { throw CommandError("“to” is before “from”, which is at \(Show.time(a)). To let the video end at \(Show.time(b)): \(Show.call("delete_range", ["from": .number(b.tidy), "to": "end"])).") }
             guard b > a else { throw CommandError("“to” has to be after “from”.\(a > b ? " \(Show.call("delete_range", ["from": .number(b.tidy), "to": .number(a.tidy)]))" : "")") }
-            let end = min(b, f.comp.duration), locked = f.comp.clips.filter { ($0.locked || f.comp.lane($0.lane).locked) && $0.start < end && $0.end > a && !keep.contains($0.id) }
-            if !locked.isEmpty { throw CommandError("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and in that stretch. Unlock \(locked.count == 1 ? "it" : "them"), or name \(locked.count == 1 ? "it" : "them") in “keep”.") }
+            let end = min(b, f.comp.duration), locked = f.comp.clips.filter { f.comp.isLocked($0) && $0.start < end && $0.end > a && !keep.contains($0.id) }
+            if !locked.isEmpty {
+                let one = locked.count == 1, stay = (keep.sorted { (Int($0.dropFirst()) ?? 0) < (Int($1.dropFirst()) ?? 0) } + locked.map(\.id)).joined(separator: ", ")
+                throw CommandError("\(Finder.some(locked)) \(one ? "is" : "are") locked and in that stretch. To cut around \(one ? "it" : "them"): \(Show.call("delete_range", ["from": .number(a.tidy), "to": .number(end.tidy), "keep": .string(stay)])). Or unlock \(one ? "it" : "them"): \(f.unlock(locked)).")
+            }
             gone = Timeline.deleteRange(a, end, keep: keep, comp: f.comp.id, in: &p).map { "the transition between \($0.left) and \($0.right)" }
             // What is in “keep” was all there is, and "Took out 40 s" read like done.
             if p.comp(f.comp.id)?.clips == f.comp.clips { (stays, gone, p) = (f.comp.clips.filter { keep.contains($0.id) && $0.start < end && $0.end > a }, [], was) }
@@ -1033,6 +1038,8 @@ enum Editing {
             // The lane of a title is its lowest one.
             if asked.count > named.count, let low = asked.map(\.lane).min() { first.lane = low }
             let span = end - first.start, lane = try call.lane(c), dl = lane.map { $0 - first.lane } ?? 0
+            // (On the main lane it makes room for itself. Elsewhere it goes to a free one.)
+            if lane != nil || first.lane == 0 { try Finder.open(lane ?? 0, c, p) }
             // A copy for another lane is meant to lie over the original, or under it.
             let time = try f.moment("to"), over = time == nil && n == 1 && dl != 0
             // A picture with its sound (which would only play twice right over the original).
