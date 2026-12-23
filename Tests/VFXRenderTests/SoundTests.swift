@@ -372,6 +372,24 @@ enum Studio {
             #expect((35...36).contains(short.first ?? 0), "\(who): \(short)")
             #expect(some.count < 7 && some.allSatisfy { s in [12, 30, 48].contains { abs($0 - s) < 2 } }, "\(who): \(some)")
         }
+        // Damaged in the first seconds, where everybody begins to listen: the rest comes, whatever is asked for first.
+        for (i, second) in [0, 3, 6].enumerated() {
+            var d = whole
+            let a = from + body * (second * 1000 + 400) / 60_000, early = Studio.folder.appendingPathComponent("early\(i).m4a")
+            d.replaceSubrange(a..<a + 1000, with: Data(count: 1000))
+            try d.write(to: early)
+            let s = try Studio.store.sound(early), n = DecodedSound.chunk
+            #expect(within(30) { for c in [0, 1, 2, 1, 3] { _ = s.samples(from: c * n, count: n) } }, "damaged at \(second) s")
+            let some = s.isComplete || within(30, { _ = s.samples(from: 0, count: 60 * 48_000) }) ? wrong(s.samples(from: 0, count: 60 * 48_000).left) : [-1]
+            #expect(some.count < 4 && some.allSatisfy { abs($0 - second) < 3 }, "damaged at \(second) s: \(some)")
+        }
+    }
+
+    /// Whether something ends in time. (What hangs would hold up all the others.)
+    private func within(_ seconds: Double, _ work: @escaping @Sendable () -> Void) -> Bool {
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread { work(); done.signal() }
+        return done.wait(timeout: .now() + seconds) == .success
     }
 
     @Test func theCacheDropsTheOldest() throws {

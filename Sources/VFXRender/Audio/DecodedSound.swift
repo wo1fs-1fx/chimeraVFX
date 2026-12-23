@@ -244,8 +244,8 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         let at = readers?.at ?? 0, near = wanted.first { (at...at + 2).contains($0) }
         if left > 0, urgent == !wanted.isEmpty {
             defer { gate.unlock() }
-            // Going on costs nothing, starting elsewhere does.
-            if let w = wanted.first { return near == nil ? w : at }
+            // Going on costs nothing, starting elsewhere does. (Behind a damaged place no reader is open. Beginning before it again would end at it again, for ever.)
+            if let w = wanted.first { return near == nil || readers == nil ? w : at }
             return state.indices.contains(at) && state[at] == DecodedSound.missing ? at : state[min(at, state.count)...].firstIndex(of: DecodedSound.missing) ?? state.firstIndex(of: DecodedSound.missing)
         }
         let f = file, flags = state, isDone = left == 0
