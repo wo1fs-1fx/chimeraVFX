@@ -169,7 +169,7 @@ struct Spot {
         if lane == nil, k.lane > 0, try [nil, "connect"].contains(way(call)), case let front = Edits.front(k.start, k.start + k.duration, p, c), front > k.lane + (how == "insert" ? 1 : 0) { (k.lane, how) = (front, "connect") }
         let want = k
         var placed: Clip
-        if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p) } else {
+        if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p); Edits.tellReplaced(c, p.comp(c.id), by: placed, call) } else {
             let way = Timeline.Placement(rawValue: ["append": "append", "insert": "insert"][how ?? ""] ?? "free") ?? .free
             placed = p.edit(c.id) { Timeline.place(k, way, in: &$0) } ?? k
         }
