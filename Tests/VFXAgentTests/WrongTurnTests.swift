@@ -405,14 +405,19 @@ import VFXRender
         let hi: JSON = ["project": "trip", "text": "Hi", "at": 5, "duration": 1], half: JSON = ["project": "trip", "clip": "c1", "opacity": 50], end: JSON = ["project": "trip", "clip": "c5", "start_offset": 0.5, "end_offset": 0.5]
         let all: [(name: String, args: JSON, other: JSON)] = [("trim", end, ["op": "undo"]), ("add_text", hi, ["op": "delete_clips", "clip": "c7"]), ("set", half, ["op": "set", "clip": "c1", "opacity": 80])]
         let b = try all.map { _ in try Bench.colors() }, t = b.map { Talk($0) }
+        let d = try Bench.colors(), v = Talk(d); _ = v.call("trim", ["project": "trip", "clip": "c1", "duration": 1])
         // (In the file there are whole seconds.)
         func wait() { Thread.sleep(forTimeInterval: 1.1) }
         wait(); for (i, c) in all.enumerated() { _ = t[i].call(c.name, c.args) }
         let look: JSON = ["project": "trip", "at": 5]; _ = t[2].call("render_frame", look)
         let c = try Bench.colors(), u = Talk(c); _ = u.call("set", half); _ = u.call("undo", ["project": "trip"])
+        #expect(v.call("trim", ["project": "trip", "clip": "c2", "start": 1.5, "end": 2.5]).text.hasPrefix("c2")); d.ok(["op": "undo"])
         wait(); for (i, c) in all.enumerated() { b[i].ok(c.other) }
         // What undo took back is only there for redo as long as nobody changed anything.
         c.ok(["op": "delete_clips", "clip": "all"]); #expect(!u.call("read_project", ["project": "trip"]).text.contains("redo"))
+        // The trim whose range is to go is taken back already, and the one before it stays.
+        #expect(!v.call("delete_range", ["project": "trip", "from": 1.5, "to": 2.5]).text.contains("taken back"))
+        #expect(try d.clip("c1").duration == 1)
         // (It isn't to be seen at that moment, and there is more to look at than that.)
         let seen = t[2].call("render_frame", look)
         #expect(seen.text.hasPrefix("The project “Trip” at 0:05.00") && seen.parts.count > 1 && t[2].call("render_frame", look).text.contains("nothing was changed since"), "\(seen.text)")
@@ -466,6 +471,11 @@ import VFXRender
         #expect(one.hasPrefix("“Listen”: 1 step done:\n"), "\(one)")
         #expect(u.call("redo", ["project": "trip"]).bad && !u.call("read_project", ["project": "trip"]).text.contains("redo"))
         #expect(try u.call("undo", ["project": "trip"]).text.hasPrefix("Undid: Import “song”") && c.project.media.isEmpty)
+        // And a trim that somebody meant to take back is still the last thing.
+        let d = try Bench.colors(), v = Talk(d)
+        _ = v.call("import_media", song); _ = v.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        Thread.sleep(forTimeInterval: 1.1); _ = v.call("analyze_media", beats)
+        #expect(v.call("delete_range", ["project": "trip", "from": 2.5, "to": 3.5]).text.contains("taken back first"))
     }
 
     /// "You are finished", before anything was made or while something was wrong, was the end of the work.
