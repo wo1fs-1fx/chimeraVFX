@@ -180,7 +180,8 @@ final class Finder {
         let shut = list.filter { c in !free.contains { $0.id == c.id } }
         let what = shut.allSatisfy { comp.lane($0.lane).locked } ? "on a locked lane" : "locked"
         if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with \(unlock(shut)), if that is wanted.") }
-        call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what) and stayed as \(shut.count == 1 ? "it was" : "they were").")
+        // (On the main lane it can move nevertheless, when what comes before it gets shorter.)
+        call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), so \(shut.count == 1 ? "it was" : "they were") left out.")
         return free
     }
 
