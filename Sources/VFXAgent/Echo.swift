@@ -60,9 +60,16 @@ struct Echo {
         let key = op.name + JSON.object(args.filter { $0.key != "op" }).string(), old = past[key], reads = op.use != .changes && op.name != "batch"
         let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, times = same ? (old?.times ?? 0) + 1 : 1
         let still = old?.at == changes
-        // (The same answer once more: this time it changed nothing.)
-        if r.ok, !reads, !same { changes += 1; latest = key }
+        // (The same answer once more: this time it changed nothing. "Nothing was added: c2 is there already" says it.)
+        let idle = r.ok && r.message.hasPrefix("Nothing ")
+        if r.ok, !reads, !same, !idle { changes += 1; latest = key }
         past[key] = Past(answer: r, times: times, at: changes, call: calls, when: moment)
+        // Whoever deletes a clip and goes on with it is told where it went.
+        if !r.ok, let id = r.message.range(of: #"(?<=There is no clip “)c\d+(?=”)"#, options: [.regularExpression, .caseInsensitive]).map({ r.message[$0].lowercased() }), let x = past.values.first(where: { $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(id) == true }) {
+            var r = r
+            r.message += "\nYou deleted \(id) before.\(x.at == changes ? " To have it back: undo." : " What is added new has a new id.")"
+            return r
+        }
         if op.name == "trim", r.ok, let k = r.data["kept"]?.array, let a = k.first?.double, let b = k.last?.double { kept = (a, b, changes) }
         guard let old, same || !reads else { return r }
         var out = r
@@ -77,7 +84,7 @@ struct Echo {
             let home = op.use == .none ? nil : r.project ?? project
             out.message += "\nThis is the call you sent before, so it fails the same way. Change it, or do something else.\n\(op.help(project: home ?? "trip"))"
             if let h = home { out.message += "\n\(read(h).message)" }
-        } else if still, Echo.adding.contains(op.name), old.answer.ok, !same || !op.name.hasPrefix("add_") {
+        } else if still, !idle, Echo.adding.contains(op.name), old.answer.ok, !same || !op.name.hasPrefix("add_") {
             // (What is new has a new id. The same answer to an “add” means that a movement or a fade took its own place.)
             out.warnings.insert("You sent exactly this just before, so it was done twice. If once was meant, take this one back with undo.", at: 0)
         } else if reads || same {

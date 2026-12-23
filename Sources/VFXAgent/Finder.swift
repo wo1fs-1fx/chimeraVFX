@@ -160,6 +160,9 @@ final class Finder {
         "solid": .solid, "adjustment": .adjustment, "adjustmentlayer": .adjustment, "comp": .comp, "composition": .comp, "group": .comp, "null": .null,
     ]
 
+    /// Whether a word is a kind of clip: "text", "videos".
+    static func isKind(_ w: String) -> Bool { kinds[w] != nil || w.hasSuffix("s") && kinds[String(w.dropLast())] != nil }
+
     /// What a word stands for. `group` is true when it means several clips by itself.
     private func find(_ word: String) throws -> (clips: [Clip], group: Bool) {
         if let c = try byID(word) { return ([c], false) }
@@ -401,10 +404,10 @@ final class Finder {
         return max(0, t)
     }
 
-    /// A length in an argument: more than nothing.
-    func length(_ arg: String) throws -> Double? {
+    /// A length in an argument: more than nothing. (“50%” is half of the clip, when it is about one.)
+    func length(_ arg: String, in clip: Clip? = nil) throws -> Double? {
         guard let j = call[arg] else { return nil }
-        let t = try time(j, arg)
+        let t = try time(j, arg, in: clip)
         guard t > 0 else { throw CommandError("“\(arg)” is a length in seconds and has to be more than 0.") }
         return t
     }

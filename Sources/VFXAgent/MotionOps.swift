@@ -276,8 +276,22 @@ enum Motion {
             list = try zip(given, try times(given.map { ("time", $0.time) }, k, f, note: call.warn)).map { x, t in (t, try value(x.value, at: t), try x.ease.map { try curve($0, note: call.warn) } ?? usual) }
             if start != nil || goal != nil { call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
         } else {
-            let long = try f.length("duration"), ends = ["start", "end"].compactMap { n in n == "end" && (long != nil || late != nil) ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
-            let a = ends.first?.name == "start" ? t[0] : 0, b = long.map { a + $0 } ?? (ends.last?.name == "end" ? t[t.count - 1] : k.duration)
+            // (A length of "end" is one until the clip ends.)
+            let long = Adding.isAll(call) ? nil : try f.length("duration", in: k), starts = call.has("start")
+            let ends = ["start", "end"].compactMap { n in n == "end" && (long != nil && starts || late != nil) ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
+            let z = ends.last?.name == "end" ? t.last : nil
+            // An end and a length say when it starts, too.
+            var a = starts ? t[0] : long.flatMap { l in z.map { max(0, $0 - l) } } ?? 0, b = z ?? long.map { a + $0 } ?? k.duration
+            // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter.)
+            if let long, !starts, z == nil, long < k.duration * 0.6, ["opacity", "volume"].contains(s.name), [.text, .video, .image, .comp, .audio].contains(k.kind), let goal, try value(goal, at: long).number == 0 {
+                (a, b) = (k.duration - long, k.duration)
+                call.warn("Without a “start” \(k.id) fades at its end, from \(Show.seconds(a)) to \(Show.seconds(b)). Gone right after its beginning, it would be missing for the rest of its time; \"start\": 0 does that.")
+            }
+            if a > k.duration - f.comp.frame / 2 {
+                // As long as it was meant to be, whatever its two times counted from.
+                let said = try ends.map { try f.time($0.value, $0.name, in: k) }, l = min(k.duration, long ?? (said.count == 2 && said[1] > said[0] ? said[1] - said[0] : 0.5)), more = ["from": start, "to": goal].compactMapValues { $0 }
+                throw CommandError("\(k.id) is over by then: it is \(Show.seconds(k.duration)) long, and “start” and “end” are seconds from its start. For its last \(Show.seconds(l)): \(Show.call("animate", .object(["clip": .string(k.id), "property": .string(name), "start": .number((k.duration - l).tidy), "end": .number(k.duration.tidy)].merging(more) { x, _ in x })))")
+            }
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
             list = [(a, from, usual), (b, to, usual)]

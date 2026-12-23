@@ -298,7 +298,7 @@ public enum Adding {
     }
 
     /// "duration": "end" or "full": for as long as there is something.
-    private static func isAll(_ call: Call) -> Bool {
+    static func isAll(_ call: Call) -> Bool {
         ["end", "theend", "totheend", "untiltheend", "untilend", "tillend", "rest", "therest", "remaining", "full", "fulllength", "all", "whole", "entire", "max"].contains(Easing.key(call["duration"]?.text ?? ""))
     }
 
@@ -450,9 +450,9 @@ public enum Adding {
         k.speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1
         k.sourceIn = try at("in") ?? 0
         guard k.sourceIn < m.duration - 0.01 else {
-            // Taken for the place on the timeline: “in” 6 and “out” 11 of a file of 5 seconds.
+            // Taken for the place on the timeline: “in” 6 and “out” 11 of a file of 5 seconds. (“out” before that, like "end", is a second of the file.)
             let end = try at("out"), from = k.sourceIn
-            if !f.comp.clips.isEmpty, !call.has("at"), let d = call.handed(to: "add_clip", without: "in", ["at": .number(from), "out": .null].merging(end.map { ["duration": .number($0 - from)] } ?? [:]) { a, _ in a },
+            if !f.comp.clips.isEmpty, !call.has("at"), let d = call.handed(to: "add_clip", without: "in", ["at": .number(from)].merging(end.map { $0 > from ? ["duration": .number($0 - from), "out": .null] : [:] } ?? [:]) { a, _ in a },
                                                                          "“in” and “out” are seconds of the file, and \(m.label) is only \(Show.time(m.duration)) long. So \(Show.time(from)) was taken as its place on the timeline (“at”).") { throw d }
             throw CommandError("“in” is \(Show.time(from)), but \(m.label) is only \(Show.time(m.duration)) long.")
         }
@@ -512,6 +512,9 @@ public enum Adding {
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
+        if let k = try there(words, more, call) {
+            return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)), and looks like that. To change it: \(Show.call("set", ["clip": .string(k.id), "set": ["fadeOut": 0.5]])).", data: ["clip": .string(k.id), "clips": .list([k.id])])
+        }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = try f.moment("at") ?? 0
             var k = Clip(id: p.newID("c"), kind: .text, name: Clip.title(saying: words), duration: try length(call, f, usual: 4, start: start))
@@ -530,12 +533,24 @@ public enum Adding {
         return report([id], call, comp, new)
     }
 
+    /// Text that is there already with the same words, at the same time and looking the same. Once more over itself it would be no other picture.
+    private static func there(_ words: String, _ more: [(name: String, value: JSON)], _ call: Call) throws -> Clip? {
+        var p = try call.project()
+        let f = try call.finder(p), s = Setter(call: call, comp: f.comp.id)
+        guard let at = try f.moment("at"), !["lane", "effect", "motion"].contains(where: call.has) else { return nil }
+        let long = try length(call, f, usual: 4, start: at)
+        let same = f.comp.clips.first { $0.kind == .text && $0.prop("text").value.text == words && abs($0.start - at) < f.comp.frame / 2 && abs($0.duration - long) < 0.05 && Titles.parts($0.id, f.comp).isEmpty }
+        // (What changes nothing on it is how it looks already.)
+        guard let k = same, try more.allSatisfy({ try s.set(k.id, $0.name, $0.value, in: &p) == nil }) else { return nil }
+        return k
+    }
+
     /// Who writes what is there already may have meant that one.
     private static func again(_ k: Clip, _ words: String, _ c: Comp, _ call: Call, except: Set<ID> = []) {
         func plain(_ s: String) -> String { Easing.key(s) }
         guard let o = c.clips.first(where: { $0.id != k.id && !except.contains($0.id) && $0.kind == .text && plain($0.prop("text").value.text) == plain(words) }), !plain(words).isEmpty else { return }
-        let id = JSON.string(o.id), only = o.start < k.end && o.end > k.start ? " To keep only this one: \(Show.call("delete_clips", ["clip": id]))." : ""
-        call.warn("\(o.label) says the same already, at \(Show.span(o)). If that one was meant: undo, then change it, like \(Show.call("set", ["clip": id, "set": ["fadeOut": 0.5]])).\(only)")
+        // (Nothing about deleting: it is the older one that would go, and that may be somebody's work.)
+        call.warn("\(o.label) says the same already, at \(Show.span(o)). If that one was meant: undo, then change it, like \(Show.call("set", ["clip": .string(o.id), "set": ["fadeOut": 0.5]])).")
     }
 
     /// Text that is wider than the frame gets smaller or breaks into lines, so nobody has to calculate.

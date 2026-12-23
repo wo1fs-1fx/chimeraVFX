@@ -267,7 +267,8 @@ public enum Effects {
         var said: [(id: String, text: String)] = [], settings = settings, implied = Words.more(name, d)
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
         let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d, new: !settings.isEmpty, note: call.warn) }
-        if let p = wanted { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
+        // (How it comes anyway is no choice: who writes "default" hears which ones there are.)
+        if let p = wanted, !p.values.isEmpty { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
         for k in ["enabled", "on"] where d.param(k) == nil { if let b = take(k)?.bool { e.enabled = b } }
         let about = Words.about(name, d)
         // Forty of "cool" is forty to the cool side.
@@ -487,6 +488,17 @@ public enum Effects {
         return Detour(op: op, args: args, note: "“\(w)” is no effect: every clip has it, so set was used.")
     }
 
+    /// "effect": "all", "settings": {"fadeOut": 0.5} for clips without effects: no effect is named, and it is the clip that has these.
+    private static func own(_ name: String?, _ settings: [String: JSON], _ call: Call) throws -> Detour? {
+        var p = try call.project()
+        let f = try call.finder(p), clips = try f.editable(), k = Easing.key(name ?? ""), s = Setter(call: call, comp: f.comp.id)
+        guard ["", "all", "any", "none", "clip", "clips", "everything", "effect", "effects"].contains(k) || Finder.isKind(k), clips.allSatisfy(\.effects.isEmpty) else { return nil }
+        // (Tried on a copy: whatever set takes for one of them is a property.)
+        for (n, v) in settings { guard clips.contains(where: { k in do { _ = try s.set(k.id, n, v, in: &p); return true } catch { return false } }) else { return nil } }
+        let names = settings.keys.sorted()
+        return call.handed(to: "set", without: "effect", ["settings": .null, "set": .object(settings)], "\(Read.list(names.map { "“\($0)”" })) \(names.count == 1 ? "belongs" : "belong") to the clip and to no effect, so set was used.")
+    }
+
     /// A generator over clips, for as long as they last.
     private static func over(_ on: [Clip], _ g: Words.Place, _ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ call: Call) -> Detour {
         let a = on.map(\.start).min() ?? 0, b = on.map(\.end).max() ?? a
@@ -511,6 +523,7 @@ public enum Effects {
         // "settings": {"enabled": false}
         let off = settings.keys.first { ["enabled", "on", "active", "visible"].contains(Easing.key($0)) && settings[$0]?.bool != nil }, on = try call.flag("enabled") ?? off.flatMap { settings[$0]?.bool }
         if let off { settings[off] = nil }
+        if on == nil, presetName == nil, mask == nil, called == nil, !settings.isEmpty, let d = try own(name, settings, call) { throw d }
         if let name, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
             if let d = try property(name, settings, call) { throw d }
             if Words.known(name, [.filter, .audio]) == nil, let to = Words.place(name, except: "set_effect", onto: true), ["add_transition", "apply_motion"].contains(to.command), let x = call.detour("effect", to) { throw x }
