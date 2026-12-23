@@ -359,7 +359,7 @@ public enum Adding {
         }
         if items.count == 1, more.isEmpty, let k = try there(items[0], call, row) {
             return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)) on \(Show.lane(k.lane)). Go on with \(k.id).",
-                                 data: ["clip": .string(k.id), "clips": .list([k.id]), "start": .number(k.start.tidy), "end": .number(k.end.tidy), "lane": .num(k.lane), "media": .string(items[0].id)])
+                                 data: ["clip": .string(k.id), "clips": .list([k.id]), "start": .number(k.start.tidy), "end": .number(k.end.tidy), "lane": .num(k.lane), "media": .str(k.media)])
         }
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             var f = try call.finder(p)
@@ -422,7 +422,9 @@ public enum Adding {
     /// who begins all over again.
     private static func there(_ m: MediaItem, _ call: Call, _ f: Finder) throws -> Clip? {
         guard let at = try f.moment("at"), !["after", "before", "volume", "effect"].contains(where: call.has), Motion.named(try call.names("motion")).isEmpty else { return nil }
-        let near = f.comp.clips.filter { $0.media == m.id && abs($0.start - at) < f.comp.frame / 2 }
+        // (Named by its file it has no id here. One in a temporary folder is known by the copy that was kept of it.)
+        let id = m.id.isEmpty ? f.project.media.first { $0.path == m.path }?.id : m.id
+        let near = f.comp.clips.filter { $0.media != nil && $0.media == id && abs($0.start - at) < f.comp.frame / 2 }
         guard !near.isEmpty else { return nil }
         var k = Edits.clip(m, id: "", f.comp)
         try source(&k, m, call, f)

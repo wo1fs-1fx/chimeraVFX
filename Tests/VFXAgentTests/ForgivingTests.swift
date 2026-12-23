@@ -549,6 +549,13 @@ import VFXCore
         // At the same place it is the clip that is there, with all that was done to it.
         let same = b.ok(["op": "add_clip", "media": "beach", "at": 0, "lane": 0, "duration": 10, "motion": "none"])
         #expect(try same.message.hasPrefix("Nothing was added") && same.clip == one && b.comp.clips.count == 2, "\(same.message)")
+        // Named by its file, too: one in a temporary folder is a copy in the project.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tower \(UUID().uuidString).png")
+        try FileManager.default.copyItem(at: Material.tower, to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let call: JSON = ["op": "add_clip", "media": .string(file.path), "at": 1, "lane": 2], first = b.ok(call), second = b.ok(call)
+        #expect(second.clip == first.clip && second.data["media"] == first.data["media"] && second.message.hasPrefix("Nothing was added"), "\(second.message)")
+        b.ok(["op": "delete_clips", "clip": .string(first.clip)])
         // At the end it may be meant.
         let again = b.ok(["op": "add_clip", "media": "beach"])
         #expect(try again.warnings.contains { $0.contains(one) && $0.contains("undo") } && b.comp.clips.count == 3, "\(again.warnings)")
