@@ -148,6 +148,24 @@ import VFXRender
         #expect(try b.comp.clips.count == 7 && b.clip("c1").effects.isEmpty)
     }
 
+    /// What was done until an error came is gone with it, and with that all that was said of it: no notes, no calls, no clips that aren't there.
+    @Test func whatWasTakenBackIsToldNoMore() throws {
+        let b = try Bench.colors(), sparks: JSON = ["op": "add_generator", "generator": "sparks", "lane": 0, "duration": 4], miss: JSON = ["op": "delete_clips", "clip": "c99"]
+        let r = b.no(["op": "batch", "ops": [sparks, miss]], "c4 “Solid” and c5 “Solid”. c7 “Sparks” is only there once the whole batch works.")
+        #expect(r.warnings.isEmpty, "\(r)")
+        // Without the rest of the batch it was done.
+        let loose = b.ok(["op": "batch", "atomic": false, "ops": [sparks, miss]])
+        #expect(loose.message.contains("c5 “Solid” and c7 “Sparks”.") && loose.warnings.contains { $0.hasPrefix("step 1: On the main lane it plays after the clips there") }, "\(loose)")
+        b.ok(["op": "undo"])
+        // How the step itself was read stays.
+        let other = b.no(["op": "batch", "ops": [sparks, ["op": "add_effect", "clip": "c1", "effect": "Typewriter"]]], "“Typewriter” is for text clips; c1 “Solid” is a solid clip.")
+        #expect(other.warnings.count == 1 && other.warnings[0].contains("apply_motion was used"), "\(other)")
+        // One command alone.
+        let text = b.no(["op": "add_text", "text": "Hi", "motion": "Draw On"], "“Draw On” is for shape clips; “Hi” is a text clip.")
+        #expect(text.warnings.isEmpty && !b.ok(["op": "add_text", "text": "Hi"]).warnings.isEmpty, "\(text)")
+        #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") })
+    }
+
     /// Folders and songs are called “A$AP” and “$1 party”, and people write about “$100 bills”.
     @Test func dollarsInNamesAreNoSteps() throws {
         let b = try Bench.colors(), folder = b.folder.appendingPathComponent("A$AP"), file = folder.appendingPathComponent("$1 party.jpg")
