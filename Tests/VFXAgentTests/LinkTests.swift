@@ -195,6 +195,23 @@ import VFXCore
         #expect(try v.row(3) == "b 4-8" && both.warnings.contains("b “Clip b” belongs to what “keep” names and stayed whole, too."), "\(both.all)")
     }
 
+    /// A sound that is locked stays when its picture is changed, and that is said, also at the end of a batch. Where it would have to be cut it is
+    /// unlocked first.
+    @Test func aLockedSoundStays() throws {
+        let b = try film(), said = "s “Clip s” belongs to b “Clip b” and is locked, so it stayed as it was."
+        b.ok(["op": "set", "clip": "s", "set": ["locked": true]])
+        let s = try b.clip("s")
+        for json in [["op": "trim", "clip": "b", "duration": 2], ["op": "set", "clip": "b", "set": ["speed": 2]], ["op": "set", "clip": "b", "set": ["in": 1, "duration": 2]], ["op": "batch", "ops": [["op": "trim", "clip": "b", "duration": 2]]]] as [JSON] {
+            let r = b.ok(json)
+            #expect(try b.clip("s") == s && r.warnings.contains(said), "\(json.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(!b.ok(["op": "set", "clip": "b", "set": ["opacity": 50]]).warnings.contains(said))
+        b.no(["op": "delete_range", "from": 6, "to": 7, "keep": "s"], #"To cut both: set {"clip": "s", "set": {"locked": false}}, then delete_range {"from": 6, "to": 7}."#)
+        #expect(!b.ok(["op": "delete_range", "from": 1, "to": 2]).warnings.contains(said))
+        try check(b, pairs: 1, "cut before them")
+    }
+
     /// Sound is taken off once: a second time it would be twice as loud.
     @Test func soundComesOffOnce() throws {
         let b = try film(), before = try b.comp
