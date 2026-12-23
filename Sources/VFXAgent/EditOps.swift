@@ -439,12 +439,25 @@ enum Editing {
                 guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)). To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number((k.duration * 0.75 * 10).rounded() / 10)])).") }
                 middle = clips.count == 1 && a > k.start + 0.05 && b < k.end - 0.05 ? (a, b) : nil
                 var said: [String] = [], along: Set<ID> = []
-                if abs(b - k.end) > 1e-6 { _ = try Setter.trim(k, atStart: false, to: b, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
-                if abs(a - k.start) > 1e-6, let n = p.comp(f.comp.id)?.clip(k.id) { _ = try Setter.trim(n, atStart: true, to: n.start + a - k.start, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
+                // An earlier part of its file, and no room to begin earlier: it stays where it is and shows that part.
+                if call.has("in"), call.has("out") || call.has("duration"), !k.reversed, k.lane != 0 || !now.magnetic,
+                   a < (Timeline.lane(k.lane, of: now).filter { $0.end < k.start + now.frame / 2 }.map(\.end).max() ?? 0) - now.frame / 2 {
+                    let own = Edits.source(k, now)
+                    Timeline.slip(Set(own + [k.id]), by: a - k.start, comp: f.comp.id, in: &p)
+                    (a, b) = (k.start, b + k.start - a)
+                    along.formUnion(own)
+                    said.append("another part")
+                }
+                // An earlier part of its file: the end can't go to before the start, so the start goes first.
+                let first = b < k.start + f.comp.frame
+                if first { _ = try Setter.trim(k, atStart: true, to: a, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
+                if abs(b - k.end) > 1e-6, let n = p.comp(f.comp.id)?.clip(k.id) { _ = try Setter.trim(n, atStart: false, to: first ? n.start + b - a : b, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
+                if !first, abs(a - k.start) > 1e-6, let n = p.comp(f.comp.id)?.clip(k.id) { _ = try Setter.trim(n, atStart: true, to: n.start + a - k.start, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
                 guard let n = p.comp(f.comp.id)?.clip(k.id), !said.isEmpty else { continue }
                 let src = (n.kind.hasSourceTime ? ", plays \(Show.span(n.sourceIn, n.sourceIn + n.sourceDuration)) of the file" : "") + (said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")
                 if n.kind == .audio, k.start < 0.05, n.start > 0.5 { late = n }
-                done.append((k.id, ["\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(src)\(Edits.with(along))"]))
+                let long = abs(n.duration - k.duration) < now.frame / 2 ? "\(Show.seconds(n.duration)) long as before" : "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long"
+                done.append((k.id, ["\(long) (\(Show.span(n)))\(src)\(Edits.with(along.subtracting([k.id])))"]))
             }
             return ((done, clips.map(\.id), f.comp.id, f.comp.duration, p), clips.count == 1 ? "Trim “\(clips[0].name)”" : "Trim \(clips.count) clips")
         }
@@ -493,6 +506,11 @@ enum Editing {
                 return try f.time(j, name)
             }
             let i = try shifted("in", k.sourceIn) ?? second("in"), o = try shifted("out", k.sourceIn + k.sourceDuration) ?? second("out")
+            // "in": 3, "out": 6 of a clip that is at 3–8 and whose file has five seconds.
+            if let o, let long, o > long + f.comp.frame, o < k.end + f.comp.frame, i ?? k.start > k.start - f.comp.frame, i ?? 0 < o, !["start", "end"].contains(where: call.has) {
+                call.warn("“in” and “out” are seconds of the file, which is only \(Show.seconds(long)) long. So \(Show.span(i ?? k.start, o)) was read as times on the timeline (“start” and “end”).")
+                return (i ?? a, try f.length("duration").map { (i ?? a) + $0 } ?? o)
+            }
             if let i, let long, i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }

@@ -146,14 +146,20 @@ extension Op {
                 p.mainComp.background = c
             }
             // Models like to repeat themselves: a project with this name that is empty, or that they made a moment ago, is the one they mean.
+            // ("birthday_video" after "birthday-video" is the other name they were told to use.)
             let same = try call.engine.host.projects().filter { Easing.key($0.name) == Easing.key(name) } + (call.draft?.new ?? []).filter { Easing.key($0.name) == Easing.key(name) }.map { ProjectInfo($0) }
-            if let e = same.first(where: { $0.clips == 0 }) ?? (call.draft == nil ? same.first(where: { isTheirs($0.id, call) }) : nil), let old = try? call.engine.host.load(e.id) { return try again(old, p, call) }
+            let filled = same.filter { $0.clips > 0 }
+            if let e = same.first(where: { $0.clips == 0 }), let old = try? call.engine.host.load(e.id) { return try again(old, p, call, beside: filled) }
+            if call.draft == nil {
+                let mine = filled.filter { o in [o.name, o.id].contains { $0.lowercased() == name.lowercased() } && isTheirs(o.id, call) }.compactMap { try? call.engine.host.load($0.id) }
+                if let old = mine.first(where: { !call.engine.insists(call.who, on: $0) }) { return try again(old, p, call, beside: filled) }
+            }
             // Somebody who sits in front of it means the one on the screen, most of the time, and would look for the changes there in vain.
             if call.draft == nil, let o = same.first(where: { $0.id == call.engine.host.open?.project }) {
                 let other = (o.width, o.height) != (size.w, size.h) && (size.w, size.h) != (1920, 1080), change = Show.call("update_project", ["project": .string(o.id), "format": .string("\(size.w)x\(size.h)")])
                 throw CommandError("“\(o.name)” is open in the app, so nothing new was made. It is project \(o.id), \(o.width)×\(o.height), \(Show.time(o.duration)) long, with \(Read.count(o.clips, "clip")). To change that one: \(other ? change : "go on with \"project\": \"\(o.id)\""). For a new video use another name: \(call.again(["name": .string("\(name) 2")])).")
             }
-            if !same.isEmpty { call.warn("There already is a project called “\(name)” (\(same.map(\.id).joined(separator: ", "))). This is a second one; use its id.") }
+            kept(filled, call)
             let store = call.engine.host.store
             for _ in 0..<50 {
                 p.id = store.freeID(name)
@@ -162,7 +168,7 @@ extension Op {
                 if let d = call.draft { d.add(p); break }
                 do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
             }
-            return CommandResult(call.draft == nil ? made(p, p.mainComp) : "Created “\(p.name)” (project \(p.id)): \(Show.frame(p.mainComp)).", project: p.id, data: frame(p.id, p.mainComp))
+            return CommandResult(call.draft == nil ? made(p, p.mainComp, beside: filled) : "Created “\(p.name)” (project \(p.id)): \(Show.frame(p.mainComp)).", project: p.id, data: frame(p.id, p.mainComp))
         },
         Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
             Arg("comp", .text, "Only this composition", aliases: ["composition"]),
@@ -270,13 +276,14 @@ extension Op {
     }
 
     /// A project that is asked for once more: it is given back, an empty one with the frame that is wanted now.
-    private static func again(_ old: Project, _ new: Project, _ call: Call) throws -> CommandResult {
+    private static func again(_ old: Project, _ new: Project, _ call: Call, beside filled: [ProjectInfo]) throws -> CommandResult {
         let a = old.mainComp, b = new.mainComp, data = frame(old.id, a.clips.isEmpty ? b : a)
         guard a.clips.isEmpty else {
             let size = (call.has("format") || call.has("width") || call.has("height")) && a.size != b.size, change = Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])
             // "Make it vertical" began like this, and as a note it was passed over. (1920×1080 is what many write without being asked.)
             if size, (b.width, b.height) != (1920, 1080) { throw CommandError("The project “\(old.name)” is there already, so nothing new was made. It is \(a.width)×\(a.height). To make it \(b.width)×\(b.height): \(change). For another project use another name.") }
             if size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(change).") }
+            call.engine.tell(call.who, of: old)
             // (Small models that begin all over again would import and add everything once more.)
             let clips = Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8), one = a.clips.count == 1
             return CommandResult("The project “\(old.name)” is there: you made it \(Show.ago(old.created)), so nothing new was made. It is project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long. On its timeline \(one ? "is" : "are") \(clips) already, so don't add \(one ? "that" : "them") again: go on with what is to be done, by \(one ? "this id" : "these ids"). For another project use another name.", project: old.id, data: data)
@@ -290,12 +297,19 @@ extension Op {
                 return ((), "Project settings")
             }
         }
-        return CommandResult(made(old, b), project: old.id, data: data)
+        kept(filled, call)
+        return CommandResult(made(old, b, beside: filled), project: old.id, data: data)
+    }
+
+    /// (Of six wordings this one led a small model on most often: to its files, and not to one more project.)
+    private static func kept(_ before: [ProjectInfo], _ call: Call) {
+        if before.count == 1 { call.warn("The one from before is kept as \(before[0].id), with \(Read.count(before[0].clips, "clip")).") }
+        if before.count > 1 { call.warn("Those from before are kept as \(Read.list(before.map(\.id))).") }
     }
 
     /// Asked twice, it says the same: who reads that a project was there already wants a fresh one, and asks for ever.
-    private static func made(_ p: Project, _ c: Comp) -> String {
-        "Done. The project “\(p.name)” is created: \(Show.frame(c)), \(p.media.isEmpty ? "empty" : "with \(Read.count(p.media.count, "file")) and nothing on the timeline yet"). Its id is \(p.id), for “project” in every call from now on. \(Show.next(p) ?? "")"
+    private static func made(_ p: Project, _ c: Comp, beside filled: [ProjectInfo]) -> String {
+        "Done. \(filled.isEmpty ? "The" : "A new") project “\(p.name)” is created: \(Show.frame(c)), \(p.media.isEmpty ? "empty" : "with \(Read.count(p.media.count, "file")) and nothing on the timeline yet"). Its id is \(p.id), for “project” in every call from now on. \(Show.next(p) ?? "")"
     }
 
     private static func frame(_ id: ID, _ c: Comp) -> JSON { ["project": .string(id), "width": .num(c.width), "height": .num(c.height), "fps": .number(c.fps)] }

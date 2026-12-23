@@ -136,7 +136,10 @@ enum Transitions {
             let filled = (first || astray) && titles.count > 1 && !inner.isEmpty && Transitions.side(of: name, d, last: true) == nil
             if filled { call.warn("“at” is \(first ? "the start of the video, where nothing is joined" : "\(Show.time(moment ?? 0)), where no cut is"). The clips that were named have \(Read.count(inner.count, "cut")) between them, so the transition is there.") }
             // “start” is the usual side: said with all clips, or with every second one, it means their cuts and not the start of the video.
-            let asked = filled || all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : asked
+            // So does “both”, when it isn't a fade: each clip goes over into the next.
+            let sides = all && asked == "both" && !call.has("at") && !cuts(c).isEmpty && d.id != "dipToColor" && Transitions.side(of: name, d, last: true) == nil
+            if sides { call.warn("“both” was read as every cut. To let the video fade in at its start and out at its end: \(Show.call("add_transition", ["project": .string(p.id), "transition": "dipToColor", "side": "both"])).") }
+            let asked = filled || sides || all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : asked
             side = asked
             // Several clips and a moment: the cut there is meant.
             if let j = call["at"], !filled, list.isEmpty || titles.count > 1 {

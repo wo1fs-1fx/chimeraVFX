@@ -448,15 +448,18 @@ public enum Adding {
         k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn))
     }
 
-    /// Sound that comes in one call with pictures: from where they begin to where they end at most, several one after the other. What was said about
+    /// Sound that comes in one call with pictures: under them, and at most until they end, several one after the other. What was said about
     /// places and lengths is about the pictures.
     private static func lay(_ sounds: [MediaItem], under row: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws -> [ID] {
         let f = try call.finder(p), clips = row.compactMap { f.comp.clip($0) }, own = more.filter { ["fadein", "fadeout", "pan", "muted"].contains(Easing.key($0.name)) }
         guard var at = clips.map(\.start).min(), let end = clips.map(\.end).max() else { return [] }
+        // The first sound of a video is under all of it, as when it comes alone.
+        if !["at", "after", "before"].contains(where: call.has), !f.comp.clips.contains(where: { $0.kind == .audio }) { at = 0 }
+        let first = at
         var ids: [ID] = []
         for x in sounds {
             guard at < end - f.comp.frame else {
-                call.warn("\(x.label) was left out, because the pictures end before it would begin. To hear it from their start: \(Show.call("add_clip", ["media": .string(x.path), "at": .number((clips.map(\.start).min() ?? 0).tidy)])).")
+                call.warn("\(x.label) was left out, because the pictures end before it would begin. To hear both together: \(Show.call("add_clip", ["media": .string(x.id.isEmpty ? x.path : x.id), "at": .number(first.tidy)])).")
                 continue
             }
             let m = Edits.media(x, in: &p)
@@ -567,8 +570,9 @@ public enum Adding {
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
-        if let k = try there(words, more, call) {
-            return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)), and looks like that. To change it: \(Show.call("set", ["clip": .string(k.id), "set": ["fadeOut": 0.5]])).", data: ["clip": .string(k.id), "clips": .list([k.id])])
+        if let (k, same) = try there(words, more, call) {
+            let change = "To change it: \(Show.call("set", ["clip": .string(k.id), "set": ["fadeOut": 0.5]]))."
+            return CommandResult("Nothing was added: \(k.label) \(same ? "is there already, at \(Show.span(k)), and looks like that. \(change)" : "says that already, at \(Show.span(k)). \(change) For a second one beside it say where, with “position”.")", data: ["clip": .string(k.id), "clips": .list([k.id])])
         }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p)
@@ -588,18 +592,20 @@ public enum Adding {
         return report([id], call, comp, new)
     }
 
-    /// Text that is there already with the same words, at the same time and looking the same. Once more over itself it would be no other picture.
-    private static func there(_ words: String, _ more: [(name: String, value: JSON)], _ call: Call) throws -> Clip? {
+    /// Text that is there already with the same words and the same looks, and whether at the same time. Once more over itself it would be no other
+    /// picture. Is it only on screen for a part of that time, then "fade the text out" began with adding it once more, and once more.
+    private static func there(_ words: String, _ more: [(name: String, value: JSON)], _ call: Call) throws -> (Clip, same: Bool)? {
         var p = try call.project()
         let f = try call.finder(p), s = Setter(call: call, comp: f.comp.id)
-        guard let at = try f.moment("at"), !["lane", "effect"].contains(where: call.has) else { return nil }
-        let long = try length(call, f, usual: 4, start: at)
-        let same = f.comp.clips.first { $0.kind == .text && $0.prop("text").value.text == words && abs($0.start - at) < f.comp.frame / 2 && abs($0.duration - long) < 0.05 && Titles.parts($0.id, f.comp).isEmpty }
+        guard !["lane", "effect"].contains(where: call.has) else { return nil }
+        let at = try Spot.begin(.above, call, f), end = at + (try length(call, f, usual: 4, start: at)), eps = f.comp.frame
+        let near = f.comp.clips.filter { $0.kind == .text && $0.prop("text").value.text == words && $0.start < end - eps && $0.end > at + eps && Titles.parts($0.id, f.comp).isEmpty }
+        func same(_ k: Clip) -> Bool { abs(k.start - at) < eps / 2 && abs(k.end - end) < 0.05 }
         // (What changes nothing on it is how it looks already.)
-        guard let k = same, more.allSatisfy({ x in do { return try s.set(k.id, x.name, x.value, in: &p) == nil } catch { return false } }) else { return nil }
+        guard let k = near.first(where: same) ?? near.first, more.allSatisfy({ x in do { return try s.set(k.id, x.name, x.value, in: &p) == nil } catch { return false } }) else { return nil }
         // (A movement it has already changes nothing either. As they are saved: times are rounded then.)
         for n in Motion.named(try call.names("motion")) { guard (try? Motion.apply(n, to: k.id, f.comp.id, call, in: &p)) != nil, let now = p.comp(f.comp.id)?.clip(k.id), JSON.from(now) == JSON.from(k) else { return nil } }
-        return k
+        return (k, same(k))
     }
 
     /// Who writes what is there already may have meant that one.

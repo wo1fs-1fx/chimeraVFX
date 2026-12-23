@@ -20,7 +20,7 @@ import VFXCore
         #expect(r.warnings.contains("“split_time” was taken as “at”."), "\(r.warnings)")
         #expect(try b.clip("c1").duration == 1)
         for (range, start, end) in [([2, 4], 2.0, 4.0), ("2-6", 2, 6), (["start": 1, "end": "0:03"], 1, 3), ("0:02 to 0:05", 2, 5)] as [(JSON, Double, Double)] {
-            let k = try b.clip(b.ok(["op": "add_text", "text": "Hi", "range": range]).clip)
+            let k = try b.clip(b.ok(["op": "add_text", "text": .string("Hi \(start)–\(end)"), "range": range]).clip)
             #expect(k.start == start && k.end == end, "\(range.string())")
         }
         // What nobody can guess is told, with what there is.
