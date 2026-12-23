@@ -60,7 +60,7 @@ public enum Carrier {
             h.props["position"] = h.prop("position").grown(1, turned(moved))
             h.props["anchor"] = Prop(.point(middle))
         }
-        let by = turned((one.map { spot($0, e) } ?? middle) - h.prop("anchor").value.point)
+        let was = h, by = turned((one.map { spot($0, e) } ?? middle) - h.prop("anchor").value.point)
         // (An ease can leave 100.0000001 behind.)
         let own = one.map { (e.value($0, "scale", at: $0.duration / 2).point.x * 1e4).rounded() / 1e6 } ?? 1, size = own > 0.0001 ? own : 1
         var s = h
@@ -84,8 +84,11 @@ public enum Carrier {
         h.props["position"] = n.prop("position").grown(1, by * -1)
         h.props["scale"] = n.props["scale"]?.grown(1 / size)
         h.props["anchor"] = n.prop("anchor").grown(1, middle)
-        let locked = still.filter { $0.locked || c.lane($0.lane).locked }, idle = isIdle(h)
-        if !locked.isEmpty, !idle { call.warn("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and \(locked.count == 1 ? "doesn't" : "don't") move with the title.") }
+        let locked = rest.filter(c.isLocked), idle = isIdle(h)
+        // What is locked and hangs on it since before, or on another clip of the title, would go along.
+        let tied = locked.filter { k in k.parent.map { u in u == old?.id || rest.contains { $0.id == u && !c.isLocked($0) } } ?? false }
+        if !tied.isEmpty, places.contains(where: { JSON.from(h.prop($0)) != JSON.from(was.prop($0)) }) { p = before; throw Titles.held(rest, tied, "get another place or movement", Finder(project: p, comp: c, open: call.open, call: call)) }
+        if locked.count > tied.count, !idle { let still = locked.filter { k in !tied.contains { $0.id == k.id } }; call.warn("\(Finder.some(still)) \(still.count == 1 ? "is" : "are") locked and \(still.count == 1 ? "doesn't" : "don't") move with the title.") }
 
         // What only a picture can have goes to all that can be seen of it.
         let more = n.effects.filter { e in !had.contains { $0.effect.id == e.id } }, effects = Dictionary(uniqueKeysWithValues: lit.map { k in (k.id, more.map { $0.copy(p.newID("e")) }) })

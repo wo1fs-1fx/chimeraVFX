@@ -125,8 +125,9 @@ enum Titles {
     }
 
     /// A clip of a title with the time of all of it, and its lowest lane: what comes after one of them comes after the title.
-    static func asOne(_ k: Clip, _ c: Comp) -> Clip {
-        let t = parts(k.id, c)
+    /// - Parameter free: only those of it that aren't locked, for what was done without the others.
+    static func asOne(_ k: Clip, _ c: Comp, free: Bool = false) -> Clip {
+        let all = parts(k.id, c), some = free ? all.filter { !Carrier.isOne($0) && !c.isLocked($0) } : all, t = some.isEmpty ? all : some
         guard let a = t.map(\.start).min(), let b = t.map(\.end).max(), let low = t.map(\.lane).min() else { return k }
         var k = k
         (k.start, k.duration, k.lane) = (a, b - a, low)
@@ -218,16 +219,40 @@ enum Titles {
     static func isCommon(_ name: String) -> Bool { common(name) != nil }
     static func isPlace(_ name: String) -> Bool { common(name) == .place }
 
-    /// One setting of a whole title. nil when it was like that already.
+    /// What of a title can be changed. (The clip that moves it as a whole is nothing that anybody sees and locks.)
+    static func free(_ title: [Clip], _ c: Comp) -> [Clip] { title.filter { Carrier.isOne($0) || !c.isLocked($0) } }
+
+    /// Why a title can't do something while clips in it are locked, and the calls that unlock them.
+    static func held(_ title: [Clip], _ shut: [Clip], _ what: String, _ f: Finder) -> CommandError {
+        CommandError("The title \(ids(title)) can't \(what) while \(Finder.some(shut)) in it \(shut.count == 1 ? "is" : "are") locked. Unlock with \(f.unlock(shut)), if that is wanted.")
+    }
+
+    /// Those that are locked and wouldn't stay as they are when the rest of the title gets something else: they hang on it, or are seen through it.
+    private static func tied(_ what: Common, _ title: [Clip], _ c: Comp) -> [Clip] {
+        let free = free(title, c), place = [.place, .scale, .turn].contains(what)
+        func hangs(_ a: Clip, _ b: Clip) -> Bool { a.parent == b.id && (place || b.props.values.contains(where: \.isAnimated)) || place && a.matte?.clip == b.id }
+        return what == .lane ? [] : title.filter { k in !Carrier.isOne(k) && c.isLocked(k) && free.contains { hangs(k, $0) || place && hangs($0, k) } }
+    }
+
+    /// One setting of a whole title. nil when it was like that already. What is locked in it stays as it is.
     static func set(_ name: String, _ v: JSON, _ title: [Clip], named: [ID], _ s: Setter, in p: inout Project) throws -> String? {
-        guard let what = common(name), let c = p.comp(s.comp), case let parts = title.compactMap({ c.clip($0.id) }), let first = parts.first else { return nil }
-        let f = Finder(project: p, comp: c, open: s.call.open, call: s.call), from = parts.map(\.start).min() ?? 0, to = parts.map(\.end).max() ?? 0
+        guard let what = common(name), let c = p.comp(s.comp), case let all = title.compactMap({ c.clip($0.id) }), !all.isEmpty else { return nil }
+        let before = p, f = Finder(project: p, comp: c, open: s.call.open, call: s.call), shut = all.filter { !Carrier.isOne($0) && c.isLocked($0) }, tied = tied(what, all, c)
+        if !shut.isEmpty, free(all, c).allSatisfy(Carrier.isOne) { _ = try f.unlocked(shut) }
+        let done = try set(what, name, v, all, named: named, s, f, in: &p)
+        if !tied.isEmpty, !(done ?? "").isEmpty { p = before; throw held(all, tied, "get another “\(name)”", f) }
+        return done
+    }
+
+    private static func set(_ what: Common, _ name: String, _ v: JSON, _ title: [Clip], named: [ID], _ s: Setter, _ f: Finder, in p: inout Project) throws -> String? {
+        let c = f.comp, parts = free(title, c), from = parts.map(\.start).min() ?? 0, to = parts.map(\.end).max() ?? 0
+        guard let first = parts.first else { return nil }
         let carrier = Carrier.of(parts)
         if what == .turn || what == .place && carrier != nil || what == .scale && carrier?.prop("scale").isAnimated ?? false {
             let middle = Easing.key(name).hasPrefix("cent"), v = middle ? "center" : v, one = parts.first { k in named.count == 1 && k.id == named[0] && !Carrier.isOne(k) }
             let seen = what == .scale ? one ?? main(parts) : v.text.flatMap(ParamSpec.namedSpot) == nil ? one : nil
             let value = what == .place && Setter.isPoint(name) ? box(parts, p, c).flatMap { s.corner(v, size: $0.max - $0.min, letters: true, c) } ?? v : v
-            return try Carrier.change(parts, seen: seen, s.comp, s.call, in: &p) { k, p in try s.set(k.id, middle ? "position" : name, value, in: &p) }
+            return try Carrier.change(title, seen: seen, s.comp, s.call, in: &p) { k, p in try s.set(k.id, middle ? "position" : name, value, in: &p) }
         }
         switch what {
         case .turn: return nil

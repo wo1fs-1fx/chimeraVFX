@@ -203,6 +203,23 @@ import VFXCore
         #expect(!b.ok(["op": "trim", "clip": .string(k), "in": 1, "out": 2, "start": 0, "end": 1]).all.contains("left out"))
     }
 
+    /// An end and a length say when a clip starts. In the row of the main lane the length counts, and the answer has one length before and one after.
+    @Test func anEndAndALength() throws {
+        let b = try Bench.colors(), beach = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        b.ok(["op": "set", "clip": "c6", "set": ["start": 1, "duration": 3]])
+        let odd = "“duration” and “end” say different things, so “end” was left out: "
+        for (clip, set, from, to, said, note) in [
+            ("c6", ["end": 6, "duration": 2], 4, 6, "3 s → 2 s long (0:04.00–0:06.00), moved to 0:04.00–0:06.00 on lane 1.", nil), ("c6", ["end": 9, "duration": 2, "lane": 3], 7, 9, "3 s → 2 s long (0:07.00–0:09.00), moved to 0:07.00–0:09.00 on lane 3.", nil),
+            ("c6", ["start": 2, "end": 6, "duration": 2], 2, 4, "3 s → 2 s long (0:02.00–0:04.00), moved to 0:02.00–0:04.00 on lane 1.", odd + "the length is 2 s."), ("c6", ["end": 1, "duration": 2], 1, 3, "3 s → 2 s long (0:01.00–0:03.00).", odd + "the start stays, and the length is 2 s."),
+            ("c2", ["end": 5, "duration": 1], 2, 3, "2 s → 1 s long (0:02.00–0:03.00)", odd + "the start stays, and the length is 1 s."), ("c2", ["end": 3, "duration": 1], 2, 3, "2 s → 1 s long (0:02.00–0:03.00)", nil),
+            (beach, ["start": 11, "end": 13], 10, 12, "6 s → 2 s long (0:10.00–0:12.00), plays 0:01.00–0:03.00 of the file.", nil),
+        ] as [(ID, JSON, Double, Double, String, String?)] {
+            let r = b.ok(["op": "set", "clip": .string(clip), "set": set]), k = b.k(clip)
+            #expect(k.start == from && k.end == to && r.message.contains(said) && r.warnings.filter { $0.contains("say different things") } == [note].compactMap { $0 }, "\(set.string()): \(r)")
+            b.ok(["op": "undo"])
+        }
+    }
+
     @Test func addingSaysWhatIsWrong() throws {
         let b = try Bench.trip(), file = Material.beach.path
         b.no(["op": "add_clip"], "media")
@@ -1178,6 +1195,27 @@ import VFXCore
         #expect(try b.clip("c1").prop("scale") == old && b.ok(["op": "set", "clip": "c1", "set": ["flip": false]]).message.contains("like that already"))
         // One side alone takes the movement of both, and that is said.
         #expect(b.ok(["op": "set", "clip": "c1", "set": ["scale.x": 50]]).warnings.contains { $0.contains("scale of c1 had 3 keyframes; they were removed so that 50, 100% holds") })
+    }
+
+    /// One number says how large it gets, and what is mirrored stays that. A zoom went through nothing to the other side.
+    @Test func aMirroredClipGetsLarger() throws {
+        let b = try Bench.colors(), note = #"c1 “Solid” stays mirrored left to right. To turn it back: set {"clip": "c1", "set": {"flip": false}}."#
+        b.ok(["op": "set", "clip": "c1", "set": ["flip": true]])
+        func scale() -> [[Double]] { let s = b.k("c1").prop("scale"); return (s.keys.isEmpty ? [s.value] : s.keys.map(\.v)).map { [$0.point.x, $0.point.y] } }
+        for (call, now) in [(["op": "set", "clip": "c1", "scale": 120], [[-120, 120]]), (["op": "set", "clip": "c1", "set": ["width": "50%"]], [[-50, 50]]), (["op": "set", "clip": "c1", "set": ["width": 320, "height": 180]], [[-50, 50]]),
+                            (["op": "set", "clip": "c1", "at": 1, "set": ["scale": 150]], [[-100, 100], [-150, 150]]), (["op": "animate", "clip": "c1", "property": "scale", "to": 120], [[-100, 100], [-120, 120]]),
+                            (["op": "animate", "clip": "c1", "property": "scale", "from": 80, "to": 120], [[-80, 80], [-120, 120]]), (["op": "animate", "clip": "c1", "property": "scale", "keyframes": [["time": 0, "value": 100], ["time": 1, "value": 130]]], [[-100, 100], [-130, 130]])] as [(JSON, [[Double]])] {
+            let r = b.ok(call)
+            #expect(scale() == now && r.warnings.contains(note), "\(call.string()): \(r)")
+            b.ok(["op": "undo"])
+        }
+        // Two numbers, one below 0 and a flip beside it say themselves how it is turned.
+        for (call, now) in [(["op": "set", "clip": "c1", "scale": [120, 120]], [[120, 120]]), (["op": "animate", "clip": "c1", "property": "scale", "from": -100, "to": 100], [[-100, -100], [100, 100]]),
+                            (["op": "set", "clip": "c1", "set": ["flip": true, "scale": 120]], [[-120, 120]]), (["op": "set", "clip": "c1", "set": ["flip": false, "scale": 120]], [[120, 120]])] as [(JSON, [[Double]])] {
+            let r = b.ok(call)
+            #expect(scale() == now && !r.warnings.contains(note), "\(call.string()): \(r)")
+            b.ok(["op": "undo"])
+        }
     }
 
     /// To flip turns a clip round. “Mirrored” is how it should be, so said again it stays so.

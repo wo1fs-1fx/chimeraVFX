@@ -94,6 +94,47 @@ import VFXCore
         #expect(!fade.contains("\"motion\": \"fade out\"") || fade.contains("pop"), "\(two.warnings)")
     }
 
+    /// A push that always takes as long as its clip has a shorter one in its place. Under a pan that goes on another size showed the edge of the picture.
+    @Test func aShorterPush() throws {
+        let (b, id) = try film(), clip = JSON.string(id)
+        for (name, sizes) in [("slow push in", [100.0, 115]), ("slow pull out", [115, 100])] {
+            let r = b.ok(["op": "apply_motion", "clip": clip, "motion": .string(name), "duration": 2]), note = try #require(r.warnings.first { $0.contains("always takes as long as its clip (6 s). For one of 2 s: undo, then animate {") }, "\(r)")
+            b.ok(["op": "undo"])
+            for c in try calls(note) { b.ok(c) }
+            #expect(try keys(b, id, "scale") == sizes && b.clip(id).prop("scale").keys.last?.t == 2, "\(note)")
+            b.ok(["op": "undo"])
+            // In a batch undo would take back more.
+            let all = b.ok(["op": "batch", "ops": [["op": "apply_motion", "clip": clip, "motion": .string(name), "duration": 2]]]), list = try all.warnings.flatMap(calls)
+            #expect(list.map { $0["op"]?.text } == ["clear_animation", "animate"], "\(all)")
+            for c in list { b.ok(c) }
+            #expect(try keys(b, id, "scale") == sizes)
+            b.ok(["op": "set", "clip": clip, "scale": 100])
+        }
+        for name in ["Pan Left", "Ken Burns", "Drift"] {
+            #expect(b.ok(["op": "apply_motion", "clip": clip, "motion": .string(name), "duration": 2]).warnings == ["“\(name)” always takes as long as its clip (6 s)."])
+            b.ok(["op": "undo"])
+        }
+    }
+
+    /// The time, the length and the strength in an answer are those that an accent has.
+    @Test func accentsAreAsTheyAreSaidToBe() throws {
+        let (b, id) = try film(), text = b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3]).clip
+        for (at, said, from) in [(7, "Pulse (0.5 s at 0:02.50).", 2.5), (2.9, "Pulse (0.5 s at 0:02.50).", 2.5), (2.7, "Pulse (0.3 s at 0:02.70).", 2.7), (1, "Pulse (0.5 s at 0:01.00).", 1)] as [(Double, String, Double)] {
+            let r = b.ok(["op": "apply_motion", "clip": .string(text), "motion": "pulse", "at": .number(at)]), t = try b.clip(text).prop("scale").keys.map(\.t)
+            #expect(r.message.hasSuffix(said) && abs((t.first ?? 0) - from) < 0.01 && r.warnings.contains { $0.contains("is only 3 s long, so Pulse is in its last 0.5 s and not at") } == (at > 2.8), "\(r) \(t)")
+            b.ok(["op": "undo"])
+        }
+        func far(_ amount: JSON) throws -> (Double, CommandResult) {
+            let r = b.ok(["op": "apply_motion", "clip": .string(id), "motion": "shake", "at": 1, "amount": amount]), far = try b.clip(id).prop("position").keys.map { abs($0.v.point.x) }.max() ?? 0
+            b.ok(["op": "undo"])
+            return (far, r)
+        }
+        let usual = try far(1), five = try far(5), ten = try far(10), half = try far("50%"), fifty = try far(50)
+        #expect(usual.0 > 0 && abs(five.0 - usual.0 * 5) < 1 && abs(ten.0 - usual.0 * 10) < 1 && abs(half.0 - usual.0 / 2) < 1 && fifty.0 == half.0)
+        #expect(usual.1.message.hasSuffix("Shake (0.6 s at 0:01.00).") && ten.1.message.hasSuffix("Shake (0.6 s at 0:01.00, at 1000% of its usual strength).") && half.1.warnings.isEmpty && fifty.1.warnings.contains { $0.contains("50 was read as 50%") }, "\(ten.1) \(fifty.1)")
+        #expect(b.ok(["op": "apply_motion", "clip": .string(text), "motion": "fade in", "amount": 2]).warnings.contains("“Fade In” has only one strength, so “amount” was left out."))
+    }
+
     // MARK: Arriving
 
     /// A fade that is asked for beside a movement took its place: there is one way to arrive.

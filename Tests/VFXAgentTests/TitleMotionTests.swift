@@ -386,6 +386,40 @@ import simd
         #expect(b.ok(["op": "set", "clip": "all", "blend": "screen", "opacity": 90]).warnings.allSatisfy { !$0.contains(h) })
     }
 
+    /// What is locked in a title stays as it is, whichever setting the title gets. Where it would go along or be hidden nothing of the title goes.
+    @Test func whatIsLockedInATitleStays() throws {
+        let b = try bench(), unlock = #"Unlock with set {"clip": "c3", "set": {"locked": false}}"#
+        b.ok(["op": "set", "clip": "c3", "locked": true])
+        let was = b.k("c3")
+        // The words are seen through the window, so they can't be without it.
+        for (name, v) in [("position", "center"), ("x", 100), ("scale", 120), ("rotation", 10)] as [(String, JSON)] { b.no(["op": "set", "clip": "c1", "set": [name: v]], "The title c1–c4 can't get another “\(name)” while c3 “Ada Lovelace” in it is locked. \(unlock)") }
+        for (name, v) in [("start", 3), ("duration", 4), ("end", 5), ("lane", 6)] as [(String, JSON)] {
+            let r = b.ok(["op": "set", "clip": "c1", "set": [name: v]])
+            #expect(b.k("c3") == was && r.warnings.contains("c3 “Ada Lovelace” is locked, so it was left out.") && r.message.hasPrefix("c1 “Line”, c2 “Window”, c4 “Mathematician”: ") && r.warnings.contains { $0.contains("changed except what is locked") }, "\(name): \(r)")
+            b.ok(["op": "undo"])
+        }
+        for (name, v) in [("enabled", false), ("opacity", 50)] as [(String, JSON)] {
+            let r = b.ok(["op": "set", "clip": "title", "set": [name: v]])
+            #expect(b.k("c3") == was && r.message.hasPrefix("c4 “Mathematician”, c1 “Line”: ") && r.warnings == ["c3 “Ada Lovelace” is locked, so it was left out."], "\(name): \(r)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "trim", "clip": "c1", "duration": 4]).message.hasPrefix("c1 “Line”, c2 “Window”, c4 “Mathematician”: 5 s → 4 s long (0:01.00–0:05.00)"))
+        b.ok(["op": "undo"])
+        // What the same call unlocks goes along, and a line that nothing hangs on stays alone.
+        b.ok(["op": "set", "clip": "title", "set": ["locked": false, "position": "center"]])
+        #expect(!b.k("c3").locked && b.k("c3").props != was.props)
+        b.ok(["op": "undo"]); b.ok(["op": "set", "clip": "c3", "locked": false]); b.ok(["op": "set", "clip": "c1", "locked": true])
+        let line = b.k("c1"), r = b.ok(["op": "set", "clip": "title", "position": "center"])
+        #expect(b.k("c1") == line && r.message.hasPrefix("c2 “Window”, c3 “Ada Lovelace”, c4 “Mathematician”: position") && r.warnings == ["c1 “Line” is locked, so it was left out."], "\(r)")
+        // Locked after the title was moved as a whole: it hangs on what moves the title.
+        b.ok(["op": "set", "clip": "c1", "locked": false]); b.ok(["op": "apply_motion", "clip": "title", "motion": "slow push in"]); b.ok(["op": "set", "clip": "c3", "locked": true])
+        let all = b.c.clips
+        for call in [["op": "set", "clip": "title", "position": "top"], ["op": "set", "clip": "title", "start": 3], ["op": "apply_motion", "clip": "title", "motion": "pulse"], ["op": "animate", "clip": "c4", "property": "x", "from": 0, "to": 90],
+                     ["op": "ease", "clip": "c4", "property": "scale", "ease": "snappy"], ["op": "clear_animation", "clip": "c4"]] as [JSON] { b.no(call, "The title c1–c4 can't get another", unlock) }
+        let some = b.ok(["op": "apply_motion", "clip": "all", "motion": "pulse"])
+        #expect(b.c.clips.filter { $0.kind != .solid } == all.filter { $0.kind != .solid } && some.message.contains("Pulse") && some.warnings.contains { $0.contains(unlock) }, "\(some)")
+    }
+
     /// In a frame of another shape it stands where it would stand without its movement, and moves as far as before, as a part of the frame.
     @Test(arguments: ["clean line", "two boxes", "clean title", "rolling credits"]) func anotherFrame(_ design: String) throws {
         let b = try bench(design), plain = try bench(design)

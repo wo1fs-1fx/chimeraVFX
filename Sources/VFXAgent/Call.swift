@@ -37,7 +37,8 @@ final class Call {
     init(_ op: Op, _ command: [String: JSON], engine: CommandEngine, who: String, draft: Draft? = nil, copies: Copies? = nil, progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) throws {
         self.op = op; self.engine = engine; self.who = who; self.draft = draft; self.progress = progress
         self.copies = draft?.copies ?? copies ?? Copies()
-        let flat = Call.opened(command.mapValues(Read.letters), op)
+        var flat = Call.opened(command.mapValues(Read.letters), op)
+        if op.name == "add_transition", let n = Transitions.colored(&flat) { warn(n) }
         func take(_ a: Arg, _ k: String, _ v: JSON) throws {
             let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = ["effect", "look", "stack", "preset", "motion", "transition"].contains(a.name) ? Call.percents(loose ? Call.unpacked(v) : v) : loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.

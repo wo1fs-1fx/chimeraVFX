@@ -128,6 +128,10 @@ import VFXRender
         let r = b.ok(["op": "trim", "clip": "c2", "start": 2.5, "end": 3.5])
         #expect(r.warnings.contains { $0.contains("undo, then delete_range {\"from\": 2.5, \"to\": 3.5}") }, "\(r.warnings)")
         b.ok(["op": "undo"])
+        // On another lane it is cut out of that clip alone: delete_range takes the pictures along.
+        let text = b.ok(["op": "trim", "clip": "c6", "start": 0.5, "end": 1.5])
+        #expect(text.warnings.contains("This part is what stays; the rest of the clip is gone. If it should go and the rest stay: undo, then split {\"at\": \"0.5, 1.5\", \"clip\": \"c6\"}, then delete_clips with that part."), "\(text.warnings)")
+        b.ok(["op": "undo"])
         b.no(["op": "trim", "start": 2, "end": 3.5], "delete_range {")
         b.no(["op": "trim", "clip": "all", "start": 2, "end": 3.5], "delete_range {\"from\": 2, \"to\": 3.5}")
         b.no(["op": "trim", "clip": "c2", "start": 3, "end": 3], "trim {\"clip\": \"c2\", \"duration\"")

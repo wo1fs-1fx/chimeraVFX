@@ -121,6 +121,21 @@ import VFXCore
         #expect(try Set(left(b)) == all)
     }
 
+    /// Beside clips that are named “last” is the last one of those, whatever was made after it.
+    @Test func allButTheLast() throws {
+        let b = try film(), beach = try id("beach", b), street = try id("street", b), world = try id("World", b)
+        for (call, one, note) in [(["clip": "all", "except": "last"], street, true), (["clip": "main lane except the last"], street, true), (["clip": "all but the first clip"], beach, false), (["clip": "texts", "except": "the last one"], world, true)] as [(JSON, ID, Bool)] {
+            let r = b.ok(.object((call.object ?? [:]).merging(["op": "set", "opacity": 40]) { a, _ in a }))
+            #expect(b.k(one).prop("opacity").value.number == 100 && r.warnings.contains { $0.contains("was read as \(b.k(one).label), the last one of these clips.") } == note, "\(call.string()): \(r)")
+            #expect(b.c.clips.filter { $0.kind.isVisual && $0.prop("opacity").value.number == 100 }.count == (call["clip"]?.text?.hasPrefix("all") ?? false ? 1 : b.c.clips.filter(\.kind.isVisual).count - 1), "\(call.string())")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "set", "clip": "main lane", "except": .string(world), "opacity": 40]).warnings.contains("\(b.k(world).label) isn't among the clips that were named, so nothing was left out."))
+        // What moves a title as a whole can't be seen, so it is no clip that somebody made last.
+        b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada", "Math"], "at": 0]); b.ok(["op": "apply_motion", "clip": "title", "motion": "slow push in"])
+        #expect(b.ok(["op": "set", "clip": "last", "opacity": 50]).message.contains("“Math”"))
+    }
+
     /// A name that several clips have, and “last”, can mean one clip or another.
     @Test func whichOneGoes() throws {
         let b = try film(), song = try #require(try b.comp.clips.first { $0.kind == .audio }).id, street = try id("street", b), all = Set(try left(b))

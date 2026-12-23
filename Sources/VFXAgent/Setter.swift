@@ -14,6 +14,8 @@ struct Setter {
     let comp: ID
     /// The clips that are named: each is changed for itself. What is linked to one of them goes along with it.
     var own: Set<ID> = []
+    /// A flip in the same call says itself how a clip is turned.
+    var flips = false
 
     /// Applies settings to clips. Gives one line for each clip that changed.
     /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
@@ -22,7 +24,7 @@ struct Setter {
         // Who says "all" means those it makes sense for.
         let asked = Set((call["clip"]?.string() ?? "").split { !$0.isLetter && !$0.isNumber }.map(String.init)), vague = ids.count > 1 && !ids.contains(where: asked.contains)
         var all = Setter.ordered(settings)
-        let some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
+        let some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids), flips: all.contains { let k = Easing.key($0.name); return k.hasPrefix("flip") || k.hasPrefix("mirror") })
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
@@ -54,17 +56,22 @@ struct Setter {
         }
         for id in order {
             var changes: [String] = []
-            let all = one.placeFirst(gone.contains(id) ? all.filter { !isLane($0) } : all, id, p)
+            let all = one.placeFirst(one.ended(gone.contains(id) ? all.filter { !isLane($0) } : all, id, p), id, p)
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
                 let named = ids.filter { i in title.contains { $0.id == i } }
+                // (What the same call unlocks can have the rest of it, too.)
+                let freed = all.contains { ["locked", "lock"].contains(Easing.key($0.name)) && $0.value.bool == false } ? title.filter { $0.locked && named.contains($0.id) }.map(\.id) : []
+                for i in freed { Edits.change(i, comp, in: &p) { $0.locked = false } }
+                defer { for i in freed { Edits.change(i, comp, in: &p) { $0.locked = true } } }
                 do {
                     let done = try all.filter { Titles.isCommon($0.name) }.compactMap { try Titles.set($0.name, $0.value, title, named: named, one, in: &p) }.filter { !$0.isEmpty }
                     took.formUnion(all.map(\.name).filter(Titles.isCommon))
-                    if !done.isEmpty {
-                        out += title.map { ($0.id, done) }
-                        if !lenient { Titles.tell(title, named, "changed", call) }
+                    if !done.isEmpty, let c = p.comp(comp), case let new = title.compactMap({ c.clip($0.id) }), case let free = Titles.free(new, c) {
+                        out += free.map { ($0.id, done) }
+                        try spare(new, c, p)
+                        if !lenient, free.contains(where: { !named.contains($0.id) }) { Titles.tell(title, named, free.count == title.count ? "changed" : "changed except what is locked", call) }
                     }
                 } catch { if ids.count == title.count || ids.count == 1 { throw error }; failures.append((id, error)) }
             }
@@ -113,10 +120,12 @@ struct Setter {
         let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
         if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
             for t in Titles.each(ids.compactMap(c.clip), c) {
-                for k in Titles.seen(t.title, c) where !ids.contains(k.id) {
+                let seen = Titles.seen(t.title, c)
+                for k in seen where !ids.contains(k.id) && !c.isLocked(k) {
                     let done = try light.compactMap { try one.set(k.id, $0.name, $0.value, in: &p) }
                     if !done.isEmpty { out.append((k.id, done)) }
                 }
+                try spare(seen.filter { !ids.contains($0.id) || !c.isLocked($0) }, c, p)
             }
         }
         // (What others of them have, and had already, is no mistake.)
@@ -129,6 +138,13 @@ struct Setter {
         if !kept.isEmpty { call.warn("The new words are those of the main line. \(Finder.some(kept)) \(kept.count == 1 ? "stays" : "stay") as before; name \(kept[0].id) to change \(kept.count == 1 ? "it" : "that one").") }
         for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
+    }
+
+    /// What is locked in a title was left out: said once, also of clips that nobody named.
+    private func spare(_ title: [Clip], _ c: Comp, _ p: Project) throws {
+        let told = call.warnings.filter { $0.contains("locked") }
+        let new = title.filter { k in !Carrier.isOne(k) && c.isLocked(k) && !told.contains { $0.range(of: "\\b\(k.id)\\b", options: .regularExpression) != nil } }
+        if !new.isEmpty, let k = title.first(where: { !c.isLocked($0) }) { _ = try Finder(project: p, comp: c, open: call.open, call: call).unlocked(new + [k]) }
     }
 
     /// Flat pairs, in the order they have to be applied: "top right" depends on the size, the size on the text, and a mirrored clip is a scale below zero; time comes last.
@@ -177,6 +193,30 @@ struct Setter {
         return flat.sorted { (rank($0.name), $0.name) < (rank($1.name), $1.name) }
     }
 
+    /// An end and a length say when a clip starts. One after the other the end made it as long again as it was not to be. Where it can't start at that time,
+    /// as in the row of the main lane, the length is what counts, as for `trim`.
+    private func ended(_ all: [(name: String, value: JSON)], _ id: ID, _ p: Project) -> [(name: String, value: JSON)] {
+        func at(_ names: [String]) -> Int? { all.firstIndex { names.contains(Easing.key($0.name)) } }
+        guard let l = at(["duration", "length"]), let c = p.comp(comp), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return all }
+        let f = Finder(project: p, comp: c, open: call.open, call: call), place = at(["start", "at", "starttime"]), own = at(["end", "endtime"]), row = at(["lane", "track", "layer"])
+        func time(_ name: String, _ v: JSON) -> Double? { try? f.time(shifted(k, name, v, c), name) }
+        guard let i = place ?? own, let v = place.map({ all[$0].value["end"] }) ?? all[i].value, let long = time("duration", all[l].value), long > 0, let end = time("end", v) else { return all }
+        var all = all
+        let from = place.map { time("start", all[$0].value["time"] ?? .null) } ?? k.start, free = place == nil && (row.flatMap { Setter.lane(all[$0].value, c) } ?? k.lane != 0 || !c.magnetic) && end - long > -c.frame / 2
+        if !free, let from, abs(end - from - long) > c.frame {
+            call.warn("“duration” and “end” say different things, so “end” was left out: \(place == nil ? "the start stays, and " : "")the length is \(Show.seconds(long)).")
+            if let place { all[place].value = all[place].value["time"] ?? .null } else { all.remove(at: i) }
+            return all
+        }
+        if free {
+            all[i] = ("start", .object(["time": .number(max(0, end - long)), "end": .number(end)].merging(row.map { ["lane": all[$0].value] } ?? [:]) { a, _ in a }))
+            if let row { all[row].name = "" }
+        }
+        // (What both say is said once.)
+        all[free || place != nil ? l : i].name = ""
+        return all.filter { !$0.name.isEmpty }
+    }
+
     /// A clip that gets longer and goes elsewhere needs the room there and not where it was, so it goes first.
     private func placeFirst(_ all: [(name: String, value: JSON)], _ id: ID, _ p: Project) -> [(name: String, value: JSON)] {
         func at(_ names: [String]) -> Int? { all.firstIndex { names.contains(Easing.key($0.name)) } }
@@ -212,7 +252,7 @@ struct Setter {
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
-        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old)
+        let read = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old), new = flips ? read : Setter.facing(read, value, slot, k, note: call.warn)
         if slot.spec.id == "text", slot.owner == .clip, !prop.keys.isEmpty, let r = try Titles.recount(k, new.text, c, call, in: &p) { return r.isEmpty ? nil : r }
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
@@ -422,7 +462,8 @@ struct Setter {
             if k.lane == 0, c.magnetic, row ?? 0 == 0, t > k.start - c.frame / 2, end < k.end + c.frame / 2 {
                 if let s = try Setter.trim(k, atStart: false, to: end, except: own, along: &along, call, comp, in: &p) { said.append(s) }
                 if let n = p.comp(comp)?.clip(k.id), let s = try Setter.trim(n, atStart: true, to: n.start + t - k.start, except: own, along: &along, call, comp, in: &p) { said.append(s) }
-                return said.last.map { $0 + Edits.with(along) } ?? ""
+                guard !said.isEmpty, let n = p.comp(comp)?.clip(k.id), case let seen = Edits.shown(n) else { return "" }
+                return "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(n.kind.hasSourceTime && !seen.isStill ? ", plays \(Show.span(seen.from, seen.to)) of the file" : "")\(said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")\(Edits.with(along))"
             }
             // (The shorter one of both goes: where it is long there may be no room.)
             for step in end - t < k.duration ? ["length", "place"] : ["place", "length"] {
@@ -625,6 +666,15 @@ struct Setter {
         let word = Easing.key(v.array?.compactMap(\.text).joined() ?? v.text ?? ""), both = word == "both" || word == "xy"
         let across = both || word.contains("hor") || ["h", "x", "left", "right", "leftright", "lefttoright"].contains(word), up = both || word.contains("ver") || ["v", "y", "up", "down", "updown", "upsidedown", "topbottom", "toptobottom"].contains(word)
         return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
+    }
+
+    /// One number says how large a clip gets, so what is mirrored stays that. (Two numbers say it of each side, and one below 0 turns it itself.)
+    static func facing(_ v: Value, _ j: JSON, _ s: Slot, _ k: Clip, note: (String) -> Void) -> Value {
+        guard s.owner == .clip, s.spec.id == "scale", s.part == nil, Read.number(j) != nil, v.point.x > 0, v.point.y > 0 else { return v }
+        let q = k.prop("scale"), now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point), isBack = [now.reduce(0) { $0 + $1.x } < 0, now.reduce(0) { $0 + $1.y } < 0]
+        guard isBack.contains(true) else { return v }
+        note("\(k.label) stays \(mirrored(isBack, isBack)). To turn it back: \(Show.call("set", ["clip": .string(k.id), "set": ["flip": false]])).")
+        return .point(Vec2(v.point.x * (isBack[0] ? -1 : 1), v.point.y * (isBack[1] ? -1 : 1)))
     }
 
     /// What was turned round, in words: that a scale of -100% is a mirrored picture not everybody knows.

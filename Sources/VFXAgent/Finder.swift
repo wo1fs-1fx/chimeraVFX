@@ -90,14 +90,24 @@ final class Finder {
     private func less(_ all: [Clip], _ but: JSON, of j: JSON) throws -> [Clip] {
         isBut = true
         defer { isBut = false }
-        let some = Titles.whole(try clips(but), comp), links = Set(some.compactMap(\.link)), said = Set(j.string().components(separatedBy: CharacterSet.alphanumerics.inverted))
+        let edge = self.edge(but, of: all), some = Titles.whole(try edge.map { [$0] } ?? clips(but), comp), links = Set(some.compactMap(\.link)), said = Set(j.string().components(separatedBy: CharacterSet.alphanumerics.inverted))
         let along = all.filter { k in k.link.map(links.contains) ?? false && !some.contains { $0.id == k.id } && !said.contains(k.id) }
         let stay = Set((some + along).map(\.id)), left = all.filter { !stay.contains($0.id) }
         if left.isEmpty { throw CommandError("Nothing was changed: \(Finder.some(all)) \(all.count == 1 ? "is" : "are") all that was named, and \(all.count == 1 ? "it is" : "they are") to be left out.") }
         if !along.isEmpty { call.warn("\(Finder.some(along)) \(along.count == 1 ? "is" : "are") linked to what is left out, so \(along.count == 1 ? "it was" : "they were") left out, too.") }
+        if let edge, let w = but.text, look(w).clips.map(\.id) != [edge.id] { call.warn("“\(w)” was read as \(Titles.some(some, comp, 4).text), the \(w.lowercased().contains("first") ? "first" : "last") one of these clips.") }
+        if left.count == all.count { call.warn("\(Finder.some(some, 4)) \(some.count == 1 ? "isn't" : "aren't") among the clips that were named, so nothing was left out.") }
         spared.formUnion(stay)
         omitted.formUnion(stay.intersection(all.map(\.id)))
         return left
+    }
+
+    /// "last" beside clips that are named is the last one of those: on the main lane, else the one that starts last. Alone it is the clip that was made
+    /// last, which can be a song. (Where clips are deleted that is asked.)
+    private func edge(_ but: JSON, of all: [Clip]) -> Clip? {
+        guard call.op.name != "delete_clips", let w = but.text, w.range(of: #"^\s*(the\s+)?(very\s+)?(last|first)([\s_-]*(one|clip))?\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        let main = all.filter { $0.lane == 0 && !Timeline.isGap($0) }, row = (main.isEmpty ? all : main).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+        return w.lowercased().contains("first") ? row.first : row.last
     }
 
     /// "all but c2", "everything except the music": what is named, and what of it is left out. Something is only left out of several clips: a title can
@@ -367,7 +377,7 @@ final class Finder {
             if let c = project.comp(o.comp) { try enter(c) }
             return (o.selection.compactMap { comp.clip($0) }, true)
         case "last", "newest", "latest", "lastclip", "it", "that":
-            let list = project.comps.flatMap(\.clips), real = list.filter { !Timeline.isGap($0) }
+            let list = project.comps.flatMap(\.clips), real = list.filter { !Timeline.isGap($0) && !Carrier.isOne($0) }
             guard let c = (real.isEmpty ? list : real).max(by: { number($0.id) < number($1.id) }) else { return ([], false) }
             // The one that was made last needn't be the last one of the video, and only one of them is to go.
             if call.op.name == "delete_clips", k.hasPrefix("last"), let end = Timeline.lane(0, of: comp).last(where: { !Timeline.isGap($0) }), end.id != c.id {

@@ -307,6 +307,37 @@ import VFXCore
         #expect(try b.clip("c2").transitionIn?.duration == 0.6 && long.warnings.contains("“Cross Dissolve” has no settings, so “amount” was ignored."), "\(long.all)")
     }
 
+    /// “End” beside a clip is its own end, and a color is no clip.
+    @Test func fadesAtTheEndOfAClip() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "set": ["start": 1, "duration": 4]])
+        for (call, place) in [(["op": "fade", "clip": "c6", "at": "end"], "crossfade at the end of c6"), (["op": "add_transition", "clip": "c6", "transition": "crossfade", "at": "start"], "crossfade at the start of c6"),
+                              (["op": "fade", "clip": "c5", "to": "black"], "dipToColor at the end of c5"), (["op": "add_transition", "clip": "c2", "transition": "fade", "to": "white"], "dipToColor at the start of c3"),
+                              (["op": "fade", "clip": "c1", "from": "black"], "dipToColor at the start of c1"), (["op": "fade", "clip": "c6", "to": "black"], "crossfade at the end of c6"), (["op": "fade", "to": "black"], "dipToColor at the end of c5"),
+                              (["op": "add_transition", "from": "c2", "to": "c3", "transition": "fade"], "crossfade at the start of c3")] as [(JSON, String)] {
+            let r = b.ok(call), now = b.c.clips.flatMap { k in [k.transitionIn.map { "\($0.type) at the start of \(k.id)" }, k.transitionOut.map { "\($0.type) at the end of \(k.id)" }].compactMap { $0 } }.joined(separator: ", ")
+            #expect(now == place, "\(call.string()): \(r)")
+            b.ok(["op": "undo"])
+        }
+        // A time at neither end is told, and the end of the whole video has a call of its own.
+        let r = b.ok(["op": "add_transition", "clip": "c6", "transition": "crossfade", "at": 3])
+        #expect(r.message.contains("on the start of c6") && r.message.contains(#"for the end of the whole video: add_transition {"project": "trip", "transition": "crossfade", "at": "end"}."#) && r.warnings.contains("0:03.00 is at neither end of c6 “Hello” (0:01.00–0:05.00), and a transition is always at one of them."), "\(r)")
+        #expect(b.ok(["op": "add_transition", "project": "trip", "transition": "crossfade", "at": "end"]).message.hasPrefix("The whole video fades to black"))
+    }
+
+    /// Several sounds fade like one alone, also where pictures are named with them.
+    @Test func soundsFadeTogether() throws {
+        let b = try Bench.colors(), two = try ["song", "voice"].map { n in try #require(b.ok(["op": "add_clip", "media": .string((n == "song" ? Material.song : Material.voice).path), "at": 0, "duration": 2]).clip) }
+        func fades() -> [[Double]] { two.map { k in ["fadeIn", "fadeOut"].map { b.k(k).prop($0).value.number } } }
+        let both = b.ok(["op": "fade", "clip": .list(two), "in": 0.5, "out": 0.5])
+        #expect(both.message.contains("Fade In of the sound (0.5 s), Fade Out of the sound (0.5 s)") && fades() == [[0.5, 0.5], [0.5, 0.5]], "\(both) \(fades())")
+        b.ok(["op": "undo"])
+        let r = b.ok(["op": "apply_motion", "clip": "all", "motion": "fade out 0.5s"])
+        #expect(fades() == [[0, 0.5], [0, 0.5]] && r.warnings.isEmpty && b.k("c1").prop("opacity").keys.count == 2, "\(r)")
+        // What only pictures can do is still told.
+        #expect(b.ok(["op": "apply_motion", "clip": "all", "motion": "zoom in"]).warnings.contains { $0.contains("can't move like that and stayed as they were") })
+    }
+
     @Test func everySecondCut() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_transition", "every": 2, "transition": "glitch cut"])
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"] && r.warnings.isEmpty, "\(r.all)")
