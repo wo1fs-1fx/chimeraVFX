@@ -497,6 +497,10 @@ import VFXRender
         func now(_ v: String, _ id: String = "contrast") -> Double? { b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "settings": [id: .string(v)]]); return b.k("c2").effects.last?.params[id]?.value.number }
         #expect(now("30") == 30 && now("+10") == 40 && now("+2") == 42 && now("-10") == -10 && now("1", "exposure") == 1 && now("+0.5", "exposure") == 0.5 && now("+20%", "exposure") == 0.9)
         #expect(b.ok(["op": "set", "clip": "c2", "exposure": "+1"]).warnings == ["“colorAdjust.exposure”: “+1” was read as the value 1. For so much more than there was write “+=1”."])
+        // “+=20” of what isn't there yet is 20, and what can't be read puts nothing on.
+        for (v, x) in [(["brightness": "+=20"], 0.4), (["brightness": "+=20"], 0.8), (["brightness": "-=10"], 0.6)] as [(JSON, Double)] { b.ok(["op": "set", "clip": "c3", "set": v]); #expect(b.k("c3").effects.first?.params["exposure"]?.value.number.tidy == x) }
+        b.ok(["op": "set", "clip": "c4", "set": ["saturation": "banana", "vignette": "-=10", "blur": "+=20"]])
+        #expect(try b.clip("c4").effects.map(\.type) == ["gaussianBlur"] && b.clip("c4").effects.first?.params["radius"]?.value.number == 20)
         #expect(b.ok(["op": "set", "clip": "c2", "contrast": "+20"]).warnings == ["“colorAdjust.contrast”: “+20” was read as a change, -10% + 20% = 10%. To set it to 20% write “20%”."])
         b.ok(["op": "animate", "clip": "c2", "property": "contrast", "from": "+20", "to": "+40"])
         let moves = b.k("c2").effects.last?.params["contrast"]?.keys ?? []

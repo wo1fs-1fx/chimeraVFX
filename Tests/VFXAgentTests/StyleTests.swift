@@ -47,6 +47,7 @@ struct StyleTests {
         for s in ["old VHS tape with strong tracking errors", "VHS with strong tracking", "vhs, strong tracking errors", "VHS, with really bad tracking problems"] { #expect(set(s) == ["tracking": 78], "\(s)") }
         #expect(set("make it look like an old VHS tape with strong tracking errors and write SALE on it", true) == ["tracking": 78])
         #expect(set("VHS without tracking errors and noise") == ["tracking": 0, "noise": 0] && set("CRT with less curve and no flicker") == ["curve": 18, "flicker": 0])
+        #expect(Style.read("VHS with 20% tracking and 30% noise").spare.isEmpty && Style.read("VHS with 20% banana").spare == ["20", "banana"])
         #expect(set("VHS with noise at 80%") == ["noise": 80] && set("VHS with 20% noise") == ["noise": 20] && set("VHS with bleeding colors") == ["bleed": 71])
         // How much of all of it. (Half of a shaken picture over one that isn't would show everything twice.)
         #expect(set("strong glow") == ["amount": 170] && set("soft glow") == ["amount": 40] && set("glow at 50%") == ["mix": 50] && set("glow 200%") == ["amount": 200])
@@ -116,6 +117,7 @@ struct StyleTests {
         b.no(["op": "style", "clip": "c1", "style": "top left"], #"set {"clip": "c1", "set": {"position": "top left", "scale": 40}}"#); b.no(["op": "style", "clip": "c1", "style": "center"], "c1 “beach” is in the middle already")
         // Beside a style only what was there before is meant.
         #expect(b.ok(["op": "style", "clip": "c1", "style": "crt, no other effects"]).all.contains(#"To take off what was there: remove_effect {"clip": "c1", "effect": ["e4", "e5"]}"#))
+        for words in ["remove all effects and make it crt", "crt without any other effects", "take the effects off and add crt"] { #expect(b.ok(["op": "style", "clip": "c1", "style": .string(words)]).all.contains(#"To take off what was there: remove_effect {"clip": "c1", "effect": ["e4", "e5"]}"#), "\(words)") }
         #expect(b.ok(["op": "style", "clip": "c2", "style": "noir, no look, no text"]).warnings.filter { $0.contains("look") }.isEmpty)
         // What “replace” takes off needs no call for that, and without anything new it takes nothing off that wasn't named.
         #expect(b.ok(["op": "style", "clip": "c1", "style": "crt, no other effects", "replace": true]).warnings.isEmpty)
@@ -197,6 +199,9 @@ struct StyleTests {
         #expect(try has() == [2, 50, 2.5])
         #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "contrast 20%"]).warnings == ["“contrast 20%” is no look, so “contrast” was set to 20."])
         #expect(try has() == [20, 50, 2.5])
+        // With a sign and % it is so much more than there is, as apply_look reads it.
+        #expect(style("contrast +10%, saturation -20%").message == "c1 “Solid”: contrast +10% → 10 more contrast; saturation -20% → 20 less saturation.")
+        #expect(try has() == [30, 30, 2.5])
         // “A little contrast” is some, and “little contrast” is less.
         #expect(["a little contrast", "a touch of warmth", "little contrast", "soft warmth"].map { Style.read($0).parts.first?.name } == ["more contrast", "warmer", "less contrast", "warmer"])
         #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "a little contrast"]).message.contains("Contrast (+"))
@@ -461,7 +466,7 @@ struct StyleTests {
         #expect(b.ok(["op": "style", "style": "oil painting"]).message.contains("Oil Paint"))
         // How fast a video runs is said like a style as well.
         let was = try b.clip("c1").duration, slow = b.ok(["op": "style", "clip": "c1", "style": "slow motion"])
-        #expect(try slow.warnings.isEmpty && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05)
+        #expect(try slow.warnings.contains { $0.hasPrefix("Because of that others moved as well: c2 “beach” to 0:10.") } && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05, "\(slow.all)")
         // The lists say which preset is meant, and what one can see through.
         let leaves = b.ok(["op": "list_effects", "kind": "generators", "query": "autumn leaves"])
         #expect(leaves.data["results"]?.strings?.first == "petals" && leaves.data["presets"]?.strings?.first == "Autumn Leaves" && leaves.data["overlays"]?.strings?.contains("petals") == true && leaves.message.contains("“Autumn Leaves” fits"))

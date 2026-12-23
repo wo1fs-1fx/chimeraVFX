@@ -659,7 +659,10 @@ struct Setter {
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
         guard let e = Setter.effects[key], let d = EffectRegistry.shared[e.id] else { return nil }
-        let old = k.effects.last { $0.type == d.id }, number = Read.number(v)
+        let old = k.effects.last { $0.type == d.id }, step = Settings.step(v)
+        // (“+=20” of what isn't there yet is 20, and less of it is nothing.)
+        if old == nil, step?.sign == "-=", d.param(e.amount)?.range?.lowerBound == 0 { return "" }
+        let v = old == nil ? step.map { .string(($0.sign == "-=" ? "-" : "") + $0.by) } ?? v : v, number = Read.number(v)
         if v == .bool(false) || ["none", "off", "no"].contains(v.text?.lowercased() ?? "") {
             guard let old else { return "" }
             Edits.change(k.id, comp, in: &p) { x in x.effects.removeAll { $0.id == old.id } }
@@ -670,10 +673,11 @@ struct Setter {
         let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
         if v.object == nil, !plain {
             // (Also "low", "strong" and "warm".)
-            if number != nil || v.text.flatMap({ w in d.param(e.amount).map { Read.isAmount(w, $0) } }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            if number != nil || step != nil || v.text.flatMap({ w in d.param(e.amount).map { Read.isAmount(w, $0) } }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
             else if let w = v.text, !w.isEmpty, v.bool == nil { call.warn("“\(key)” takes a number here, so “\(w)” was ignored.") }
         }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }
+        if settings.isEmpty, !plain, Effects.idle.contains(d.id) { return "" }
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
     }
 
