@@ -190,11 +190,22 @@ enum Read {
                 note("“\(name)”: \(quoted(j)) was read as \(v.short)\(s.unit == .none ? "" : [.percent, .degrees, .times].contains(s.unit) ? s.unit.rawValue : " " + s.unit.rawValue).")
                 return .number(v)
             }
+            // "noise": true is as much of it as is usual, and not 1 %.
+            let on = j.text.flatMap { Easing.key($0).isEmpty || Double($0) != nil ? nil : j.bool }
+            if !way, let on, !on || s.def.number != 0 {
+                note("“\(name)” is a number: \(quoted(j)) was read as \(s.describe(on ? s.def : .number(0)))\(on ? ", which is usual" : "").")
+                return on ? s.def : limited(0, s, name, note: note)
+            }
             if ["temperature", "warmth"].contains(s.id), s.range?.upperBound ?? 0 <= 100, let e = kelvin(name, j, { "\"\(s.id)\": \($0.short)" }) { throw e }
-            guard let n = number(j) else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
+            guard let n = number(j), on == nil else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
             // "size": "2x"
             if n.unit == "x", s.unit == .px, case let was = old.number, was != 0 {
                 note("“\(name)” is in px: \(quoted(j)) was read as \(n.value.short) times what it was, \((was * n.value).short) px.")
+                return limited(was * n.value, s, name, note: note)
+            }
+            // "noise": "0.5x" is half of what it is now. (Where 100 % is the thing itself, it is a share of that.)
+            if n.unit == "x", s.unit == .percent, !["opacity", "scale", "volume", "mix"].contains(s.id), case let was = old.number == 0 ? s.def.number : old.number, was != 0 {
+                note("“\(name)”: \(quoted(j)) was read as \(n.value.short) times what it was, \((was * n.value).tidy.short)%.")
                 return limited(was * n.value, s, name, note: note)
             }
             // Letters of 120 % are larger than they were. Of a small share only the frame can be meant.

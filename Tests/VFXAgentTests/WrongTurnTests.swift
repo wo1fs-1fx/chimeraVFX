@@ -1229,11 +1229,14 @@ import VFXRender
         b.ok(["op": "add_clip", "media": .string("\(m.id) “\(m.name)” video")])
         b.no(["op": "add_clip", "media": .string("\(m.id) forest")], "There is no media")
         #expect(try b.comp.clips.map(\.media) == [m.id, m.id])
-        // Without its effect a generator is one color.
+        // Without its effect a generator shows nothing, and a color is only that.
         let g = b.ok(["op": "add_generator", "generator": "clouds", "duration": 4]).clip, e = try #require(try b.clip(g).effects.first?.id)
         b.ok(["op": "add_effect", "clip": .string(g), "effect": "glow"])
         #expect(b.ok(["op": "remove_effect", "clip": .string(g), "effect": "glow"]).warnings.isEmpty)
-        #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("only a plain area of one color now") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
+        #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("shows nothing now: that effect was its picture") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
+        let red = b.ok(["op": "add_solid", "color": "red", "duration": 2]).clip
+        b.ok(["op": "add_effect", "clip": .string(red), "effect": "gradient"])
+        #expect(b.ok(["op": "remove_effect", "clip": .string(red), "effect": "gradient"]).warnings.contains { $0.contains("is only a plain area of one color now") })
         // The words of a text don't grow from 100 to 130, and don't appear from 0 to 100.
         let t = b.ok(["op": "add_text", "text": "Good morning", "at": 1, "duration": 3]).clip
         for (from, to, what) in [("100", "130", #""property": "scale", "from": "100", "to": "130""#), ("0", "100", #""property": "reveal", "from": 0, "to": 100"#)] {

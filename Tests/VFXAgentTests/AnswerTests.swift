@@ -61,6 +61,9 @@ import VFXRender
         #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking ") }, "\(strong.all)")
         let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
         #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
+        // Only one color of the picture is gray then.
+        let one = b.ok(["op": "add_effect", "clip": "c4", "effect": "selectiveColor", "preset": "black and white"])
+        #expect(one.warnings.contains { $0.contains("only the color it is set to turns gray") } && !one.all.contains("it has no colors"), "\(one.all)")
         // In a batch “undo” would take back all of it.
         let both = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
         #expect(both.all.contains("so its “saturation” is") && !both.all.contains("undo, then"), "\(both.all)")
@@ -137,6 +140,12 @@ import VFXRender
         // Beside a number of its own it says nothing more, and on one that is there only that setting changes.
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "preset": "strong", "settings": ["amount": 40, "tint": "red"]])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 40)
+        for op in ["add_effect", "set_effect"] {
+            for (word, own, v) in [("heavy noise", "Noise", 12), ("black and white", "saturation", 80)] {
+                let r = b.ok(["op": .string(op), "clip": "c3", "effect": "vhs", "preset": .string(word), "settings": [own: .number(Double(v))], "called": .string(word)]), id = own.lowercased()
+                #expect(try b.clip("c3").effects.last?.params[id]?.value.number == Double(v) && r.warnings.contains { $0.contains("and “\(id)” was given beside it, so that is what counts") } && !r.all.contains("it has no colors"), "\(r.all)")
+            }
+        }
         b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "preset": "strong"])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 150 && b.clip("c2").effects[0].params["tint"] != nil)
     }
