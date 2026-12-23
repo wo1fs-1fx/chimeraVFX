@@ -467,7 +467,8 @@ enum Editing {
         var there = ""
         let (parts, along, cuts, comp, p): ([ID], [ID], Int, ID, Project) = try call.edit { p in
             for (id, s) in found { if let i = p.media.firstIndex(where: { $0.id == id }) { p.media[i].scenes = s } }
-            let f = try call.finder(p), c = f.comp, all = c.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+            // (What is in a group is cut there.)
+            let f = try call.finder(p), named = try call.has("clip") ? f.editable() : nil, c = f.comp, all = c.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
             var times: [Double] = [], shares: [JSON] = []
             switch word {
             case _ where scenes: break
@@ -488,7 +489,7 @@ enum Editing {
                 let ends = row.filter { abs($0.start - t) < c.frame * 0.51 || abs($0.end - t) < c.frame * 0.51 }
                 return ends.first.map { k in "\(ends.count > 1 ? "\(Read.list(ends.map(\.label))) meet" : "\(k.label) \(abs(k.start - t) < c.frame * 0.51 ? "begins" : "ends")") at \(Show.time(t)) already" }
             }
-            if call.has("clip") { clips = try f.editable() } else if scenes { clips = try f.unlocked(all.filter { $0.kind == .video }) } else {
+            if let named { clips = named } else if scenes { clips = try f.unlocked(all.filter { $0.kind == .video }) } else {
                 // Without a clip it is what one sees there: the main lane, or else what lies on top.
                 // (Where two of its clips meet already the cut is there. The same call once more went on with the words, and then with the music.)
                 let row = Timeline.lane(0, of: c)

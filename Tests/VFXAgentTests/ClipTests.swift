@@ -496,6 +496,9 @@ import VFXCore
         // Clips inside are found by id all the same.
         b.ok(["op": "set", "clip": "c3", "set": ["opacity": 30]])
         #expect(try b.project.comps.count == 2)
+        // They are cut there too, by the time of the group.
+        #expect(b.ok(["op": "split", "clip": "c3", "at": 3]).message.hasPrefix("Cut once: c3 “Solid” 0:02.00–0:03.00, "))
+        b.ok(["op": "undo"])
         b.no(["op": "group", "clip": "c1, c5"], "between them")
         b.ok(["op": "ungroup", "clip": "Middle"])
         #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10")
