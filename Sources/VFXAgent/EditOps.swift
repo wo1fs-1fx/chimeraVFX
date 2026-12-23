@@ -1654,6 +1654,19 @@ enum Editing {
         }
         let k = p.comp(comp)?.clip(id)
         Edits.tellMoved(call.base?.comp(comp), p.comp(comp), call)
+        // (A transition goes on beyond the cut. There a group has nothing, where its clips had more of their files.)
+        if let k, let c = p.comp(comp), let old = call.base, let was = old.comp(comp), case let all = Timeline.transitions(c).filter({ $0.from != nil && $0.to != nil }) {
+            for w in all where w.from == id || w.to == id {
+                let out = w.from == id
+                guard (out ? w.end - k.end : k.start - w.start) > c.frame / 2, let o = was.clip(out ? w.to : w.from), let x = Timeline.neighbor(o, after: !out, in: was), x.kind.hasSourceTime else { continue }
+                let h = Timeline.handles(x, in: old), isStill = out ? w.start > k.end - c.frame : w.end < k.start + c.frame
+                guard (out ? h.after : h.before) > c.frame / 2 else { continue }
+                // (With one more transition beside them the same would be said of that next.)
+                let isLast = !all.contains { $0 != w && ([k.id, o.id].contains($0.from) || [k.id, o.id].contains($0.to)) }
+                let both = was.clips.filter { $0.id == o.id || c.clip($0.id) == nil }.sorted { $0.start < $1.start }.map(\.id)
+                call.warn("\(k.label) has nothing \(out ? "after" : "before") the cut \(out ? "to" : "from") \(o.id), so its picture \(isStill ? "stands still" : "runs slower") during \(EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type)\(p.isHeard(k, in: c) ? " and its sound \(out ? "stops" : "starts") at the cut" : "").\(isLast ? call.otherwise("To keep it as it was, group \(o.id) with it", call.again(["clip": .string(both.joined(separator: ", "))])) : "")")
+            }
+        }
         return CommandResult("\(Read.count(count, "clip")) \(count == 1 ? "is" : "are") now \(k?.label ?? id) at \(k.map { Show.span($0) } ?? ""). Inside it is composition \(inner); the clips keep their ids\((k?.sourceIn ?? 0) > 0 ? " and, because expressions read them, their times" : "").", data: data([id], ["comp": .string(inner)]))
     }
 
