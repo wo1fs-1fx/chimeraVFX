@@ -356,6 +356,15 @@ import VFXRender
         let b = try Bench.trip()
         for j: JSON in [["op": "update_project"], ["op": "update_project", "name": " "]] { b.no(j, "Say what to change: “name”, “format”", "“background”") }
         #expect(b.ok(["op": "update_project", "fps": 30]).message == "Nothing to change: it is like that already.")
+        // What is told as a change is one that undo takes back.
+        b.ok(["op": "add_solid", "color": "red", "duration": 4])
+        b.ok(["op": "update_project", "range": "1-2", "notes": "About Rome"])
+        for j: JSON in [["shutter": 180], ["range": "0:01-0:02"], ["notes": "About Rome"]] { #expect(b.ok(.object(["op": "update_project"].merging(j.object ?? [:]) { $1 })).message.hasPrefix("Nothing to change"), "\(j)") }
+        #expect(b.ok(["op": "check", "quick": true]).message.contains("- Only 0:01.00–0:02.00 of it is written to a file"))
+        #expect(b.ok(["op": "update_project", "range": "all"]).message == "Changed range: everything." && b.ok(["op": "update_project", "range": "all"]).message.hasPrefix("Nothing to change"))
+        // Two projects of one name can only be told apart by their ids.
+        b.ok(["op": "create_project", "name": "Beta"])
+        #expect(b.ok(["op": "update_project", "project": "beta", "name": "Trip"]).warnings == ["Another project is called “Trip” as well: trip. For this one say its id, beta."])
     }
 
     /// Everything was taken back with undo, and then the clips were asked for that "had been there from the start".
@@ -440,6 +449,19 @@ import VFXRender
         #expect(Show.next(p)?.contains(#""media": "m1, m3, m2"} puts them on the timeline, one after the other, with m2 “wind” under them. Not in it: m15 “file15”."#) ?? false, "\(Show.next(p) ?? "")")
     }
 
+    /// Words on a hidden lane and a song that was muted were “none”, so they were added a second time.
+    @Test func aCheckTellsWhatIsThereUnseen() throws {
+        let b = try Bench.colors(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip, over = b.ok(["op": "add_solid", "color": "red", "at": 0, "duration": 10, "lane": 2]).clip
+        b.ok(["op": "set", "clip": .string(song), "set": ["muted": true]]); b.ok(["op": "set_lane", "lane": 1, "hidden": true]); b.ok(["op": "set", "clip": .string(over), "set": ["enabled": false]])
+        let r = b.ok(["op": "check", "quick": true]).message
+        #expect(r.contains("- Words: none.") && !r.contains("breaks off"), "\(r)")
+        for w in ["c6 “Hello” (lane 1 is hidden)", "\(song) “song” (muted)", "\(over) “Solid” (switched off)"] { #expect(r.contains(w), "\(w): \(r)") }
+        // One that is on alone leaves the others out.
+        b.ok(["op": "delete_clips", "clip": "c6"]); b.ok(["op": "set", "clip": .string(over), "set": ["enabled": true, "solo": true]])
+        let alone = b.ok(["op": "check", "quick": true]).message
+        #expect(alone.contains("- Pictures on other lanes: \(over) “Solid”") && alone.contains(" (only \(over) is seen, because of “solo”)"), "\(alone)")
+    }
+
     /// All looks were “ChimeraFX Look”, whichever had been asked for.
     @Test func looksByTheirNames() throws {
         let b = try Bench.trip()
@@ -476,6 +498,7 @@ import VFXRender
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "size": 720, "to": 0.2, "overwrite": true]).warnings == ["“720” was read as 720p, which is 1280×720 here."])
         b.no(["op": "export_video", "file": .string(u.path), "max_mb": "1 KB"], "don't fit into a file")
         b.no(["op": "export_video", "size": 50], #"For 50% of the frame: export_video {"project": "trip", "size": "50%"}. For a file of 50 MB: export_video {"project": "trip", "max_mb": 50}."#)
+        #expect(b.ok(["op": "export_video", "file": .string(u.path), "quality": 180, "to": 0.2, "overwrite": true]).warnings == ["“180” was read as 180 pixels wide, which is 180×102 here."])
         // What is said beside a shape counts as well.
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "format": "landscape", "quality": "small", "max_mb": 3, "to": 0.2, "overwrite": true]).warnings.isEmpty)
     }

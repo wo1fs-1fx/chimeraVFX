@@ -6,14 +6,15 @@ enum Contents {
     private static let most = 8
 
     static func lines(_ p: Project, _ c: Comp) -> String {
-        let places = places(p, c), on = places[0].on, parts = Set(Titles.all(c).joined().map(\.id)), ends = ends(c, main: true)
+        let places = places(p, c), on = places[0].seen, parts = Set(Titles.all(c).joined().map(\.id)), ends = ends(c, main: true)
         func isPicture(_ k: Clip) -> Bool { k.kind.isVisual && ![.text, .null, .adjustment].contains(k.kind) }
         func picture(_ k: Clip) -> String {
-            let inside = places.first { $0.group?.id == k.id }?.on.filter(isPicture) ?? []
+            let inside = places.first { $0.group?.id == k.id }?.seen.filter(isPicture) ?? []
             return "\(k.label) \(k.lane == 0 ? Show.seconds(k.duration) : Show.span(k))\(done(k, c, (inside.isEmpty ? [] : ["with \(Finder.some(inside, 4)) in it"]) + (ends.clips[k.id] ?? [])))"
         }
         let pictures = on.filter { isPicture($0) && !parts.contains($0.id) }
         var out = ["\(Show.long(c.duration)) long, \(c.width)×\(c.height)"]
+        if case let (a, b) = (c.rangeIn ?? 0, min(c.rangeOut ?? c.duration, c.duration)), c.id == p.main, b - a < c.duration - c.frame { out.append("Only \(Show.span(a, b)) of it is written to a file: that is the “range” of the project. If it was not asked for: \(Show.call("update_project", ["project": .string(p.id), "range": "all"]))") }
         for (name, list) in [("Pictures", pictures.filter { $0.lane == 0 }), ("Pictures on other lanes", pictures.filter { $0.lane != 0 })] where !list.isEmpty {
             out.append("\(name): \(some(list, picture))")
         }
@@ -22,10 +23,20 @@ enum Contents {
         out += ends.video
         let all = on.filter { $0.kind == .adjustment }
         if !all.isEmpty { out.append("Over everything: \(some(all) { "\($0.label) \(Show.span($0))\(done($0, c, ends.clips[$0.id] ?? []))" })") }
-        let words = places.flatMap(words), captions = places.flatMap(\.on).filter { $0.notes == Structure.note }
+        let words = places.flatMap(words), captions = places.flatMap(\.seen).filter { $0.notes == Structure.note }
         out.append("Words: \(words.isEmpty && captions.isEmpty ? "none" : (words.isEmpty ? [] : [some(words.sorted { $0.at < $1.at }, \.text)]).joined() + (captions.isEmpty ? "" : "\(words.isEmpty ? "" : ", and ")\(Read.count(captions.count, "caption"))"))")
-        let heard = places.filter(\.heard).flatMap { q in q.on.filter { p.isHeard($0, in: q.comp) }.map { (clip: $0, place: q) } }, sounds = heard.filter { $0.clip.kind == .audio }, own = heard.filter { $0.clip.kind == .video && !isSilent($0.clip) }
+        let heard = places.filter(\.isHeard).flatMap { q -> [(clip: Clip, place: Place)] in
+            let alone = q.on.contains { $0.solo && $0.kind.hasAudio }
+            return q.on.filter { p.isHeard($0, in: q.comp) && (!alone || $0.solo) }.map { ($0, q) }
+        }
+        let sounds = heard.filter { $0.clip.kind == .audio }, own = heard.filter { $0.clip.kind == .video && !isSilent($0.clip) }
         out.append("Music and other sounds: \(sounds.isEmpty ? "none" : some(sounds) { "\($0.clip.label)\($0.place.name) \(Show.span($0.clip))\(sound($0.clip, p, $0.place.comp))" })\(own.isEmpty ? "" : "\(sounds.isEmpty ? ", only" : ", and") what \(own.count > 4 ? Read.count(own.count, "video") : Read.list(own.map(\.clip.id))) recorded")")
+        // (What is there without being seen was added a second time.)
+        let lost = places.flatMap { q -> [String] in
+            let list = q.comp.clips.filter { q.lost[$0.id] != nil }, why = list.reduce(into: [String]()) { a, k in if let w = q.lost[k.id], !a.contains(w) { a.append(w) } }
+            return why.map { w in "\(Finder.some(list.filter { q.lost[$0.id] == w }, 5))\(q.name) (\(w))" }
+        }
+        if !lost.isEmpty { out.append("There, but not seen or heard: \(some(lost) { $0 })") }
         return out.map { "- \($0)." }.joined(separator: "\n")
     }
 
@@ -33,15 +44,29 @@ enum Contents {
     private struct Place {
         var group: Clip?
         let comp: Comp
-        let on: [Clip]
-        let heard: Bool
+        /// All that isn't switched off, and why nothing can be seen or heard of others.
+        let on: [Clip], lost: [ID: String]
+        var isSeen = true, isHeard = true
+        var seen: [Clip] { isSeen ? on.filter { lost[$0.id] == nil } : [] }
         var name: String { group.map { " in \($0.label)" } ?? "" }
+    }
+
+    /// Clips that nothing is seen or heard of, and why.
+    private static func lost(_ c: Comp) -> [ID: String] {
+        let solo = c.clips.filter { $0.enabled && $0.solo }, seen = solo.first { $0.kind.isVisual }, heard = solo.first { $0.kind.hasAudio }
+        var out: [ID: String] = [:]
+        for k in c.clips where k.kind != .null && !Timeline.isGap(k) {
+            let lane = c.lane(k.lane), sound = k.kind == .audio
+            if !k.enabled { out[k.id] = "switched off" } else if sound ? k.muted || lane.muted : lane.hidden { out[k.id] = sound && k.muted ? "muted" : "\(Show.lane(k.lane)) is \(sound ? "muted" : "hidden")" }
+            else if !k.solo, let one = sound ? heard : seen { out[k.id] = "only \(one.id) is \(sound ? "heard" : "seen"), because of “solo”" }
+        }
+        return out
     }
 
     /// The timeline first, then every group on it and in those.
     private static func places(_ p: Project, _ c: Comp) -> [Place] {
-        func on(_ c: Comp) -> [Clip] { c.clips.filter { $0.enabled && !c.lane($0.lane).hidden && !Timeline.isGap($0) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) } }
-        var out = [Place(comp: c, on: on(c), heard: true)], i = 0
+        func on(_ c: Comp) -> [Clip] { c.clips.filter { $0.enabled && !Timeline.isGap($0) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) } }
+        var out = [Place(comp: c, on: on(c), lost: lost(c))], i = 0
         while i < out.count, out.count < 200 {
             let at = out[i]
             for k in at.on where k.kind == .comp {
@@ -54,7 +79,7 @@ enum Contents {
                     y.speed *= k.speed; y.sourceIn += (from - a) * y.speed
                     (y.start, y.duration) = (from, to - from)
                     return y
-                }, heard: at.heard && p.isHeard(k, in: at.comp) && !isSilent(k)))
+                }, lost: lost(x), isSeen: at.isSeen && at.lost[k.id] == nil, isHeard: at.isHeard && p.isHeard(k, in: at.comp) && !isSilent(k)))
             }
             i += 1
         }
@@ -63,7 +88,7 @@ enum Contents {
 
     /// What is written in one of them. A title counts once, with all of its words.
     private static func words(_ q: Place) -> [(at: Double, text: String)] {
-        let there = Dictionary(q.on.map { ($0.id, $0) }) { a, _ in a }, titles = Titles.all(q.comp).map { $0.compactMap { there[$0.id] } }, parts = Set(titles.joined().map(\.id)), ends = ends(q.comp, main: q.group == nil).clips
+        let seen = q.seen, there = Dictionary(seen.map { ($0.id, $0) }) { a, _ in a }, titles = Titles.all(q.comp).map { $0.compactMap { there[$0.id] } }, parts = Set(titles.joined().map(\.id)), ends = ends(q.comp, main: q.group == nil).clips
         func line(_ t: [Clip], _ how: String) -> (at: Double, text: String) {
             let w = t.filter { $0.kind == .text }.map(\.says), a = t.map(\.start).min() ?? 0
             return (a, "“\(w.joined(separator: " / ").prefix(80))” (\(t.count == 1 ? t[0].id : Titles.ids(t))\(q.name)) \(Show.span(a, t.map(\.end).max() ?? 0))\(how)")
@@ -71,7 +96,7 @@ enum Contents {
         return titles.filter { $0.contains { $0.kind == .text } }.map { t in
             let how = t.flatMap { ends[$0.id] ?? [] }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
             return line(t, how.isEmpty ? "" : " (\(how.joined(separator: ", ")))")
-        } + q.on.filter { $0.kind == .text && !parts.contains($0.id) && $0.notes != Structure.note }.map { line([$0], done($0, q.comp, ends[$0.id] ?? [])) }
+        } + seen.filter { $0.kind == .text && !parts.contains($0.id) && $0.notes != Structure.note }.map { line([$0], done($0, q.comp, ends[$0.id] ?? [])) }
     }
 
     /// How clips begin and end where nothing is beside them. The video itself fades where its main lane does, and not where only a title comes in like that.

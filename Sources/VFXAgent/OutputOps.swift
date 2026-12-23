@@ -43,7 +43,7 @@ extension Op {
             // "video/mp4"
             if let s = given["format"]?.text, let i = s.lastIndex(of: "/") { given["format"] = .string(String(s[s.index(after: i)...])) }
             // "quality": "1080p" is a size.
-            if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
+            if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") || Double(q) ?? 0 > 100 || Output.megabytes(q) != nil { (given["size"], given["quality"]) = (.string(q), nil) }
         }, run: Output.export),
         Op("export_status", .output, .none, "How far exports are", [Arg("export", .text, "Its id; the latest ones without it", aliases: ["id", "job"]), Arg("wait", .number, "Waits up to this many seconds for it to be done")],
            aliases: ["get_export", "exports", "list_exports"], order: ["export"], example: ["export": "k7pm", "wait": 20], run: Output.status),
@@ -391,7 +391,7 @@ enum Output {
     }
 
     /// "25 MB", "500 kB", "1 GB" in megabytes. nil when that isn't in it.
-    private static func megabytes(_ s: String) -> Double? {
+    static func megabytes(_ s: String) -> Double? {
         guard let r = s.range(of: #"\d[\d.]*\s*[kmg](i?b|ilobytes?|egabytes?|igabytes?)\b"#, options: [.regularExpression, .caseInsensitive]), let n = Double(s[r].prefix { $0.isNumber || $0 == "." }) else { return nil }
         return n * (["k": 0.001, "g": 1000][s[r].first(where: \.isLetter)?.lowercased() ?? ""] ?? 1)
     }

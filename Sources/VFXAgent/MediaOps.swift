@@ -229,7 +229,7 @@ enum Media {
     static func sources(_ j: JSON, _ call: Call, _ f: Finder, clips: Bool = false, looks: Bool = false) throws -> [MediaItem] {
         let words = names(j, f, call)
         if words.isEmpty { throw CommandError("Say which media. \(f.stock())") }
-        return try words.flatMap { w -> [MediaItem] in
+        let list = try words.flatMap { w -> [MediaItem] in
             let known = f.item(w)
             if known.count == 1 || known.count > 1 && ["all", "videos", "images", "photos", "audio", "music", "pictures", "sounds"].contains(Easing.key(w)) { return known }
             if known.count > 1 { throw CommandError(f.several(w, known)) }
@@ -250,6 +250,8 @@ enum Media {
             let found = try probe(try Tools.files([w]).files, call)
             return looks ? found : try kept(found, call)
         }
+        for m in list.prefix(4) where f.project.item(m.id) != nil && Places.file(m, project: f.project.id) == nil { call.onceDone("The file of \(m.label) is missing: \(m.path). Its clips are empty until relink_media says where it is.") }
+        return list
     }
 
     /// The file of that name in the folder the project's files came from, and only there. After two files with their full paths the others were often
@@ -452,6 +454,9 @@ enum Media {
 
     private static func finding(_ word: String) -> String? { let k = Easing.key(word); return findings.first { $0.words.contains { k.hasPrefix($0) } }?.name }
 
+    /// How the step is called that only keeps what was found in a file. Nobody means that one with “the last change”.
+    static let looked = "Analyze “"
+
     static func analyze(_ call: Call) throws -> CommandResult {
         let p = try call.project()
         if let all = try several(call, p) {
@@ -538,7 +543,7 @@ enum Media {
         }
         let (marks, name): (Int, String) = try call.edit { p in
             // Media that isn't in the project yet comes in, so what was found is kept.
-            let known = Edits.media(m, in: &p)
+            let had = p.media.count, known = Edits.media(m, in: &p)
             if let i = p.media.firstIndex(where: { $0.id == known.id }) {
                 if new.beats != nil { p.media[i].beats = new.beats; p.media[i].bars = new.bars; p.media[i].bpm = new.bpm }
                 p.media[i].scenes = new.scenes ?? p.media[i].scenes
@@ -547,7 +552,7 @@ enum Media {
             data["media"] = .string(known.id)
             var n = 0
             if wantMarkers, let b = new.beats { n = Timeline.markBeats(b, bars: new.bars ?? [], of: known.id, in: &p) }
-            return ((n, known.label), wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
+            return ((n, known.label), n > 0 ? "Mark the beats of “\(m.name)”" : p.media.count > had ? "Import “\(m.name)”" : "\(looked)\(m.name)”")
         }
         if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\" or \"bar 3\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
         return CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))

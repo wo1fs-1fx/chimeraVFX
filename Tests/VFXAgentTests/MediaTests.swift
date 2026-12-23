@@ -144,6 +144,29 @@ import VFXRender
         }
     }
 
+    /// Undo after analyze_media took back what had been found, and the change before it was still there.
+    @Test func whatWasFoundIsNoChange() throws {
+        let b = try Bench.trip()
+        let k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        b.ok(["op": "set", "clip": .string(k), "set": ["opacity": 50]])
+        b.ok(["op": "analyze_media", "media": "m1", "find": "scenes"])
+        #expect(try !b.ok(["op": "undo"]).message.contains("Analyze") && b.clip(k).prop("opacity").value.number == 100)
+        #expect(try !b.ok(["op": "redo"]).message.contains("Analyze") && b.clip(k).prop("opacity").value.number == 50)
+        // A file that came in for it is one.
+        b.ok(["op": "analyze_media", "media": .string(Material.song.path), "find": "beats"])
+        #expect(try b.project.media.count == 2 && b.ok(["op": "undo"]).message.contains("Import “song”") && b.project.media.count == 1)
+    }
+
+    /// The file was gone, and nothing was said when it was put on the timeline.
+    @Test func filesThatAreGoneAreTold() throws {
+        let b = try Bench.trip(), u = b.folder.appendingPathComponent("gone.png")
+        try Material.picture(u, 320, 180, hue: 0.2)
+        b.ok(["op": "import_media", "files": .string(u.path), "describe": false])
+        #expect(b.ok(["op": "add_clip", "media": "m1"]).warnings.allSatisfy { !$0.contains("missing") })
+        try FileManager.default.removeItem(at: u)
+        #expect(b.ok(["op": "add_clip", "media": "m1", "duration": 1]).warnings.contains { $0.hasPrefix("The file of m1 “gone” is missing") })
+    }
+
     /// "overwrite" was said of film.avi, and the film.mp4 beside it, which nobody had named, was gone.
     @Test func overwriteIsForTheFileThatWasNamed() throws {
         let b = try Bench.trip(width: 64, height: 36), mine = ["film.mp4", "film.srt"].map(b.folder.appendingPathComponent)

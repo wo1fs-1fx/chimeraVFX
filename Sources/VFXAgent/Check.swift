@@ -173,7 +173,7 @@ enum Check {
                 let s = Sizing.shown(k, p, c, at: k.duration / 2), by = min(s.x / Double(m.width), s.y / Double(m.height))
                 if by > 2.6 { out.append(Item(level: .hint, text: "\(k.label) is only \(m.width)×\(m.height) px and is shown \(((by * 10).rounded() / 10).short) times as large, so it looks soft. Show it smaller, or use a larger file.", clips: [k.id], time: k.start)) }
             }
-            if k.kind == .audio, k.duration > 5, k.end > c.duration - 0.3, let m = p.item(k.media), m.duration - k.sourceIn - k.sourceDuration > 0.4, k.prop("fadeOut").value.number < 0.2, k.props["volume"]?.keys.isEmpty ?? true {
+            if k.kind == .audio, p.isHeard(k, in: c), k.duration > 5, k.end > c.duration - 0.3, let m = p.item(k.media), m.duration - k.sourceIn - k.sourceDuration > 0.4, k.prop("fadeOut").value.number < 0.2, k.props["volume"]?.keys.isEmpty ?? true {
                 out.append(Item(level: .hint, text: "\(k.label) breaks off at the end of the video instead of fading away.", clips: [k.id], time: k.end, fix: ["op": "set", "project": .string(p.id), "clip": .string(k.id), "set": ["fadeOut": 2]]))
             }
             if let m = p.item(k.media), m.kind != .image, m.duration > 0, k.props["timeRemap"]?.keys.isEmpty ?? true, k.sourceIn + k.sourceDuration > m.duration + max(0.05, c.frame * 1.5) {

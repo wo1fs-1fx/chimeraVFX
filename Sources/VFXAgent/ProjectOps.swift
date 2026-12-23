@@ -199,8 +199,11 @@ extension Op {
             let changes: [String] = try call.edit { p in
                 var said: [String] = []
                 let f = try call.finder(p)
-                if let n = try call.text("name")?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n != p.name { said.append("name “\(p.name)” → “\(n)” (the id stays \(p.id))"); p.name = String(n.prefix(120)) }
-                if let n = try call.text("notes") { p.notes = n.isEmpty ? nil : n; said.append("notes") }
+                if let n = try call.text("name")?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n != p.name {
+                    said.append("name “\(p.name)” → “\(n)” (the id stays \(p.id))"); p.name = String(n.prefix(120))
+                    if let o = try call.engine.host.projects().first(where: { $0.id != p.id && alike($0.name, n) }) { call.warn("Another project is called “\(o.name)” as well: \(o.id). For this one say its id, \(p.id).") }
+                }
+                if let n = try call.text("notes"), n != p.notes ?? "" { p.notes = n.isEmpty ? nil : n; said.append("notes") }
                 let old = p.mainComp.size, before = p
                 if let s = try Format.read(call, old: (p.mainComp.width, p.mainComp.height)), s != (p.mainComp.width, p.mainComp.height) {
                     Reframe.change(p.main, s.w, s.h, in: &p)
@@ -219,10 +222,9 @@ extension Op {
                     if x != c.background { said.append("background \(c.background.hex) → \(x.hex)"); c.background = x }
                 }
                 if let m = try call.flag("magnetic"), m != c.magnetic { c.magnetic = m; Timeline.pack(&c); said.append("magnetic main lane \(m ? "on" : "off")") }
-                if let s = try call.number("shutter") { c.shutter = s.clamped(0, 720); said.append("shutter \(c.shutter.short)°") }
+                if let s = try call.number("shutter")?.clamped(0, 720), s != c.shutter { c.shutter = s; said.append("shutter \(c.shutter.short)°") }
                 if let r = try call.text("range") {
-                    if ["all", "none", "off", "everything", ""].contains(r.lowercased()) { c.rangeIn = nil; c.rangeOut = nil; said.append("range: everything") } else {
-                        let (a, b) = try range(r, f)
+                    if ["all", "none", "off", "everything", ""].contains(r.lowercased()) { if c.rangeIn != nil || c.rangeOut != nil { c.rangeIn = nil; c.rangeOut = nil; said.append("range: everything") } } else if case let (a, b) = try range(r, f), a != c.rangeIn || b != c.rangeOut {
                         c.rangeIn = a; c.rangeOut = b
                         said.append("range \(Show.span(a, b))")
                     }
@@ -388,7 +390,7 @@ extension Op {
     private static func undo(_ call: Call, redo: Bool) throws -> CommandResult {
         let id = try call.projectID(), n = try call.integer("steps", 1...30) ?? 1
         var said: [String] = []
-        do { while said.count < n, let what = try call.engine.host.undo(id, redo: redo, who: call.who) { said.append(what) } } catch {
+        do { while said.count < n, let what = try call.engine.host.undo(id, redo: redo, who: call.who) { if !what.hasPrefix(Media.looked) { said.append(what) } } } catch {
             if said.isEmpty { throw error }
             call.warn("\(error)")
         }
@@ -398,15 +400,19 @@ extension Op {
     }
 
     private static func versions(_ call: Call) throws -> CommandResult {
-        let id = try call.projectID(), store = call.engine.host.store, all = store.versions(id)
+        let id = try call.projectID(), store = call.engine.host.store, all = store.versions(id), now = try? call.engine.host.load(id)
+        func isNow(_ v: Version) -> Bool { now.map { n in (try? store.version(v, of: id)).map { var p = n; p.goBack(to: $0); return p.same(as: n) } ?? false } ?? false }
         guard let n = try call.integer("restore", 0...1_000_000) else {
             if all.isEmpty { return CommandResult("There are no earlier versions of this project yet. They are kept by themselves while it is changed.", project: id) }
             let lines = all.prefix(40).map { v in "\(v.number): \(Show.ago(v.head.at)), \(Read.count(v.head.clips, "clip")), \(Show.time(v.head.duration))\(v.head.what.isEmpty ? "" : ", after “\(v.head.what)”")\(v.head.who.isEmpty ? "" : " by \(v.head.who)")" }
-            return CommandResult("Earlier versions of \(id), the newest first:\n" + lines.joined(separator: "\n") + "\nTo go back to one: {\"op\": \"versions\", \"project\": \"\(id)\", \"restore\": \(all[0].number)}. That can be undone.", project: id,
+            // (The newest one is mostly what is there now.)
+            let other = all.first { !isNow($0) }
+            return CommandResult("Earlier versions of \(id), the newest first:\n" + lines.joined(separator: "\n") + "\n\(other.map { "\($0.number == all[0].number ? "" : "\(all[0].number) is how it is now. ")To go back to one: {\"op\": \"versions\", \"project\": \"\(id)\", \"restore\": \($0.number)}. That can be undone." } ?? "All of them are how it is now, so there is nothing to go back to.")", project: id,
                                  data: ["versions": .array(all.prefix(40).map { ["number": .num($0.number), "at": .string(ISO.string($0.head.at)), "clips": .num($0.head.clips), "duration": .number($0.head.duration.tidy)] })])
         }
         guard let v = all.first(where: { $0.number == n }) else { throw CommandError("There is no version \(n). versions without “restore” lists them.") }
         let old = try store.version(v, of: id)
+        if isNow(v) { return CommandResult("Nothing was changed: the project is like version \(n) now.", project: id) }
         // A damaged file has to be one again before it can be changed.
         if store.problems().contains(where: { $0.id == id }) { try store.repair(id) }
         let c = try call.edit { p in p.goBack(to: old); return (p.mainComp, "Go back to how it was \(Show.ago(v.head.at))") }
