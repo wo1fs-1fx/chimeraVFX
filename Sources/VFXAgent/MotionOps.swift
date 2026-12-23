@@ -26,7 +26,7 @@ extension Op {
         Op("rove", .motion, .changes, "Spreads the middle keyframes of a position in time, so that the movement runs through them at an even speed, as in one single move. Where they are stays", [
             .clips, Arg("keyframes", .text, "Which ones, counted from 1: \"2, 3\" or \"2-4\"; all between the first and the last without it", aliases: ["keyframe", "keys", "numbers", "indexes"]), .comp,
         ], aliases: ["roving", "rove_keyframes", "rove_across_time", "even_speed"], order: ["clip", "keyframes"], example: ["clip": "c3"], run: Motion.rove),
-        Op("clear_animation", .motion, .changes, "Removes keyframes and expressions; the clip stays as it is in its middle", [
+        Op("clear_animation", .motion, .changes, "Removes keyframes and expressions; the clip stays as it is for most of its time", [
             .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties", "parameter", "attribute"]), .comp,
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
         Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_effects: motions)", [
@@ -522,11 +522,13 @@ enum Motion {
          "exit": .leave, "leaving": .leave, "out": .leave, "outro": .leave, "animationout": .leave][Easing.key(name)]
     }
 
+    private static func isAll(_ names: [String]) -> Bool { names.isEmpty || names.contains { ["all", "everything"].contains(Easing.key($0)) } }
+
     /// The animated properties with these names; all of them without any.
     private static func chosen(_ k: Clip, _ names: [String], _ f: Finder) throws -> [Slot] {
         let all = moving(k)
         // (The hold of a still is no movement.)
-        if names.isEmpty || names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) { return Edits.shown(k).isStill ? all.filter { $0.owner != .clip || $0.spec.id != "timeRemap" } : all }
+        if isAll(names) { return Edits.shown(k).isStill ? all.filter { $0.owner != .clip || $0.spec.id != "timeRemap" } : all }
         return try names.map { n in
             let s = try f.slot(n, k)
             guard s.prop(k).isAnimated else { throw CommandError("\(s.name) of \(k.label) has no keyframes.\(all.isEmpty ? " Nothing on it moves." : " These have: \(all.map(\.name).joined(separator: ", ")).")") }
@@ -534,13 +536,35 @@ enum Motion {
         }
     }
 
+    /// What a property stays at once nothing moves it: what it has for most of the time, else what it is on every new clip, else what it has for a while, and only
+    /// then what it has in the middle. (There a short pulse is at its largest, and a spin stands askew.) Nothing stays gone.
+    private static func rest(_ s: Slot, _ k: Clip) -> Value {
+        let l = s.prop(k).keys, middle = now(s, k, at: k.duration / 2)
+        guard let first = l.first, let last = l.last else { return middle }
+        // (After a whole turn it stands as before.)
+        func key(_ v: Value) -> Value { s.spec.kind == .angle ? .number((v.number - 360 * (v.number / 360).rounded(.down)).tidy) : v }
+        var held: [Value: (v: Value, long: Double, order: Int)] = [:]
+        func still(_ v: Value, _ a: Double, _ b: Double) {
+            let n = held.count
+            held[key(v), default: (v, 0, n)].long += max(0, min(b, k.duration) - max(a, 0))
+        }
+        still(first.v, 0, first.t)
+        for (a, b) in zip(l, l.dropFirst()) where a.v == b.v || a.out == .hold { still(a.v, a.t, b.t) }
+        still(last.v, last.t, k.duration)
+        func gone(_ v: Value) -> Bool { ["opacity", "volume", "reveal"].contains(s.spec.id) && v.number == 0 || s.spec.id == "scale" && v.point.x * v.point.y == 0 }
+        let most = held.values.filter { !gone($0.v) && $0.long > 0 }.max { ($0.long, -$0.order) < ($1.long, -$1.order) }
+        if most?.long ?? 0 <= k.duration / 2, l.contains(where: { key($0.v) == key(s.spec.def) }) { return s.spec.def }
+        return most?.v ?? middle
+    }
+
     /// The clips whose keyframes are meant, each with the names of its properties; none are all of them. A title moves with one clip and fades with
     /// each of its own. What its design does on its own stays, unless that is asked for by name.
-    private static func meant(_ clips: [Clip], _ names: [String], _ c: Comp) -> [(clip: Clip, names: [String])] {
-        let all = names.isEmpty || names.contains { ["all", "everything"].contains(Easing.key($0)) }
+    private static func meant(_ clips: [Clip], _ names: [String], _ c: Comp, whole: Bool = false) -> [(clip: Clip, names: [String])] {
+        let all = isAll(names)
         return Titles.each(clips, c).flatMap { title, named -> [(clip: Clip, names: [String])] in
             let carrier = Carrier.of(title)
-            if all { return (carrier.map { [$0] } ?? named).map { ($0, []) } }
+            // (`whole`: where nothing moves it as one thing, all of its clips are meant, not only the one that was named.)
+            if all { return (carrier.map { [$0] } ?? (whole && !title.isEmpty ? title : named)).map { ($0, []) } }
             var out: [(clip: Clip, names: [String])] = []
             for n in names {
                 var to = named
@@ -670,18 +694,23 @@ enum Motion {
                         said.append("plays \(back ? "backwards " : "")at normal speed again\(Edits.with(twins))")
                         continue
                     }
-                    let v = now(s, k, at: k.duration / 2)
+                    let v = rest(s, k)
                     Edits.change(k.id, f.comp.id, in: &p) { s.set(Prop(v), in: &$0) }
                     said.append("\(s.name) stays at \(s.show(v))")
                 }
                 return said
             }
             var done: [(clip: ID, changes: [String])] = []
-            for (k, names) in meant(clips, try call.names("property"), f.comp) {
+            let asked = try call.names("property"), all = isAll(asked)
+            var shut: [Clip] = []
+            for (k, names) in meant(clips, asked, f.comp, whole: true) {
+                if !Carrier.isOne(k), k.locked || f.comp.lane(k.lane).locked { if !moving(k).isEmpty { shut.append(k) }; continue }
                 let title = Carrier.isOne(k) ? Titles.parts(k.id, f.comp) : [], named = clips.filter { x in title.contains { $0.id == x.id } }
                 let said = title.isEmpty ? try stop(k, names, in: &p) : try Carrier.change(title, seen: named.count == 1 ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try stop(k, names, in: &p) }
                 if !said.isEmpty { done.append((k.id, said)) }
             }
+            for (title, named) in Titles.each(clips, f.comp) where all && Carrier.of(title) == nil && title.contains(where: { x in done.contains { $0.clip == x.id } }) { Titles.tell(title.filter { x in !shut.contains { $0.id == x.id } }, named.map(\.id), "stands still", call) }
+            if !shut.isEmpty { call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is locked and stayed as it was" : "are locked and stayed as they were").") }
             done = spread(done, f.comp)
             return ((done, clips.map(\.id), f.comp.id, f.comp.duration, p), "Clear animation")
         }

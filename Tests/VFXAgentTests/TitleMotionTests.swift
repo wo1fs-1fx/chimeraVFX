@@ -280,6 +280,13 @@ import simd
         // By name what the design does can be stopped, too.
         b.ok(["op": "clear_animation", "clip": "c3", "property": "position"])
         #expect(!b.k("c3").prop("position").isAnimated && b.k("c4").prop("position").isAnimated)
+        // Where nothing moves it as one thing it stands still with all of its clips, as it is for most of its time.
+        let c = try bench()
+        c.ok(["op": "apply_motion", "clip": "c3", "motion": "flash"])
+        let clear = c.ok(["op": "clear_animation", "clip": "c3"]), was = boxes(try bench(), 4), now = boxes(c, 5.5)
+        #expect(title(c).allSatisfy { Motion.moving($0).isEmpty && $0.effects.allSatisfy { $0.params["amount"]?.value.number == 0 } } && ["c1", "c3", "c4"].allSatisfy { near(was[$0]?.min ?? Vec2(9, 9), now[$0]?.min ?? .zero) }, "\(was) \(now) \(clear.all)")
+        #expect(clear.warnings.contains { $0.hasPrefix("c1–c4 are one title, so all of it stands still. To change c3 alone, ") }, "\(clear.all)")
+        #expect(c.ok(["op": "clear_animation", "clip": "c3"]).all.hasPrefix("Nothing moves there"))
     }
 
     @Test func expressionsMoveAllOfIt() throws {
