@@ -104,9 +104,17 @@ enum Check {
     }
 
     /// Shows a picture of its own that can fill the frame.
-    private static func isPicture(_ k: Clip, _ c: Comp, _ mattes: Set<ID>) -> Bool {
-        guard k.enabled, !c.lane(k.lane).hidden, !mattes.contains(k.id) else { return false }
-        if let o = k.props["opacity"], o.keys.isEmpty, o.expression == nil, o.value.number <= 0 { return false }
+    private static func isPicture(_ k: Clip, _ c: Comp, _ mattes: Set<ID>) -> Bool { !mattes.contains(k.id) && hiding(k, c) == nil && fills(k) }
+
+    /// Why nothing of a clip is seen, and what shows it again.
+    private static func hiding(_ k: Clip, _ c: Comp) -> (why: String, fix: [String: JSON])? {
+        if !k.enabled { return ("switched off", ["op": "set", "set": ["enabled": true]]) }
+        if c.lane(k.lane).hidden { return ("on a hidden lane", ["op": "set_lane", "lane": .num(k.lane), "hidden": false]) }
+        if let o = k.props["opacity"], o.keys.isEmpty, o.expression == nil, o.value.number <= 0 { return ("at 0% opacity", ["op": "set", "set": ["opacity": 100]]) }
+        return nil
+    }
+
+    private static func fills(_ k: Clip) -> Bool {
         switch k.kind {
         case .video, .image, .comp: return true
         // Behind snow, audio bars and the like it stays black.
@@ -123,22 +131,31 @@ enum Check {
         let mattes = Set(c.clips.compactMap { $0.matte?.clip }), shown = c.clips.filter { isPicture($0, c, mattes) }.sorted { $0.start < $1.start }
         // Text on black is a style of its own when nothing else is there at all.
         guard let last = shown.map(\.end).max() else { return [] }
-        let others = c.clips.filter { k in k.enabled && [.text, .shape, .solid].contains(k.kind) && !Timeline.isGap(k) && !c.lane(k.lane).hidden && !mattes.contains(k.id) && !shown.contains { $0.id == k.id } }
+        let others = c.clips.filter { k in hiding(k, c) == nil && [.text, .shape, .solid].contains(k.kind) && !Timeline.isGap(k) && !mattes.contains(k.id) && !shown.contains { $0.id == k.id } }
         /// What is seen there on black. A few words are a style of their own.
         func seen(_ a: Double, _ b: Double) -> (clips: [Clip], card: Bool) {
             let l = others.filter { min($0.end, b) - max($0.start, a) > c.frame }
             return (l, l.contains { $0.kind == .text && min($0.end, b) - max($0.start, a) > (b - a) * 0.6 })
         }
+        /// A picture that is there and can't be seen: whoever hears that no clip is there adds another one.
+        func dark(_ a: Double, _ b: Double) -> (text: String, fix: JSON)? {
+            let l = c.clips.filter { k in min(k.end, b) - max(k.start, a) > c.frame && !Timeline.isGap(k) && !mattes.contains(k.id) && fills(k) && hiding(k, c) != nil }
+            guard let h = l.first.flatMap({ hiding($0, c) }), case let same = l.filter({ hiding($0, c)?.fix == h.fix }) else { return nil }
+            var fix = h.fix.merging(["project": .string(p.id)]) { a, _ in a }
+            if fix["lane"] == nil { fix["clip"] = .string(same.map(\.id).joined(separator: ", ")) } else if c.id != p.main { fix["comp"] = .string(c.id) }
+            return ("\(Finder.some(same, 3)) \(same.count == 1 ? "is" : "are") there, but \(h.why).", .object(fix))
+        }
         var out: [Item] = [], t = 0.0
         for k in shown {
             if k.start > t + c.frame * 1.01 {
-                let on = seen(t, k.start), when = "from \(Show.time(t)) to \(Show.time(k.start))"
-                out.append(Item(level: on.card ? .hint : .problem, text: on.clips.isEmpty ? "The picture is black \(when): no clip is there." : "The picture is black behind \(Finder.some(on.clips, 3)) \(when): nothing else is there.", clips: on.clips.map(\.id), time: t))
+                let on = seen(t, k.start), when = "from \(Show.time(t)) to \(Show.time(k.start))", off = dark(t, k.start)
+                out.append(Item(level: on.card ? .hint : .problem, text: on.clips.isEmpty ? "The picture is black \(when): \(off?.text ?? "no clip is there.")" : "The picture is black behind \(Finder.some(on.clips, 3)) \(when): \(off?.text ?? "nothing else is there.")", clips: on.clips.map(\.id), time: t, fix: off?.fix))
             }
             t = max(t, k.end)
         }
         let end = c.fixedDuration ?? c.duration
         if end > last + c.frame * 1.01 {
+            if let off = dark(last, end) { return out + [Item(level: seen(last, end).card ? .hint : .problem, text: "The picture is black from \(Show.time(last)) to \(Show.time(end)): \(off.text)", time: last, fix: off.fix)] }
             let late = c.clips.filter { $0.end > last + c.frame && $0.enabled }.sorted { $0.end > $1.end }
             /// Each ends there, a title as one thing.
             func ended(_ l: [Clip]) -> JSON? {

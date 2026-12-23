@@ -331,11 +331,7 @@ enum Motion {
         guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. \(call.example())") }
         let usual = try curve(of: call) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), named = try f.editable()
-            // Who says "all" means those that have it: with a song among them nothing moved.
-            func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
-            let fit = named.count > 1 ? named.filter(has) : [], clips = fit.isEmpty ? named : fit, not = named.filter { k in !clips.contains { $0.id == k.id } && !Carrier.isOne(k) }
-            if !not.isEmpty { call.warn("\(Finder.some(not)) \(not.count == 1 ? "has" : "have") no \(Read.list(names.map { "“\($0)”" }, "or")) and \(not.count == 1 ? "stayed as it was" : "stayed as they were").") }
+            let f = try call.finder(p), clips = having(names, try f.editable(), f, call)
             var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
             func move(_ list: [String], _ k: Clip, in p: inout Project) throws -> String {
                 keys = []
@@ -686,6 +682,14 @@ enum Motion {
         return all.filter { abs($0.at - first.at) < c.frame * 1.1 }.map(\.clip)
     }
 
+    /// Who says "all" means those that have it: with a song among them nothing moved. Those that haven't are told.
+    private static func having(_ names: [String], _ named: [Clip], _ f: Finder, _ call: Call) -> [Clip] {
+        func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
+        let fit = named.count > 1 ? named.filter(has) : [], clips = fit.isEmpty ? named : fit, not = named.filter { k in !clips.contains { $0.id == k.id } && !Carrier.isOne(k) }
+        if !not.isEmpty { call.warn("\(Finder.some(not)) \(not.count == 1 ? "has" : "have") no \(Read.list(names.map { "“\($0)”" }, "or")) and \(not.count == 1 ? "stayed as it was" : "stayed as they were").") }
+        return clips
+    }
+
     /// The clip that an answer is about: not the one that moves a title, which nobody knows, but the one of the title that was named.
     private static func asked(_ k: Clip, _ clips: [Clip], _ c: Comp) -> Clip {
         let title = Carrier.isOne(k) ? Titles.parts(k.id, c) : []
@@ -706,9 +710,12 @@ enum Motion {
         if c != nil, influence != nil || speed != nil { call.warn("“ease” was used; “influence” and “speed” are for setting the curve by hand and were ignored.") }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
-            var done: [(clip: ID, changes: [String])] = [], still: [Clip] = []
-            for (k, names) in try meant(clips, try call.names("property"), f) {
-                let list = try chosen(k, names, f).filter { $0.prop(k).keys.count > 1 }
+            let all = try meant(clips, try call.names("property"), f)
+            var done: [(clip: ID, changes: [String])] = [], still: [Clip] = [], failed: Error?
+            for (k, names) in all {
+                var list: [Slot] = []
+                // (One without it is no reason to leave the others as they are.)
+                do { list = try chosen(k, names, f).filter { $0.prop(k).keys.count > 1 } } catch { if all.count < 2 { throw error }; if failed == nil || failed is UnknownProperty { failed = error } }
                 if list.isEmpty { still.append(asked(k, clips, f.comp)); continue }
                 for s in list {
                     var q = s.prop(k)
@@ -733,8 +740,8 @@ enum Motion {
                 }
                 done.append((k.id, ["\(list.map(\.name).joined(separator: ", ")) \(list.count == 1 ? "moves" : "move") with \(c.map { $0.id == "custom" ? said($0) : "\($0.name) (\($0.about))" } ?? "influence \((influence ?? 100.0 / 3).short) %, speed \((speed ?? 0).short)")"]))
             }
-            if done.isEmpty { throw CommandError("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no movement to ease. Make some with animate or apply_motion.") }
-            if !still.isEmpty { call.warn("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no keyframes and stayed as before.") }
+            if done.isEmpty { throw failed ?? CommandError("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no movement to ease. Make some with animate or apply_motion.") }
+            if !still.isEmpty { call.warn("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no keyframes\(failed == nil ? "" : " there") and stayed as before.") }
             done = spread(done, f.comp)
             return ((done, done.map(\.clip), f.comp.id, p), "Change easing")
         }
@@ -842,11 +849,14 @@ enum Motion {
             var done: [(clip: ID, changes: [String])] = []
             // (“In and out” are both ends.)
             let asked = try call.names("property").flatMap { ends[Easing.key($0)] == "in out" || Easing.key($0) == "inandout" ? ["in", "out"] : [$0] }, all = isAll(asked)
-            var shut: [Clip] = []
-            for (k, names) in try meant(clips, asked, f, whole: p) {
+            var shut: [Clip] = [], still: [Clip] = [], failed: Error?
+            let list = try meant(clips, asked, f, whole: p)
+            for (k, names) in list {
                 if !Carrier.isOne(k), k.locked || f.comp.lane(k.lane).locked { if !moving(k).isEmpty { shut.append(k) }; continue }
                 let title = Carrier.isOne(k) ? Titles.parts(k.id, f.comp) : [], named = clips.filter { x in title.contains { $0.id == x.id } }
-                let said = title.isEmpty ? try stop(k, names, in: &p) : try Carrier.change(title, seen: named.count == 1 ? named[0] : nil, f.comp.id, call, in: &p) { k, p in
+                let before = p
+                var said: [String] = []
+                do { said = title.isEmpty ? try stop(k, names, in: &p) : try Carrier.change(title, seen: named.count == 1 ? named[0] : nil, f.comp.id, call, in: &p) { k, p in
                     // A fade that came with the way in or out, or is all of it, lies on the clips of the title.
                     var left = names, fades: [String] = []
                     for g in [MotionPreset.Group.enter, .leave] where all || names.contains(where: { end($0) == g }) {
@@ -857,6 +867,13 @@ enum Motion {
                         if !isMore { left.removeAll { end($0) == g }; fades.append(g == .enter ? "arrives without Fade In now" : "leaves without Fade Out now") }
                     }
                     return (all || !left.isEmpty ? try stop(k, left, in: &p) : []) + fades
+                } } catch {
+                    if list.count < 2 { throw error }
+                    p = before
+                    // (That of a clip which has it says more.)
+                    if failed == nil || failed is UnknownProperty { failed = error }
+                    still.append(Motion.asked(k, clips, f.comp))
+                    continue
                 }
                 let own = all && !said.isEmpty ? title.filter { x in !Carrier.isOne(x) && !f.comp.isLocked(x) && p.comp(f.comp.id)?.clip(x.id).map { !moving($0).isEmpty } ?? false }.map(\.id) : []
                 if !own.isEmpty { call.warn("What its clips do by themselves goes on. To stop that, too: \(Show.call("clear_animation", ["clip": .string(own.joined(separator: ", "))])).") }
@@ -864,6 +881,8 @@ enum Motion {
             }
             for (title, named) in Titles.each(clips, f.comp) where title.contains(where: { x in !Carrier.isOne(x) && !named.contains { $0.id == x.id } && done.contains { $0.clip == x.id } }) { Titles.tell(title.filter { x in !shut.contains { $0.id == x.id } }, named.map(\.id), all ? "stands still" : "changed", call) }
             if !shut.isEmpty { call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is locked and stayed as it was" : "are locked and stayed as they were").") }
+            if done.isEmpty, let failed { throw failed }
+            if !still.isEmpty { call.warn("\(Finder.some(still)) \(still.count == 1 ? "has no such movement and stayed as it was" : "have no such movement and stayed as they were").") }
             done = spread(done, f.comp)
             return ((done, clips.map(\.id), f.comp.id, f.comp.duration, p), "Clear animation")
         }
@@ -1127,7 +1146,7 @@ enum Motion {
         let names = try call.names("property"), mixer = call.engine.tools.mixer
         func driven(_ p: Project) throws -> (f: Finder, list: [(clip: Clip, slots: [Slot])]) {
             let f = try call.finder(p)
-            return (f, try meant(try f.editable(), names, f).map { k, n in (k, try (n.isEmpty ? moving(k) : n.map { try f.slot($0, k) }).filter { $0.prop(k).expression != nil }) })
+            return (f, try meant(having(names, try f.editable(), f, call), names, f).map { k, n in (k, try (n.isEmpty ? moving(k) : n.map { try f.slot($0, k) }).filter { $0.prop(k).expression != nil }) })
         }
         // Worked out before the project is changed: listening to the sound, which some of them follow, can take a while.
         let now = try call.project(), (f, list) = try driven(now), e = Evaluator(project: now, comp: f.comp, sound: { mixer.loudness(now, comp: $0, at: $1) })
@@ -1165,7 +1184,7 @@ enum Motion {
             times.map { t in s.owner == .clip && s.spec.id == "timeRemap" ? .number(e.sourceTime(k, at: t)) : e.value(s.prop(k), s.spec, clip: k, at: t, key: s.key(k.id)) }
         }
         let (list, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
+            let f = try call.finder(p), clips = having([name], try f.editable(), f, call)
             func put(_ k: Clip, in p: inout Project) throws -> String {
                 let s = try slot(name, k, f)
                 if s.part != nil { throw CommandError("An expression works on all of “\(s.spec.id)”: return both numbers, like [value[0] + 10, value[1]].") }
