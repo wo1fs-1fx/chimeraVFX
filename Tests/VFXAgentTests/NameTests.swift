@@ -418,6 +418,11 @@ import VFXRender
         same("drop shadow", ["color": "red", "blur": 20, "offset": 10, "opacity": 0.5], ["color": red, "soft": .number(20), "distance": .number(10), "opacity": .number(50)])
         same("drop shadow", ["x": 3, "y": 4, "shadow_blur": 6], ["distance": .number(5), "angle": .number(53), "soft": .number(6)])
         same("drop shadow", ["offset": [0, 10]], ["distance": .number(10), "angle": .number(90)])
+        // No blur is no blur, and no color without one.
+        same("drop shadow", ["blur": "none", "offset": "none"], ["soft": .number(0), "distance": .number(0)])
+        same("drop shadow", ["color": "none"], ["color": .color(.clear)])
+        same("drop shadow", ["softness": "soft"], ["soft": .number(48)])
+        same("vignette", ["softness": "none"], ["soft": .number(0)])
         same("pixelate", ["block_size": 21], ["size": .number(21)])
         same("vignette", ["radius": 0.4, "darkness": 61], ["size": .number(40), "amount": .number(61)])
         same("chroma key", ["color": "green", "similarity": 0.3, "blend": 0.1], ["key": .color(RGBA("green") ?? .clear), "tolerance": .number(30), "softness": .number(10)])

@@ -302,6 +302,8 @@ public enum Effects {
         if let p = Words.portion(name, { Words.hue.contains($1) }), let s = ["saturation", "color"].lazy.compactMap(d.param).first(where: { $0.kind == .number }) { return read([s.id: .string(p.how)], "") }
         // (Dots are what a halftone is made of: “small dots” is that, and small.)
         if let p = Words.portion(name, [d.kind]), Words.known(p.of, [d.kind])?.id == d.id, Words.about(p.of, d) == nil { return meant(p.how, d, given, now: now, on: clip, old: old, call) }
+        let how = Op.words(name).filter { !["edge", "edges", "border", "borders"].contains($0) }.joined(separator: " ")
+        if Op.words(how).contains(where: { ["soft", "softer"].contains($0) }), Read.degree(how) != nil || Read.change(how) != nil, let s = Settings.softness(d, edges: how != Op.words(name).joined(separator: " ")) { return read([s.id: .string(how)], "") }
         // Nothing but how much of it is about its main setting: "strong" of what is usual, "stronger" of what is there.
         let by = Read.change(name) ?? Read.degree(name)?.times ?? 1
         // (A tool that changes nothing yet has nothing to be more or less of.)
