@@ -650,7 +650,7 @@ import VFXCore
         // The cut that is written is the one behind the first clip.
         let c = try Bench.colors()
         func with() throws -> [ID] { try c.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() }
-        for call: JSON in [["clip": "c2 → c3"], ["clip": "c2 → c3 at 0:04.00"], ["clip": "c2 -> c3"], ["clip": "between c2 and c3"], ["at": "c2 → c3 at 0:04.00"]] {
+        for call: JSON in [["clip": "c2 → c3"], ["clip": "c2 “Solid” → c3 “Solid”"], ["clip": "c2 → c3 at 0:04.00"], ["clip": "c2 -> c3"], ["clip": "between c2 and c3"], ["at": "c2 → c3 at 0:04.00"]] {
             c.ok(.object((call.object ?? [:]).merging(["op": "add_transition", "transition": "wipe"]) { a, _ in a }))
             #expect(try with() == ["c3"], "\(call.string())")
             c.ok(["op": "undo"])
@@ -670,7 +670,7 @@ import VFXCore
                             ("0:01.00–0:03.00", #"delete_range {"from": 1, "to": 3}"#), ("after 4", #"delete_range {"from": 4, "to": 6}"#), ("last 2 seconds", #"delete_range {"from": 4, "to": 6}"#), ("first half", #"delete_range {"from": 0, "to": 3}"#),
                             ("beginning", "delete_range {"), ("from 1 to 2 and 4 to 5", "delete_range {")] { b.no(["op": "delete_clips", "clip": .string("\(beach) \(said)")], way, #""clip": "\#(beach)"}"#) }
         for (k, v) in [("audio", true), ("only", "audio"), ("part", "sound")] as [(String, JSON)] { b.no(.object(["op": "delete_clips", "clip": .string(beach), k: v]), "To take only its sound away: set {") }
-        for said in ["or \(world)", "World"] { b.no(["op": "delete_clips", "clip": .string("\(hello) \(said)")], "names \(hello) “Hello” and \(world) “World”", #""clip": "\#(hello), \#(world)"}"#) }
+        for said in ["or \(world)", "World", "“Hello” or \(world)", "“Hello” \(world) “World”"] { b.no(["op": "delete_clips", "clip": .string("\(hello) \(said)")], "names \(hello) “Hello” and \(world) “World”", #""clip": "\#(hello), \#(world)"}"#) }
         b.no(["op": "delete_clips", "clip": .string("the last second of \(hello)")], #"split {"at": "3", "clip": "\#(hello)"}, then delete_clips with that part"#)
         for list in [["\(hello)", "\(beach) audio"], .string("\(hello), \(beach) audio")] as [JSON] { b.no(["op": "delete_clips", "clip": list], "“\(beach) audio” is only a part of", #""clip": "\#(hello), \#(beach)"}"#) }
         #expect(try left(b) == ["song", "beach", "street", "Hello", "World"])
@@ -702,6 +702,10 @@ import VFXCore
             #expect(try Set(left(b)) == ["song", "street", "Hello", "World"] && b.comp.clip(own) == nil, "\(said)")
             b.ok(["op": "undo"])
         }
+        // For what doesn't delete that sound is the clip.
+        b.ok(["op": "set", "clip": .string("the sound of \(beach)"), "set": ["volume": 50]])
+        b.ok(["op": "set", "clip": .string("\(beach) audio"), "set": ["pan": 20]])
+        #expect(try b.clip(own).prop("volume").value.number == 50 && b.clip(own).prop("pan").value.number == 20 && b.clip(beach).prop("volume").value.number == 100)
         b.ok(["op": "delete_clips", "clip": .string(beach), "keep": "audio"])
         #expect(try b.clip(own).kind == .audio)
     }
