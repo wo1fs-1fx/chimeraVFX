@@ -47,7 +47,7 @@ Final Cut's timeline with After Effects' animation inside it.
 - **Built for agents.** Nearly everything a person can do to a video, an agent can do through MCP, the `chimeravfx` command or a local web API.
   With the app open you watch it happen, and one undo takes a whole change back. With it closed, agents edit the project files directly.
 
-It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 40 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
+It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 43 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
 and opens in a window when you ask for it.) Nothing leaves your Mac.
 
 ## Build it
@@ -182,7 +182,8 @@ Sources/
   VFXCLI/          chimeravfx: the command line and the MCP server
   FXLab/           fxlab: draws and measures effects while they are being written
 Tests/             the test suites, and ChimeraFX's own renderer (C++) that our looks are checked against
-Resources/         Info.plist, the icon, Archivo (SIL OFL 1.1), ChimeraFX's engine and Studio, the Head for Chimera
+Resources/         Info.plist, the icon, Archivo (SIL OFL 1.1), notices for code by others (THIRD-PARTY.txt), ChimeraFX's
+                   engine and Studio, the Head for Chimera
 scripts/           build, install, test, let local models try the tools, draw the icon
 docs/              EFFECTS.md, UI.md, TOOL-CALLS.md, and the tools' definitions as JSON
 ```
