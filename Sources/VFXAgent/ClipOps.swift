@@ -23,7 +23,7 @@ extension Op {
             Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start", "start_from", "media_start", "file_start", "start_offset", "trim_in"]),
             Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end", "media_end", "file_end", "trim_out"]),
             .duration, .end,
-            Arg("speed", .number, "2 is twice as fast, 0.5 half speed"),
+            Arg("speed", .number, "2 is twice as fast, 0.5 half speed; with \"slowMotion\": \"opticalFlow\" slow videos move smoothly"),
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
             Arg("fit", .choice(["fit", "fill", "blur", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame, cut off; blur: all of it, over a soft copy of itself"),
             .motion, .effect, .comp,
@@ -374,7 +374,9 @@ public enum Adding {
            let o = c.clips.first(where: { $0.id != k.id && $0.media == k.media && $0.lane == k.lane && abs($0.sourceIn - k.sourceIn) < 0.1 && abs($0.sourceDuration - k.sourceDuration) < 0.1 }) {
             call.warn("This part of \(items[0].label) is on the timeline twice now: \(o.id) at \(Show.span(o)) was there before. If that one is enough: undo, and go on with \(o.id).")
         }
-        return report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
+        var r = report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
+        if let c = new.comp(comp), let s = ids.lazy.compactMap({ c.clip($0) }).compactMap({ SlowMotionWords.tip($0, new, c) }).first { r.message += " \(s)." }
+        return r
     }
 
     /// The clip that is there already when the same part of the same file is to go to the same place once more: a call that was repeated, or somebody

@@ -51,6 +51,9 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
+            if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.kind == .video, k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
+                call.warn("\(k.label) shows a frame of its own every time at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
+            }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
         if out.isEmpty, let e = failures.first?.error ?? unfit { throw e }
@@ -154,8 +157,8 @@ struct Setter {
     // MARK: Flags and places in time
 
     /// Names that are about the clip and not about its picture.
-    static let flags: Set<String> = ["name", "blend", "blendmode", "blending", "fit", "enabled", "visible", "hidden", "disabled", "locked", "lock", "muted", "mute", "solo", "motionblur", "reversed", "notes", "parent", "link",
-                                     "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "starttime", "lane", "track", "layer"]
+    static let flags = Set(["name", "blend", "blendmode", "blending", "fit", "enabled", "visible", "hidden", "disabled", "locked", "lock", "muted", "mute", "solo", "motionblur", "reversed", "notes", "parent", "link",
+                                     "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "starttime", "lane", "track", "layer"] + SlowMotionWords.names.keys)
 
     /// Things of a clip that aren't properties. nil when the name isn't one of them, "" when nothing changed.
     private func flag(_ k: Clip, _ name: String, _ v: JSON, _ c: Comp, in p: inout Project) throws -> String? {
@@ -237,6 +240,7 @@ struct Setter {
             }
         case "speed", "playbackspeed", "rate":
             return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
+        case _ where SlowMotionWords.names[key] != nil: return try slowMotion(k, name, v, in: &p)
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: it has no source to start later in.") }
@@ -405,7 +409,7 @@ struct Setter {
 
     /// Names that `set` has a use for, whatever kind of clip it is, in small letters.
     static let known = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.map { Easing.key($0.id) } + effects.keys + ["speed", "playbackspeed", "start", "starttime", "duration", "length", "name", "blend", "blendmode", "fit", "lane", "track", "muted", "locked", "enabled",
-                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"])
+                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
 
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
@@ -473,7 +477,8 @@ struct Setter {
         let along = (p.comp(comp).map { Edits.source(k, $0) } ?? []).filter { !own.contains($0) }
         Timeline.setSpeed(Set(along + [k.id]), s, comp: comp, in: &p)
         let now = p.comp(comp)?.clip(k.id) ?? k
-        return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)\(Edits.with(along))"
+        let tip = p.comp(comp).flatMap { SlowMotionWords.tip(now, p, $0) }.map { "; \($0)" } ?? ""
+        return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)\(Edits.with(along))\(tip)"
     }
 
     /// Moves one edge of a clip as far as its source and neighbors let it. nil when nothing changed. What is linked to it and has the same edge

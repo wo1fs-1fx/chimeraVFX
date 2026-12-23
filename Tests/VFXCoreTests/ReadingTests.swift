@@ -119,6 +119,20 @@ import Testing
         #expect(k.effects[0].params["amount"]?.value == 40 && k.effects[0].params["tint"]?.value == .color(RGBA("red")!) && k.effects[0].params["soft"]?.value == false)
     }
 
+    /// Videos from before repeat their frames in slow motion, and nothing about it is written. What was chosen is, and goes along with every part.
+    @Test func slowMotion() throws {
+        let j = #"{"id":"c1","kind":"video","start":0,"duration":4,"speed":0.5"#, (old, said) = try read(Clip.self, j + "}")
+        #expect(old.slowMotion == .repeatFrames && said.isEmpty)
+        #expect(try !String(decoding: JSONEncoder().encode(old), as: UTF8.self).contains("slowMotion"))
+        let (new, more) = try read(Clip.self, j + #","slowMotion":"opticalFlow"}"#)
+        #expect(new.slowMotion == .opticalFlow && more.isEmpty)
+        #expect(try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(new)) == new)
+        let (odd, why) = try read(Clip.self, j + #","slowMotion":"magic"}"#)
+        #expect(odd.slowMotion == .repeatFrames && why.count == 1 && why[0].contains("slowMotion"), "\(why)")
+        let parts = try #require(Timeline.split(new, at: 1, id: "c2"))
+        #expect(parts.0.slowMotion == .opticalFlow && parts.1.slowMotion == .opticalFlow)
+    }
+
     /// What means nothing for a setting is left out, and said. (The curve from a color to a number ended the app.)
     @Test func valuesThatMeanNothingThere() throws {
         let (k, said) = try read(Clip.self, ##"{"id":"c1","kind":"text","start":0,"duration":5,"props":{"opacity":{"keys":[{"t":0,"v":"#FFFFFF"},{"t":1,"v":50},{"t":2,"v":"80%"}]},"position":{"value":[7,7],"keys":[{"t":0,"v":[1,2]},{"t":1,"v":"over there"}]},"rotation":{"keys":[{"t":0,"v":"left"}]},"color":"reddish"}}"##)

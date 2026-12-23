@@ -108,5 +108,6 @@ enum Edits {
         b.blend = a.blend
         b.fit = a.fit
         b.motionBlur = a.motionBlur
+        if a.kind == .video, b.kind == .video { b.slowMotion = a.slowMotion }
     }
 }

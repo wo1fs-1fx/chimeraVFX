@@ -31,7 +31,9 @@ enum Habits {
             // "factor": 2 is twice as slow for the one and twice as fast for the other.
             let slow = key.hasPrefix("slow"), much = given.keys.first { ["factor", "rate", "multiplier", "amount", "times", "by", "value", "ratio"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.flatMap(Read.number)
             let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? 2
-            return ("set", ["speed": .number(((k > 1) == slow ? 1 / k : k).tidy)])
+            // (Slow motion is smooth: see `Setter.slowMotion`.)
+            if slow, let own = given.keys.first(where: { Easing.key($0) == "speed" }) { given["slowMotion"] = given.removeValue(forKey: own) }
+            return ("set", [slow ? "slowMotion" : "speed": .number(((k > 1) == slow ? 1 / k : k).tidy)])
         case "swap", "swapclips", "swaporder", "switchclips", "exchangeclips":
             // Two clips, however they are called, or a list of them.
             let names = given.keys.filter { Easing.key($0).contains("clip") || ["a", "b", "first", "second", "from", "to", "with", "id1", "id2", "id", "ids", "target"].contains(Easing.key($0)) }.sorted()
