@@ -484,4 +484,29 @@ import VFXRender
         b.no(["op": "look_at_media", "media": .string(m.id), "time": "7"], "is only 0:06.00 long", "of the timeline there is", #"render_frame {"project": "trip", "at": 7}"#)
         b.no(["op": "look_at_media", "media": .string(m.id), "time": "70"], "long.")
     }
+
+    /// Music "after" the last clip begins when the pictures are over. The advice was to trim it to the moment it only begins at, and it got four times as long.
+    @Test func musicAfterThePictures() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path), "duration": 3])
+        let last = try #require(try b.comp.clips.first?.id)
+        let r = b.ok(["op": "add_clip", "after": .string(last), "at": "0:02.00", "duration": "0:03.00", "fit": "fill", "lane": -1, "media": .string(Material.song.path)]), way = #"move {"clip": "\#(r.clip)", "to": 0}"#
+        #expect(r.warnings.contains { $0.contains(way) } && !r.warnings.contains { $0.contains("trim") }, "\(r.all)")
+        #expect(b.ok(["op": "check"]).message.contains(#""clip": "\#(r.clip)", "to": 0"#))
+    }
+
+    /// "after" names a clip, and a time there is the time it starts at.
+    @Test func afterATime() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "add_generator", "after": "0:03.00", "at": "0:03.00", "duration": "0:04.00", "generator": "neonTunnel", "lane": 2, "project": "trip"]), k = try b.clip(r.clip)
+        #expect(k.start == 3 && k.duration == 4 && k.lane == 2)
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Later", "after": "0:05.50"]).clip).start == 5.5)
+    }
+
+    /// Small models send the example of a definition as it is: two videos were blended, half see-through and too large that way.
+    @Test func anExampleChangesNothing() throws {
+        let b = try Bench.colors(), said = try #require(Op.find("set")?.arg("set")?.help), a = try #require(said.firstIndex(of: "{")), z = try #require(said.firstIndex(of: "}"))
+        let example = try JSON.parse(String(said[a...z]))
+        #expect(b.ok(["op": "set", "clip": "c1", "set": example]).message.contains("Nothing to change"))
+    }
 }
