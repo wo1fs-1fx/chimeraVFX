@@ -56,6 +56,7 @@ import VFXRender
         #expect(words.map { $0.props["text"]?.value.text ?? "" } == ["This is", "Rome", "in the", "summer", "of 1962"] || words.map { $0.props["text"]?.value.text ?? "" } == ["This is", "Rome", "in the", "summer of", "1962"])
         #expect(zip(words, words.dropFirst()).allSatisfy { $0.end <= $1.start + 1e-6 } && words.allSatisfy { $0.props["size"]?.value == .number(30) && $0.props["color"]?.value.color == RGBA("yellow") })
         // As text, the way a model writes it, and as a list with holes.
+        #expect(b.ok(["op": "add_captions", "captions": .string("“\(Material.srt.path)”\n"), "replace": true]).clips.count == 2)
         b.ok(["op": "add_captions", "captions": "WEBVTT\\n\\n00:01.000 --> 00:02.000\\nHello", "replace": true])
         #expect(try b.comp.clips.filter { $0.notes == "caption" }.map(\.name) == ["Hello"])
         let list = b.ok(["op": "add_captions", "captions": [["start": 0, "text": "One"], ["start": "0:02", "end": "3", "text": "Two"], [4, 5, "Three"]], "offset": 0.5, "replace": true])
@@ -86,6 +87,10 @@ import VFXRender
         #expect(try b.comp.clips.count == n)
         // At another time the same words are another caption.
         #expect(b.ok(["op": "add_captions", "captions": [one], "offset": 5]).clips.count == 1)
+        // Those that begin together are lines of one. (They lay on each other, and the first was there for two frames.)
+        let both = b.ok(["op": "add_captions", "captions": [["start": 6, "end": 8, "text": "Hello"], ["start": 6, "end": 8, "text": "Bonjour"], ["start": 6, "end": 8, "text": "Hello"], ["start": 7, "end": 9, "text": "Bye"]], "replace": true])
+        let k = try both.clips.map { try b.clip($0) }
+        #expect(k.map { $0.prop("text").value.text } == ["Hello\nBonjour", "Bye"] && k.map(\.end) == [7, 9] && both.warnings.count == 2, "\(both.all)")
     }
 
     @Test func captionsAreOneGroup() throws {
