@@ -361,7 +361,7 @@ import VFXRender
 
     /// What goes on with every call is counted, and the undo that is offered leads back to where it was done once.
     @Test func doneOnceMoreEachTime() throws {
-        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
+        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
         for (name, more) in calls {
             let b = try Bench.colors(), t = Talk(b), args = JSON.object(more.merging(["project": "trip"]) { a, _ in a })
             #expect(!t.call(name, args).text.contains("You sent"))
@@ -381,6 +381,23 @@ import VFXRender
         c.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
         _ = u.call("cut_to_beat", cuts)
         #expect(!u.call("cut_to_beat", cuts).text.contains("done twice"))
+    }
+
+    /// A command by the name another program has for it was as if nothing had happened: the undo after it was for the call before.
+    @Test func otherNamesAreRememberedToo() throws {
+        let b = try Bench.colors(), t = Talk(b), c3: JSON = ["project": "trip", "clip": "c3"], cut: JSON = ["project": "trip", "clip": "c5", "start": 8.5]
+        _ = t.call("trim", cut); _ = t.call("flip", c3); _ = t.call("undo", ["project": "trip"])
+        #expect(!t.call("trim", cut).text.contains("took it back"))
+        #expect(t.call("flip", c3).text.contains("You did exactly this before and took it back."))
+        // Both are done with set, and are two things all the same.
+        #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: scale.x is -100%"))
+        // The second half of "undo, then delete_range".
+        _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        #expect(t.call("ripple_delete", ["project": "trip", "from": 2.5, "to": 3.5]).text.contains("taken back first"))
+        // What is seen after it is new, although it looks the same.
+        let look: JSON = ["project": "trip", "at": 0.5]
+        _ = t.call("render_frame", look); _ = t.call("flip", ["project": "trip", "clip": "c4"])
+        #expect(!t.call("render_frame", look).text.contains("Nothing was changed"))
     }
 
     /// "You are finished", before anything was made or while something was wrong, was the end of the work.
