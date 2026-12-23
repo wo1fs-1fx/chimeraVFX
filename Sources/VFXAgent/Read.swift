@@ -544,6 +544,9 @@ enum Read {
 
     private static let families: [String] = (CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).filter { !$0.hasPrefix(".") }
 
+    private static let familyKeys = Set(families.map(Easing.key)).union(["archivo"])
+    static func hasFont(_ s: String) -> Bool { familyKeys.contains(Easing.key(s)) }
+
     /// The font family as it is called on this computer.
     static func font(_ s: String, note: (String) -> Void) -> String {
         let k = Easing.key(s)

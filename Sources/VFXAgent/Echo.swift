@@ -192,7 +192,8 @@ struct Echo {
                     if n == 1, let next = m.next, next.at == m.changes { r.message += "\nNext: \(next.call)" }
                 }
                 if !undo { for k in past.keys where past[k]?.project == id { past[k]?.undone = false } }
-                let steps = (m.back?.steps ?? 0) + (undo ? n : -n), clips = m.back?.clips ?? false || undo && r.data["had"]?.double != 0
+                // (Where nothing was on the timeline redo needn't lead to.)
+                let had = r.data["had"]?.double != 0, steps = undo && !had && m.back == nil ? 0 : (m.back?.steps ?? 0) + (undo ? n : -n), clips = m.back?.clips ?? false || undo && had
                 m.back = steps > 0 ? (steps, clips, moment.timeIntervalSince1970) : nil; m.step = nil
             }
             m.changes += 1; changes += 1
@@ -214,6 +215,8 @@ struct Echo {
         let still = old.map { $0.at == changes(in: $0.project) && later ?? 0 <= $0.when.timeIntervalSince1970 } ?? false
         // The words don't tell it: of two changes that take turns each is answered the same every time. (An app from before may not say what changed.)
         let did = r.ok && (r.changed ?? (!reads && !same && !idle)), back = id.flatMap { memory[$0]?.back }, step = Step(from: (from ?? moment).timeIntervalSince1970, to: moment.timeIntervalSince1970)
+        // (A batch can be for several projects, and undo is for one of them.)
+        let several = r.data["undo"]?.strings ?? []
         if did {
             // (One that has the id of another from before begins anew.)
             if let id, op.name == "delete_project" || op.name == "create_project" && r.data["changed"] == nil { memory[id] = nil; past = past.filter { $0.value.project != id } }
@@ -224,6 +227,7 @@ struct Echo {
                 m.next = (r.warnings + [r.message]).lazy.compactMap(Echo.advised).first.map { ($0, m.changes) }
                 if op.name == "trim", let k = r.data["kept"]?.array, let a = k.first?.double, let b = k.last?.double { m.kept = (a, b, m.changes) }
                 memory[id] = m
+                for p in several where p != id { memory[p, default: Memory()].changes += 1; memory[p]?.latest = nil; memory[p]?.step = step; memory[p]?.back = nil }
             }
         } else if r.ok, ["analyze_media", "batch"].contains(op.name), let id {
             // (What was found in a file is kept without a step for undo, and redo has nothing any more.)
@@ -248,7 +252,7 @@ struct Echo {
         let times = same && !did ? (old?.times ?? 0) + 1 : 1, sent = still && !anew ? (old?.sent ?? 0) + 1 : 1, done = (still && !anew ? old?.done ?? 0 : 0) + (did ? 1 : 0)
         past[key] = Past(answer: r, project: id, times: times, sent: sent, done: done, at: changes(in: id), call: calls, when: moment, step: did ? step : still ? old?.step : nil)
         /// Whether the last changes of it are all by the one who asks. (Undo takes back what others did as well.)
-        func own(_ n: Int) -> Bool { id.flatMap { read($0).data["authors"]?.strings }?.suffix(n).allSatisfy { $0 == who } ?? false }
+        func own(_ n: Int, in p: ID? = nil) -> Bool { (p ?? id).flatMap { read($0).data["authors"]?.strings }?.suffix(n).allSatisfy { $0 == who } ?? false }
         /// Whether a call from before deleted that clip.
         func deleted(_ clip: ID) -> Past? { past.values.first { $0.project == id && $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(clip) == true } }
         // Whoever deletes a clip and goes on with it is told where it went.
@@ -295,10 +299,11 @@ struct Echo {
             } else if done > 1, !["create_project", "import_media"].contains(op.name) {
                 // The last clip, deleted twice, was two clips. (One way to put it right. With another one beside it both are taken, and nothing is left.)
                 out.warnings.removeAll { $0.contains(" twice now") || $0.contains(" times now") }
-                let more = min(done - 1, 30)
+                let more = min(done - 1, 30), all = more > 1 && several.allSatisfy { own(more, in: $0) }
                 out.warnings.insert(op.name == "duplicate_project" || makes ? "You sent exactly this just before, so there is one \(makes ? "project" : "copy") more now. One is enough: go on with \(r.project ?? "it")."
                     : (done == 2 ? "You sent exactly this just before, so it was done twice." : "You sent exactly this \(done) times now, and it was done each time.")
-                    + (more > 1 && own(more) ? " If once was meant: \(Show.call("undo", ["project": .str(id), "steps": .num(more)]))." : " If once was meant, take this one back with undo."), at: 0)
+                    + (!several.isEmpty ? " If once was meant\(all || done == 2 ? "" : ", take this one back"): \(Read.list(several.map { Show.call("undo", ["project": .string($0), "steps": all ? .num(more) : .null]) }))."
+                       : more > 1 && own(more) ? " If once was meant: \(Show.call("undo", ["project": .str(id), "steps": .num(more)]))." : " If once was meant, take this one back with undo."), at: 0)
             }
             return out
         }

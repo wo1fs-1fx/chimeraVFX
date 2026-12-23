@@ -559,6 +559,7 @@ import VFXCore
         let text = #"To take out c4 “Hello”: delete_clips {"clip": "c4"}."#, video = #"To take out c1 “beach”: delete_clips {"clip": "c1"}."#, song = #"To take out c6 “song”: delete_clips {"clip": "c6"}."#
         for w in ["remove_text", "remove_title", "delete_title", "remove_caption", "remove_overlay", "delete_overlay"] { b.no(["op": .string(w), "clip": "beach, c4"], "so nothing was deleted", text); b.no(["op": .string(w), "clip": "c1"], "so nothing was deleted", text, video) }
         b.no(["op": "batch", "ops": [["op": "remove_text", "clip": "c1"]]], text, video)
+        b.no(["op": "remove_overlay", "clip": "c6"], "c6 “song” is on lane -1, so nothing was deleted", text)
         b.no(["op": "remove_music", "clip": "c1"], song, #"To silence c1 “beach”: set {"clip": "c1", "set": {"muted": true}}."#)
         // (Neither picture lies over it, so none of them is offered.)
         b.no(["op": "delete_image", "clip": "c1"], "The images are c3 “sunset” and c5 “tower”.", video)
@@ -593,6 +594,10 @@ import VFXCore
         b.ok(["op": "remove_glow", "clip": "c1"])
         #expect(try b.clip("c1").effects.map(\.type) == ["vignette"])
         for w in ["reset_timeline", "wipe_timeline"] { b.no(["op": .string(w)], #"delete_clips {"clip": "all"}"#) }
+        // What is reset is still there, and what is cleared can be what was put on the clip.
+        for w in ["reset_all", "clear_all"] { b.no(["op": .string(w), "clip": "c1"], "Nothing was deleted: “\(w)” can mean c1", #"remove_effect {"clip": "c1", "effect": "all"}"#, #"To delete the clip: delete_clips {"clip": "c1"}"#) }
+        b.no(["op": "reset_all", "clip": "all"], "or only what was put on them", #"To delete the clips: delete_clips {"clip": "all"}"#)
+        #expect(b.ok(["op": "delete_all", "clip": "texts"]).message.hasPrefix("Deleted "))
     }
 
     /// "move_text", "hide_captions": the name says what kind of clip is meant. The only one is taken, else it is asked, and a video that has nothing to do with it stays.
@@ -605,12 +610,18 @@ import VFXCore
         }
         try done(["op": "move_text", "to": 6], { try b.clip("c4").start == 6 }, "No “clip” was named, so c4 “Hello” was taken: there is no other text.")
         try done(["op": "trim_music", "end": 5], { try b.clip("c6").duration == 5 && b.comp.duration == 19 }, "there is no other sound")
-        #expect(b.ok(["op": "trim_music"]).message.contains("no sound goes on after the last picture"))
+        for j: JSON in [["op": "trim_music"], ["op": "cut_music", "clip": "c6"]] { #expect(b.ok(j).message.contains("no sound goes on after the last picture")) }
         try done(["op": "hide_text"], { try !b.clip("c4").enabled })
         try done(["op": "disable_audio", "clip": "c1"], { try b.clip("c1").muted && b.clip("c1").enabled })
         b.no(["op": "move_image", "to": 3], "which of the 2 images is meant", "For c3 “sunset”: move {", #""clip": "c3", "to": 3}. For c5 “tower”: "#, #""clip": "c5", "to": 3}."#)
         b.no(["op": "batch", "ops": [["op": "move_image", "to": 3]]], "which of the 2 images is meant")
         b.no(["op": "rename_video", "name": "Rome"], "set needs “clip”")
+        // What is said of it may stand behind the kind, and another command that takes over finds it, too.
+        try done(["op": "set_text_position", "to": "top"], { try b.clip("c4").prop("position").value.point.y < -50 && b.clip("c4").says == "Hello" })
+        try done(["op": "set_music_volume", "volume": 20], { try b.clip("c6").prop("volume").value.number == 20 })
+        try done(["op": "animate_text", "motion": "typewriter"], { try b.clip("c4").prop("reveal").isAnimated }, "is a ready-made movement, so apply_motion was used")
+        try done(["op": "style_text", "style": "chrome"], { try b.clip("c4").effects.map(\.type) == ["liquidChrome"] })
+        #expect(b.no(["op": "animate_text"], #""clip": "c4""#).message.contains("animate needs “property”"))
         // New words, and old ones that say where they go.
         try done(["op": "change_text", "text": "Good night"], { try b.clip("c4").says == "Good night" })
         b.ok(["op": "add_text", "text": "Hello again", "at": 5, "duration": 1])
@@ -659,6 +670,18 @@ import VFXCore
         b.ok(["op": "set_captions", "captions": [["text": "Eins", "start": 0, "end": 1]]])
         #expect(try b.comp.clips.contains { $0.says == "Eins" })
         #expect(Habits.op("denoise_audio") != nil && Habits.op("bring_to_front") != nil)
+        b.ok(["op": "change_video_end", "clip": "c2", "end": 1])
+        #expect(try b.clip("c2").duration == 1)
+        b.no(["op": "set_text_crop", "clip": "c6", "left": 10], "has no “crop”")
+        // "layer" with the id of a clip is that clip, and what moves can be called “type”.
+        b.ok(["op": "move", "layer": "c6", "to": 1])
+        #expect(try b.clip("c6").start == 1)
+        b.ok(["op": "animate", "clip": "c3", "type": "opacity", "from": 0, "to": 100])
+        #expect(try b.clip("c3").prop("opacity").isAnimated)
+        b.ok(["op": "animate", "clip": "c4", "animation": "fade in"])
+        #expect(try b.clip("c4").prop("opacity").isAnimated)
+        // Without a clip `style` changes nothing, and doesn't say that it is so already.
+        #expect(b.ok(["op": "style", "style": "warm"]).message.hasPrefix("This fits: warm"))
     }
 
     /// Whoever asks for a word like delete_scene doesn't mean the whole project.
