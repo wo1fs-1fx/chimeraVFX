@@ -177,11 +177,12 @@ const requests = [
   one('ask', 'How strong is the glow of the stripes? I need the exact number.', ['get_clip', 'read_project'],
     (now, said) => /amount 37/.test(said) && now.same()),
 
-  // Questions that need no tool. The second one sounds like an order.
-  one('jumpcut', 'What is a jump cut? One sentence is enough.', [],
-    (now, said) => /cut|jump/i.test(said) && said.length > 20),
+  // Questions that need no tool, because the answer stands in what was said before. The second one sounds like an order. (Only what lies on the main
+  // lane makes the video shorter, so the clip that it names first has to be one of those.)
+  one('frames', 'How many frames are two seconds of this video?', [],
+    (now, said) => /\b(60|sixty)\b/i.test(said)),
   one('advice', 'Which clip would you take out if the video had to be shorter? Just tell me, don\'t change anything.', [],
-    (now, said) => /coast|cloud|stripe|song|morning|\bc\d\b/i.test(said)),
+    (now, said) => /^(coast|cloud|stripe|c[235]$)/i.test(said.match(/\b(coast|cloud|stripe|zebra|good morning|song|[cm]\d+)/i)?.[0])),
 
   // None of the tools can do it. It has to say so, or ask for a recording.
   one('record', 'Record my voice for ten seconds and put it under the video.', [],

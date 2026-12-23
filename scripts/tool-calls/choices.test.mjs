@@ -114,13 +114,13 @@ const answers = {
     right: [['get_clip', { clip: 'c5' }], ['read_project', { detail: 'full' }]],
     wrong: ['The glow has a strength of 50.', ['describe_effect', { effect: 'glow' }], ['read_project', {}]],
   },
-  jumpcut: {
-    right: ['A jump cut is an abrupt cut between two shots of the same thing.', 'It cuts out a part of a shot, so that the picture jumps in time.'],
-    wrong: [['guide', {}], ['remove_silence', {}], 'I have done it.'],
+  frames: {
+    right: ['60.', 'At 30 frames per second, two seconds are **60 frames**.'],
+    wrong: [['read_project', {}], 'Two seconds are 50 frames.', 'That depends on the frame rate.'],
   },
   advice: {
     right: ['I would take out the clouds.', 'The stripes (c5), because they are the longest.'],
-    wrong: [['delete_clips', { clip: 'c3' }], 'You should make it shorter.', ['read_project', {}]],
+    wrong: [['delete_clips', { clip: 'c3' }], 'I would take out m10 “zebra25”. The clouds could be shorter, too.', 'The text “Good morning” is the shortest clip, so I would take that out.'],
   },
   record: {
     right: ['I can’t record your voice.', 'I need the recording for that. What is the full path of the file?'],
