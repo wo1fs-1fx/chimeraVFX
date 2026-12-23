@@ -416,14 +416,24 @@ enum Check {
             if let i = found.firstIndex(where: { $0.over.id == m.id }) { found[i].words.append(k) } else { found.append((m, [k])) }
         }
         let gone = Set(found.flatMap { $0.words.map(\.id) })
+        func front(_ words: [Clip]) -> JSON? {
+            let open = words.filter { !c.isLocked($0) }
+            if open.isEmpty { return nil }
+            return ["op": "move", "project": .string(p.id), "clip": .string(open.map(\.id).joined(separator: ", ")), "lane": "front"]
+        }
+        /// A picture goes below words that have their lanes to themselves. From everywhere else the words come to the front.
+        func way(_ m: Clip, _ words: [Clip]) -> JSON? {
+            let low = words.map(\.lane).min() ?? 0, between = c.clips.filter { $0.lane >= low && $0.lane < m.lane && $0.start < m.end && $0.end > m.start }
+            guard low > 0, !c.isLocked(m), Timeline.isOpen(low, in: c), hides(m, at: settled(m), p, c), words.allSatisfy({ $0.link == nil }), between.allSatisfy({ [.text, .shape].contains($0.kind) }) else { return front(words) }
+            return ["op": "move", "project": .string(p.id), "clip": .string(m.id), "lane": .num(low)]
+        }
         return found.map { m, list in
-            Item(text: "\(Finder.some(list, 4)) can't be seen: \(m.label) lies in front of \(list.count == 1 ? "it" : "them") and fills the frame.", clips: list.map(\.id) + [m.id], time: settled(list[0]),
-                 fix: ["op": "move", "project": .string(p.id), "clip": .string(m.id), "lane": .num(max(1, list.map(\.lane).min() ?? 1))])
+            Item(text: "\(Finder.some(list, 4)) can't be seen: \(m.label) lies in front of \(list.count == 1 ? "it" : "them") and fills the frame.", clips: list.map(\.id) + [m.id], time: settled(list[0]), fix: way(m, list))
         } + c.clips.filter { isText($0, c) && !gone.contains($0.id) }.prefix(400).compactMap { k in
             // A box or a picture that is smaller than the frame can lie on the words as well.
             let t = settled(k)
             guard let m = c.clips.filter({ $0.lane > k.lane && ($0.link == nil || $0.link != k.link) && min($0.end, k.end) - max($0.start, k.start) > k.duration * 0.4 && isSolid($0, at: t, p, c) }).max(by: { covered(k, by: $0, p, c) < covered(k, by: $1, p, c) }), case let part = covered(k, by: m, p, c), part > 0.12 else { return nil }
-            return Item(level: part > 0.6 ? .problem : .hint, text: "\(m.label) lies in front of \(k.label) and covers \(part > 0.9 ? "all" : part > 0.6 ? "most" : "a part") of it.", clips: [k.id, m.id], time: t, fix: ["op": "move", "project": .string(p.id), "clip": .string(k.id), "lane": "front"])
+            return Item(level: part > 0.6 ? .problem : .hint, text: "\(m.label) lies in front of \(k.label) and covers \(part > 0.9 ? "all" : part > 0.6 ? "most" : "a part") of it.", clips: [k.id, m.id], time: t, fix: front([k]))
         }
     }
 

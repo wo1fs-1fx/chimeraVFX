@@ -402,6 +402,15 @@ import VFXRender
         _ = t.call("trim", cut); _ = t.call("flip", c3); _ = t.call("undo", ["project": "trip"])
         #expect(!t.call("trim", cut).text.contains("took it back"))
         #expect(t.call("flip", c3).text.contains("You did exactly this before and took it back."))
+        // The same words aren't the same video when something else was done in between, or taken back with it.
+        let fourth: JSON = ["project": "trip", "clip": "c4"], later: JSON = ["project": "trip", "clip": "c6", "by": 1]
+        for (steps, between, same) in [(1, false, true), (1, true, false), (2, false, false)] {
+            let b = try Bench.colors(), t = Talk(b)
+            _ = t.call("move", later); _ = t.call("delete_clips", fourth); _ = t.call("undo", ["project": "trip", "steps": .num(steps)])
+            if between { _ = t.call("move", later) }
+            let r = t.call("delete_clips", fourth).text
+            #expect(r.contains("You did exactly this before and took it back.") && r.contains("It came out the same this time.") == same, "\(r)")
+        }
         // Both are done with set, and are two things all the same.
         #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: scale.x is -100%"))
         // The second half of "undo, then delete_range".
