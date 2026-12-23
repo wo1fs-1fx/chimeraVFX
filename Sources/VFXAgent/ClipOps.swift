@@ -384,7 +384,12 @@ public enum Adding {
     static func effect(_ motion: String, _ call: Call) -> (place: Words.Place, wanted: Effects.Wanted)? {
         let w = Effects.written(motion)
         guard !Track.isMeant(motion), SlowMotionWords.names[Easing.key(motion)] == nil, Easing.key(motion) != "slow" || !call.has("speed") else { return nil }
-        do { _ = try Motion.preset(w.name); return nil } catch { return (error as? Elsewhere).flatMap { ["add_effect", "apply_look"].contains($0.place.command) ? ($0.place, w) : nil } }
+        do { _ = try Motion.preset(w.name); return nil } catch {
+            if let e = error as? Elsewhere { return ["add_effect", "apply_look"].contains(e.place.command) ? (e.place, w) : nil }
+            // “Strong glow” is a glow, too.
+            let p = Effects.parted(w.name, w.preset, [.filter, .audio], call)
+            return p.name == w.name ? nil : Words.place(p.name, except: "apply_motion").flatMap { $0.command == "add_effect" ? ($0, Effects.Wanted(name: p.name, settings: w.settings, preset: p.preset)) : nil }
+        }
     }
 
     /// The effects and movements for a new clip. What is called an effect and is a movement is one, and the other way round. `theirs` are the settings beside

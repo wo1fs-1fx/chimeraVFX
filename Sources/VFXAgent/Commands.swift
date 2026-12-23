@@ -223,6 +223,7 @@ public final class CommandEngine: @unchecked Sendable {
             let known = call.flatMap { c in c.found == nil ? nil : try? c.project() }.map(Call.ids), text = Show.error(error)
             var said = (known.map { Call.strange(text, to: $0) } ?? []).reduce(text) { $0.replacingOccurrences(of: "\\b\($1) (?=“)", with: "", options: .regularExpression) }
             if let k = call?["clip"] { said = said.replacingOccurrences(of: "\"<the clip>\"", with: k.string()) }
+            for id in known.map({ Call.strange(said, to: $0) }) ?? [] { said = said.replacingOccurrences(of: "\"clip\": \"\(id)\"", with: "\"clip\": \"<the clip>\"") }
             // (Who makes the same mistake again gets to see a call that works here.)
             let example = draft != nil || op.use == .none ? nil : call.flatMap { c in try? Missing.example(op, [:], try c.finder(try c.project())) }
             return CommandResult(ok: false, said, project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects), "called": .string($0.name)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.notes(known: known) ?? []))
