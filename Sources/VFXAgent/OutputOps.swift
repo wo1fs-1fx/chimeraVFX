@@ -38,6 +38,8 @@ extension Op {
                 given["file"] = nil
                 for (k, v) in o { if let a = op.arg(k) { given[a.name] = given[a.name] ?? v } else { rest[k] = rest[k] ?? v } }
             }
+            // "folder": "/Users/me/Desktop", "name": "trip"
+            if let k = rest.keys.first(where: { ["folder", "directory", "dir", "outputfolder", "outputdirectory", "outputdir"].contains(Easing.key($0)) }), let d = rest[k]?.text, d.contains("/"), case let n = given["file"]?.text ?? "", !n.contains("/") { (given["file"], rest[k]) = (.string(d + "/" + n), nil) }
             if given["size"] == nil, let w = rest.keys.first(where: { Easing.key($0) == "width" }), let h = rest.keys.first(where: { Easing.key($0) == "height" }), let x = rest[w]?.text, let y = rest[h]?.text { (given["size"], rest[w], rest[h]) = (.string("\(x)x\(y)"), nil, nil) }
             else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(x.value.whole) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
             // "video/mp4"

@@ -805,6 +805,9 @@ import VFXRender
         // In a folder every moment is a file of its own.
         for (at, name) in [(1, "trip-1s.png"), (2.5, "trip-2.5s.png"), ("1, 2.5", "trip-1s-2.5s.png")] as [(JSON, String)] { #expect(b.ok(["op": "render_frame", "at": at, "file": .string(b.folder.path + "/stills/"), "width": 64]).message.contains("/stills/\(name).")) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: b.folder.path + "/stills").count == 3)
+        for (more, name) in [(["output_dir": .string(b.folder.path), "filename": "Two words"], "Two words.mp4"), (["folder": .string(b.folder.path + "/")], "trip.mp4")] as [([String: JSON], String)] {
+            #expect(b.ok(.object(["op": "export_video", "to": 0.1].merging(more) { $1 })).data["file"]?.text == b.folder.path + "/" + name)
+        }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)
