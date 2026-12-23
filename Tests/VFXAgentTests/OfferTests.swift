@@ -130,6 +130,18 @@ import VFXCore
         #expect(tried > 15 * fuzz, "Only \(tried) calls were offered")
     }
 
+    /// What a style can't do is told with a call, and that is one for these clips.
+    @Test func whatAStyleOffersWorks() throws {
+        let b = try bench(Self.film)
+        b.ok(["op": "style", "clip": "c2", "style": "snow, warm, slow push in"]); b.ok(["op": "set", "clip": "snow", "set": ["locked": true]])
+        let p = try b.project
+        var tried = 0, seen: Set<String> = []
+        for words in ["no snow, less snow", "heavy snow", "no look", "no effects", "glow, no other effects", "no transitions, no zoom", "stop the movement", "no music", "no sound effects", "freeze the last frame", "speed ramp", "reverb", "iris", "aurora", "clouds", "clear voice", "fade", "fade to black", "crossfade", "noir", "vintage, noir", "darker, less warm"] {
+            for c in ["c2", "c2, c4", "all", "texts", "music"] { tried += try follow("style", ["project": "trip", "clip": .string(c), "style": .string(words)], on: p, &seen) }
+        }
+        #expect(tried > 40, "Only \(tried) calls were offered")
+    }
+
     /// Mistakes whose answers offered what couldn't work: times in the wrong order or outside of the video, all of it, a title too short for its words.
     @Test func offersAfterMistakes() throws {
         let film: [(op: String, args: [String: JSON], offers: Int)] = [
