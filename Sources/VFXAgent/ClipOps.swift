@@ -1180,7 +1180,7 @@ public enum Adding {
         if i == 0, Int(all[0]) != nil { return j }
         let number = i.map { all.remove(at: $0) } ?? "3", word = all.joined(separator: "\n"), first = String(Titles.countFrom(number) ?? 3)
         if i != 0 { call.warn("It counts from \(first)\(i == nil ? ", because no number was named," : "") and shows “\(word.replacingOccurrences(of: "\n", with: " / "))” at the end.") }
-        if number != first { call.warn("A countdown shows only numbers, so “\(number)” was read as a count from \(first).\(number.contains(where: \.isLetter) ? " Other words: add_text." : "")") }
+        if number != first { call.warn("A countdown shows only numbers, so “\(number)” was read as a count from \(first).\(number.contains(where: \.isLetter) ? " For other words use add_text." : "")") }
         return .list([first] + (word.isEmpty ? [] : [word]))
     }
 

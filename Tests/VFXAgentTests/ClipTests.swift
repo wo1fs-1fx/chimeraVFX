@@ -756,6 +756,9 @@ import VFXCore
         #expect(d.message.contains(sound.id) && sound.lane == -1)
         #expect(try b.clip("c2").muted)
         b.no(["op": "speed_ramp", "clip": "c2", "style": "wavy"], "wavy")
+        // The style by the words of its description, and under the name of the points.
+        b.ok(["op": "speed_ramp", "clip": "c2", "style": "hero"])
+        for j in [["style": "slow in the middle"], ["ramp": "hero"], ["ramp": "slow middle"]] as [JSON] { #expect(b.ok(.object((j.object ?? [:]).merging(["op": "speed_ramp", "clip": "c2"]) { a, _ in a })).message.hasPrefix("Nothing to change"), "\(j)") }
     }
 
     /// Another speed, another ramp or none leave a clip the part of its file that it plays now, and the way round. What was cut off doesn't come back.
