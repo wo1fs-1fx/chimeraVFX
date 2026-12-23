@@ -136,10 +136,13 @@ import VFXRender
     @Test func howMuchInPlaceOfAPreset() throws {
         let b = try Bench.colors()
         for (e, w, id, v) in [("glow", "strong", "amount", 150), ("glow", "strong glow", "amount", 150), ("glow", "subtle", "amount", 60), ("filmGrain", "heavy grain", "amount", 81), ("vignette", "light", "amount", 43), ("gaussianBlur", "light blur", "radius", 8),
-                              ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0)] {
+                              ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0),
+                              ("vhs", "strong colors", "saturation", 173), ("vhs", "soft colors", "saturation", 69), ("colorAdjust", "strong colors", "saturation", 70), ("halftone", "small dots", "size", 7.2), ("filmGrain", "large grain", "size", 3.9)] as [(String, String, String, Double)] {
             let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
-            #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(Double(v)))], "\(e) \(w): \(r.all)")
+            #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(v))], "\(e) \(w): \(r.all)")
         }
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "preset": "heavy noise, no colors", "called": "two"])
+        #expect(try b.clip("c1").effects.last?.params == ["noise": Prop(.number(82)), "saturation": Prop(.number(0))])
         // Beside a number of its own it says nothing more, and on one that is there only that setting changes.
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "preset": "strong", "settings": ["amount": 40, "tint": "red"]])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 40)

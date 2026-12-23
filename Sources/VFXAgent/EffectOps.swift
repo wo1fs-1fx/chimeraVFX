@@ -286,6 +286,7 @@ public enum Effects {
             let gray = Show.call("add_effect", ["clip": clip, "effect": "blackWhite"]), when = "For black and white and nothing else"
             return read(["saturation": .number(none)], "“\(d.name)” has no preset “\(name)”, so its “saturation” is \(none.short)%: \(d.id == "selectiveColor" ? "only the color it is set to turns gray" : "it has no colors").\(old.map { " \(when): \(Show.call("remove_effect", ["clip": clip, "effect": .string($0)])), then \(gray)." } ?? call.otherwise(when, gray))")
         }
+        if let p = Words.portion(name, { Words.hue.contains($1) }), let s = ["saturation", "color"].lazy.compactMap(d.param).first(where: { $0.kind == .number }) { return read([s.id: .string(p.how)], "") }
         // (Dots are what a halftone is made of: “small dots” is that, and small.)
         if let p = Words.portion(name, [d.kind]), Words.known(p.of, [d.kind])?.id == d.id, Words.about(p.of, d) == nil { return meant(p.how, d, given, now: now, on: clip, old: old, call) }
         // Nothing but how much of it is about its main setting: "strong" of what is usual, "stronger" of what is there.

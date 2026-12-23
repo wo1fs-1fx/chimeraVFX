@@ -359,14 +359,16 @@ enum Words {
     /// “Strong vignette”, “more contrast” and “grain, a little”: how much, and of what. What is really called like that is no part of something: “Light Leak”.
     /// (“Less grain” is about some that is there. Only of what counts both ways from 0 there can be less.)
     static func portion(_ name: String, _ kinds: Set<EffectDef.Kind>) -> (how: String, of: String)? {
-        // (“Strong colors” are a lot of color. Soft ones aren't.)
-        func thing(_ how: String, _ of: String) -> String { ["color", "colors", "colour", "colours"].contains(of) && Set(Op.words(how)).isDisjoint(with: ["soft", "light", "subtle", "gentle", "mild", "small"]) ? "saturation" : of }
+        // (“Strong colors” are a lot of color. What soft ones are is another question.)
+        func thing(_ how: String, _ of: String) -> String { hue.contains(of) && Set(Op.words(how)).isDisjoint(with: ["soft", "light", "subtle", "gentle", "mild", "small"]) ? "saturation" : of }
         return portion(name) { how, of in
             let of = thing(how, of)
             guard !["edge", "edges", "key"].contains(of), let d = known(of, kinds), case let a = about(of, d), a?.value == nil, a != nil || !Effects.idle.contains(d.id), d.kind != .generator || Settings.main(d)?.id != "mix" else { return false }
             return Read.degree(how) != nil || Read.change(how) ?? 0 > 1 || a.flatMap { d.param($0.setting) }.flatMap { Read.step(how, $0) } != nil
         }.flatMap { p in known(name, kinds) == nil && preset(name, kinds) == nil && !(place(name, except: "")?.sure ?? false) ? (p.how, thing(p.how, p.of)) : nil }
     }
+
+    static let hue: Set<String> = ["color", "colors", "colour", "colours"]
 
     /// The same of anything that `fits`.
     static func portion(_ name: String, _ fits: (_ how: String, _ of: String) -> Bool) -> (how: String, of: String)? {
