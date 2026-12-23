@@ -25,6 +25,7 @@ struct Setter {
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
+        let before = p.comp(comp)
         // To another lane those of the main lane go first, from its end: without its first clip the others close up, and all of them came to lie at 0.
         let lanes = ids.count > 1 && all.contains { ["lane", "track", "layer"].contains(Easing.key($0.name)) }
         let row = lanes ? p.comp(comp).map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains).reversed() } ?? [] : []
@@ -45,7 +46,8 @@ struct Setter {
             }
             let lines = words.isEmpty ? [] : p.comp(comp).map { Titles.parts(id, $0) } ?? []
             for s in p.comp(comp)?.clip(id)?.kind.hasSourceTime ?? false ? Setter.parted(list) : list {
-                if words.contains(s.name), let main = Titles.main(lines), main.id != id, ids.contains(main.id), let k = lines.first(where: { $0.id == id }) { kept.append(k); continue }
+                // (Letters of neon and their glow are two clips with the same words.)
+                if words.contains(s.name), let main = Titles.main(lines), main.id != id, ids.contains(main.id), let k = lines.first(where: { $0.id == id }), k.says != before?.clip(main.id)?.says { kept.append(k); continue }
                 do {
                     if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) }
                     took.insert(s.name)
@@ -55,6 +57,10 @@ struct Setter {
                         if error is UnknownProperty, ["text", "title", "words", "content", "caption", "headline"].contains(Easing.key(s.name)), let c = p.comp(comp), let k = c.clip(id), case let lines = Titles.parts(id, c).filter({ $0.kind == .text }), let main = Titles.main(lines) ?? lines.first {
                             throw CommandError("\(k.label) is a part of a title and has no words. They are in \(Finder.some(lines)): \(Show.call("set", ["clip": .string(main.id), "text": s.value])).")
                         }
+                        // (Nothing of it has happened, so the text is called what it was.)
+                        let was = before?.clip(id)
+                        if let was, let u = error as? UnknownProperty { throw UnknownProperty(clip: was, name: u.name, near: u.near, all: u.all, style: u.style) }
+                        if let was, let new = p.comp(comp)?.clip(id)?.label, new != was.label, let e = error as? CommandError { throw CommandError(e.description.replacingOccurrences(of: new, with: was.label)) }
                         throw error
                     }
                     // (What moves a title has nothing else, and nobody meant it when all clips are named.)

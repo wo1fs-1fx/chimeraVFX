@@ -346,6 +346,7 @@ enum Editing {
             let o = j.object ?? [:], what = o.filter { !["id", "clip", "clipid"].contains(Easing.key($0.key)) }
             if !what.isEmpty, what.count < o.count { own.append((who: j, what: what.map { (name: $0.key, value: $0.value) })) }
         }
+        own += try rows(&list, call)
         let every: Settings = list + own.flatMap { $0.what }
         guard !list.isEmpty || !own.isEmpty else { throw CommandError("Say what to change in “set”, like {\"scale\": 120, \"opacity\": 50, \"name\": \"Intro\"}. get_clip lists all properties of a clip.") }
         let unlock = every.contains { ["locked", "lock"].contains(Easing.key($0.name)) }
@@ -389,6 +390,19 @@ enum Editing {
     /// The clips of this call, without what it leaves out, in another one.
     private static func same(_ call: Call, _ more: [String: JSON]) -> JSON {
         .object(more.merging(["clip": call["clip"] ?? "all"]) { a, _ in a }.merging(call["except"].map { ["except": $0] } ?? [:]) { a, _ in a })
+    }
+
+    /// {"texts": ["Ben", "Chef"]}, as add_title takes them: one for each line of that title. Of a text that stands alone they are its lines.
+    private static func rows(_ list: inout [(name: String, value: JSON)], _ call: Call) throws -> [(who: JSON, what: [(name: String, value: JSON)])] {
+        guard let i = list.firstIndex(where: { ["texts", "lines", "fields"].contains(Easing.key($0.name)) }), case let v = Call.unpacked(list[i].value), let words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty else { return [] }
+        let f = try call.finder(call.project()), named = try f.editable(), title = Titles.parts(named.first?.id ?? "", f.comp)
+        guard words.count > 1, named.allSatisfy({ k in title.contains { $0.id == k.id } }), let main = Titles.main(title) else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
+        let use = TitleUse.find(main.id, in: f.comp), lines = use?.preset.fields.indices.compactMap { use?.clip(of: $0) } ?? []
+        guard lines.count == words.count else {
+            throw CommandError("The words of this title are in \(Finder.some(title.filter { $0.kind == .text })). Each is changed by itself, like \(Show.call("set", ["clip": .string(main.id), "text": .string(words[0])])).")
+        }
+        list.remove(at: i)
+        return zip(lines, words).map { (.string($0), [("text", .string($1))]) }
     }
 
     /// "scale=120, opacity=50" or "scale: 120; opacity: 50"

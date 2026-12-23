@@ -159,7 +159,7 @@ enum Output {
         // (Many videos are called like their title, which “City Night” at 0:06 was taken for.)
         var text = "The project “\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
-        if let url = try save(call, at: call.has("at") ? t : nil, { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
+        if let url = try save(call, at: call.has("at") ? [t] : [], { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
             text += " Saved in full size to \(url.path)."
             data["file"] = .string(url.path)
         }
@@ -167,16 +167,18 @@ enum Output {
     }
 
     /// Writes a picture to where “file” says, if it does.
-    private static func save(_ call: Call, at t: Double? = nil, _ picture: () throws -> CGImage) throws -> URL? {
+    private static func save(_ call: Call, at t: [Double], _ picture: () throws -> CGImage) throws -> URL? {
         guard var path = try call.text("file").map(Tools.plain), !["false", "no", "none"].contains(path.lowercased()) else { return nil }
+        // (In a folder the next moment was written over the one before it.)
+        let name = "\(Slug.make(try call.project().name))\((t.count > 4 ? [t[0], t[t.count - 1]] : t).map { "-\((($0 * 100).rounded() / 100).short)s" }.joined()).png"
         // "file": true wants one, wherever.
-        if ["true", "yes"].contains(path.lowercased()) { path = "\(Slug.make(try call.project().name))\(t.map { "-\((($0 * 100).rounded() / 100).short)s" } ?? "").png" }
+        if ["true", "yes"].contains(path.lowercased()) { path = name }
         // "file": "trip.mp4" means the video, and this would be written over it.
         guard ["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains((path as NSString).pathExtension.lowercased()) else {
             call.warn("“file” is where this one picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”; export_video makes the video.")
             return nil
         }
-        var url = try file(path, "png", call)
+        var url = try file(path, "png", call, name: name)
         if !["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("png") }
         let i = try picture(), wanted = url.lastPathComponent
         url = try Exporter.picture(url, keep: { (try? used($0, call)) != nil }) { try RenderEngine.write(i, to: $0) }
@@ -220,7 +222,7 @@ enum Output {
         for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }
         let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(Show.time(times[w.from]))\(w.to > w.from ? "–\(Show.time(times[w.to]))" : "") \(w.what.isEmpty ? "nothing" : w.what)" }
         var data: [String: JSON] = ["times": .array(times.map { .number($0.tidy) })], text = "“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))\(cuts(c).map { "\n\($0)" } ?? "")"
-        if saves, let url = try save(call, { i }) {
+        if saves, let url = try save(call, at: times, { i }) {
             text += "\nSaved side by side as one picture: \(url.path). For one in full size name one moment."
             data["file"] = .string(url.path)
         }
@@ -258,14 +260,14 @@ enum Output {
     // MARK: Export
 
     /// Where a file goes: a full path, or a name in the usual folder.
-    private static func file(_ path: String, _ ending: String, _ call: Call) throws -> URL {
+    private static func file(_ path: String, _ ending: String, _ call: Call, name: String? = nil) throws -> URL {
         // "file:///Users/me/trip.mp4", or in quotation marks
         let path = Tools.plain(path), s = Tools.own(path)
         if s != (path as NSString).expandingTildeInPath { call.warn("There is no “\((path as NSString).pathComponents[2])” on this Mac, so it went to the folder of its user, \(NSHomeDirectory()).") }
         guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { throw CommandError("“file” is empty.") }
         var u = s.hasPrefix("/") ? URL(fileURLWithPath: s).standardizedFileURL : Exports.folder.appendingPathComponent(s).standardizedFileURL
         var folder: ObjCBool = false
-        if path.hasSuffix("/") || FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) && folder.boolValue && ending != "" { u = u.appendingPathComponent(Slug.make(try call.project().name)) }
+        if path.hasSuffix("/") || FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) && folder.boolValue && ending != "" { u = u.appendingPathComponent(try name ?? Slug.make(call.project().name)) }
         if u.pathExtension.isEmpty, !ending.isEmpty { u = u.appendingPathExtension(ending) }
         return u
     }
@@ -294,6 +296,7 @@ enum Output {
         let byFile = formats[ending] != nil ? ending : words[ending]
         let format = named ?? byFile ?? "mp4"
         s.format = formats[format] ?? .h264
+        if let w = call["format"]?.text, ["mp3", "jpg", "jpeg"].contains(Easing.key(w)) { call.onceDone("“\(w)” can't be written here, so it is \(format).") }
         s.quality = try call.choice("quality", ExportSettings.Quality.allCases.map(\.rawValue), also: ["low": "small", "medium": "good", "draft": "small", "normal": "good", "max": "best", "maximum": "best", "highest": "best", "lossless": "best"]).flatMap(ExportSettings.Quality.init) ?? .high
         // [1280, 720] or {"width": 1280, "height": 720}
         let sides = call["size"].flatMap { $0.text == nil ? Read.numbers($0) : nil } ?? []

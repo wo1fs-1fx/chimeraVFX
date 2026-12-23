@@ -489,6 +489,7 @@ enum Media {
             for m in list {
                 do {
                     let one = try call.but("media", .string(m.id)), r = try analyze(one)
+                    call.join(one, changed: r.changed)
                     one.warnings.forEach(call.warn)
                     said.append(r.message); data.append(r.data)
                 } catch let e as CommandError where list.count > 1 { said.append("\(m.label): \(e.message)") }
@@ -567,21 +568,26 @@ enum Media {
             else { lists.append("What is said:\n" + lines.prefix(60).map { "  \(Show.span($0.start, $0.end)) \($0.text.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n") + (lines.count > 60 ? "\n  … and \(lines.count - 60) more lines" : "") + "\nadd_captions without “captions” puts it on the video.") }
             data["words"] = .array(w.prefix(400).map { [.number($0.start.tidy), .number($0.end.tidy), .string($0.text)] })
         }
-        let (marks, name): (Int, String) = try call.edit { p in
+        let (marks, name, isNew): (Int, String, Bool) = try call.edit { p in
             // Media that isn't in the project yet comes in, so what was found is kept.
             let had = p.media.count, known = Edits.media(m, in: &p)
             if let i = p.media.firstIndex(where: { $0.id == known.id }) {
-                if new.beats != nil { p.media[i].beats = new.beats; p.media[i].bars = new.bars; p.media[i].bpm = new.bpm }
+                // (Measured once more they are not quite the same numbers.)
+                if let b = new.beats, !(p.media[i].beats.map { old in old.count == b.count && zip(old, b).allSatisfy { abs($0 - $1) < 0.001 } } ?? false) { p.media[i].beats = b; p.media[i].bars = new.bars; p.media[i].bpm = new.bpm }
                 p.media[i].scenes = new.scenes ?? p.media[i].scenes
                 p.media[i].labels = new.labels ?? p.media[i].labels
             }
             data["media"] = .string(known.id)
             var n = 0
-            if wantMarkers, let b = new.beats { n = Timeline.markBeats(b, bars: new.bars ?? [], of: known.id, in: &p) }
-            return ((n, known.label), n > 0 ? "Mark the beats of “\(m.name)”" : p.media.count > had ? "Import “\(m.name)”" : "\(looked)\(m.name)”")
+            // (Wind over the music has no beat, and takes nothing of the music's away.)
+            if wantMarkers, let b = new.beats, !b.isEmpty { n = Timeline.markBeats(b, bars: new.bars ?? [], of: known.id, in: &p) }
+            return ((n, known.label, p.media.count > had), n > 0 ? "Mark the beats of “\(m.name)”" : p.media.count > had ? "Import “\(m.name)”" : "\(looked)\(m.name)”")
         }
         if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\" or \"bar 3\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
-        return CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))
+        var r = CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))
+        // (What was found out is no change of the video, and undo passes it by.)
+        if marks == 0, !isNew { r.changed = false }
+        return r
     }
 
     // MARK: Taking out, connecting again

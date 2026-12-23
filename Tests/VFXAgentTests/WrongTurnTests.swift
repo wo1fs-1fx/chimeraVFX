@@ -422,6 +422,23 @@ import VFXRender
         #expect(!t.call("render_frame", look).text.contains("Nothing was changed"))
     }
 
+    /// A song that was analyzed twice was “done twice”, with the advice to undo. Undo passes such a step by, and took the song away.
+    @Test func whatIsFoundInAFileIsNoStep() throws {
+        let b = try Bench.trip(), t = Talk(b), beats: JSON = ["project": "trip", "media": "m1", "find": "beats"], hi: JSON = ["project": "trip", "text": "Hi", "at": 0]
+        _ = t.call("add_clip", ["project": "trip", "media": .string(Material.song.path)]); _ = t.call("add_text", hi)
+        for _ in 0..<3 { let r = t.call("analyze_media", beats); #expect(!r.bad && !r.text.contains("undo") && !r.text.contains("twice"), "\(r.text)") }
+        // It is the change before it that was taken back.
+        #expect(t.call("undo", ["project": "trip"]).text.hasPrefix("Undid: Add text"))
+        #expect(!t.call("analyze_media", beats).text.contains("took it back") && t.call("add_text", hi).text.contains("You did exactly this before and took it back."))
+        // Neither does a batch save anything then, or keep a way back open.
+        let c = try Bench.trip(), u = Talk(c), song: JSON = ["project": "trip", "files": .string(Material.song.path)]
+        _ = u.call("import_media", song); _ = u.call("add_text", hi); _ = u.call("undo", ["project": "trip"])
+        let one = u.call("batch", ["project": "trip", "label": "Listen", "ops": [["op": "analyze_media", "media": "m1", "find": "beats"]]]).text
+        #expect(one.hasPrefix("“Listen”: 1 step done:\n"), "\(one)")
+        #expect(u.call("redo", ["project": "trip"]).bad && !u.call("read_project", ["project": "trip"]).text.contains("redo"))
+        #expect(try u.call("undo", ["project": "trip"]).text.hasPrefix("Undid: Import “song”") && c.project.media.isEmpty)
+    }
+
     /// "You are finished", before anything was made or while something was wrong, was the end of the work.
     @Test func nothingIsFinishedYet() throws {
         let t = Talk(Bench()), end = "You are finished"
@@ -465,6 +482,14 @@ import VFXRender
         for _ in 0..<3 { #expect(!u.call("delete_clips", ["project": "trip", "clip": "all"]).text.contains("took it away")) }
         _ = u.call("delete_clips", ["project": "trip", "clip": "c9"]); e.ok(["op": "add_text", "text": "Hi"])
         #expect(u.call("delete_clips", ["project": "trip", "clip": "c9"]).text.hasPrefix("Error: There is no clip “c9”"))
+        // One of two was brought back, or there is another one of that name: it isn't done.
+        let g = try Bench.colors(), w = Talk(g), both: JSON = ["project": "trip", "clip": "c3, c4"], words: JSON = ["project": "trip", "clip": "Hello, Bye"]
+        _ = w.call("delete_clips", both); _ = w.call("undo", ["project": "trip"]); g.ok(["op": "delete_clips", "clip": "c3"])
+        #expect(w.call("delete_clips", both).text.hasPrefix("Error: There is no clip “c3”"))
+        g.ok(["op": "add_text", "text": "Bye", "at": 4]); _ = w.call("delete_clips", words)
+        #expect(w.call("delete_clips", words).text.hasPrefix("That is done: the same call took it away before."))
+        g.ok(["op": "add_text", "text": "Bye", "at": 5])
+        #expect(w.call("delete_clips", words).text.hasPrefix("Error: There is no clip “Hello”"))
     }
 
     /// The end is there already, or nothing is left after it: that isn't a mistake to put right.
@@ -479,6 +504,9 @@ import VFXRender
             #expect(!three.bad && three.text.hasPrefix("Nothing changed, and this was the 3rd time."), "\(three.text)")
             #expect(try b.row() == row)
         }
+        // A batch with a step that fails isn't done, however often it is sent.
+        let half: JSON = ["project": "trip", "atomic": false, "ops": [["op": "set", "clip": "c1", "opacity": 50], ["op": "add_clip", "media": "m9"]]], h = Talk(try Bench.colors())
+        for i in 0..<4 { let r = h.call("batch", half).text; #expect(i == 0 || r.contains("Step 2 (add_clip)") && r.hasSuffix("Correct it, or leave it out.") && r.contains("There is no media “m9”") && !r.contains("it is done"), "\(r)") }
         // After something else it is a mistake, by whomever that was.
         for mine in [true, false] {
             let b = try Bench.colors(), t = Talk(b), other: JSON = ["project": "trip", "clip": "c4", "opacity": 50]
@@ -593,6 +621,8 @@ import VFXRender
         let c = Bench(), u = Talk(c)
         _ = u.call("create_project", new); _ = u.call("add_text", ["project": "trip", "text": "Old"]); _ = u.call("update_project", ["project": "trip", "name": "Holiday"]); _ = u.call("create_project", new)
         #expect(u.call("add_text", ["project": "Trip", "text": "New"]).text.hasPrefix("Added c1"))
+        let holiday = (0..<2).map { _ in u.call("delete_project", ["project": "Holiday"]).text }[1]
+        #expect(holiday.contains("trip is called “Holiday”") && holiday.contains("project  Its id (needed)"), "\(holiday)")
     }
 
     // MARK: What two small models sent, again and again
@@ -709,6 +739,14 @@ import VFXRender
         #expect(try b.clip("c1").effects.count == 1 && b.clip("c2").effects.count == 3)
         b.ok(["op": "set_effect", "clip": "c1", "effect": "oil paint", "enabled": false])
         #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "oil paint", "settings": ["size": 8]]).message.hasPrefix("Added "))
+        // What it is changed with is a setting that it has.
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip
+        for e in ["reverb", "pitch", "glow"] {
+            let add: JSON = ["op": "add_effect", "clip": e == "glow" ? "c4" : .string(song), "effect": .string(e)]
+            b.ok(add)
+            let twice = b.ok(add).message, call = try #require(twice.range(of: "To change it: set_effect ").map { String(twice[$0.upperBound...].prefix(through: twice.range(of: "}}")!.lowerBound)) + "}" }, "\(twice)")
+            #expect(try !b.ok(.object(["op": "set_effect"].merging(JSON.parse(call).object ?? [:]) { $1 })).message.hasPrefix("Nothing"), "\(call)")
+        }
         // Sent the third time in a row, it is time to do something else.
         let t = Talk(b), glow: JSON = ["project": "trip", "clip": "c3", "effect": "glow"]
         #expect(t.call("add_effect", glow).text.hasPrefix("Added Glow") && t.call("add_effect", glow).text.hasPrefix("Nothing was added") && t.call("add_effect", glow).text.hasPrefix("Nothing changed, and this was the 3rd time."))
