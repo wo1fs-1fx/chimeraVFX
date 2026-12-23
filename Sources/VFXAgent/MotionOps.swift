@@ -226,6 +226,9 @@ enum Motion {
         let names = try call.names("property")
         guard !names.isEmpty else { throw CommandError("Say which property.") }
         if names.count == 1, Easing.key(names[0]) == "text", !["from", "to", "keyframes"].contains(where: call.has) {
+            // (What has no words, or isn't there, is told that first.)
+            let f = try call.finder(call.project())
+            for k in try f.editable() where k.kind != .text { _ = try f.slot("text", k) }
             throw CommandError("Say the values. “text” are the words themselves; to let them appear letter by letter: \(call.again(["property": "reveal", "from": 0, "to": 100, "duration": 1])).")
         }
         guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. \(call.example())") }

@@ -129,19 +129,20 @@ enum Loud {
         let f = try call.finder(p), meant = call["under"].flatMap { try? f.clips($0) } ?? []
         let own = !meant.isEmpty && !call.has("clip") && meant.allSatisfy { $0.kind == .audio && !Voices.isVoice($0, f.comp, p) }
         if own { call.warn("“under” says who speaks. \(Read.quoted(call["under"] ?? .null)) is the music itself, so it goes down while anybody speaks.") }
-        // (30 % less is not the same as down to 30 %.)
-        if let n = call["amount"].flatMap(Read.number), n.unit == "%" || n.unit.isEmpty && abs(n.value) > 0 && abs(n.value) < 1, case let part = abs(n.unit == "%" ? n.value / 100 : n.value), part > 0, part < 1 {
-            func down(_ x: Double) -> String { let d = max(1, (-20 * log10(x)).rounded()); return "\(d.short) dB: \(call.again(["amount": .number(d)]))" }
-            throw CommandError("“amount” is in decibels. Down to \((part * 100).tidy.short)% of its loudness is \(down(part)). Down by \((part * 100).tidy.short)% is \(down(1 - part)).")
-        }
-        let given = try call.number("amount").map { min(60, abs($0)) }, by = try own ? "voice" : call.text("under") ?? "voice", named = call.has("clip"), c = try call.finder(p).comp
+        let by = try own ? "voice" : call.text("under") ?? "voice", named = call.has("clip"), c = try call.finder(p).comp
         let spoken = by == "voice" ? listen(c.clips, in: c, &p, call) : [:]
         let asked = try named ? call.finder(p).editable() : call.finder(p).unlocked(c.clips.filter { $0.kind == .audio && p.isHeard($0, in: c) && !Voices.isVoice($0, c, p) }), heard = asked.filter { p.isHeard($0, in: c) }
         // Who the others make room for stays as loud as it is.
         let over0 = by == "voice" ? heard.filter { Voices.isVoice($0, c, p) } : heard.filter { k in heard.contains { o in o.id != k.id && Voices.over(o, by: by, c, p).contains { $0.id == k.id } } }
         let list = heard.count > over0.count ? heard.filter { k in !over0.contains { $0.id == k.id } } : heard
-        if list.count < heard.count { call.warn("\(Finder.some(over0)) \(over0.count == 1 ? "is who" : "are those") the others make room for, so \(over0.count == 1 ? "it" : "they") stayed as loud as before.") }
         guard !list.isEmpty else { throw CommandError(asked.isEmpty ? "There is no music on the timeline yet: \(p.isHeard(c) ? "all that can be heard is \(Finder.some(c.clips.filter { p.isHeard($0, in: c) })). If one of these is to make room, name it in “clip”" : "nothing can be heard")." : "\(Finder.some(asked)) can't be heard.") }
+        // (30 % less is not the same as down to 30 %.)
+        if let n = call["amount"].flatMap(Read.number), n.unit == "%" || n.unit.isEmpty && abs(n.value) > 0 && abs(n.value) < 1, case let part = abs(n.unit == "%" ? n.value / 100 : n.value), part > 0, part < 1 {
+            func down(_ x: Double) -> String { let d = max(1, (-20 * log10(x)).rounded()); return "\(d.short) dB: \(call.again(["amount": .number(d)]))" }
+            throw CommandError("“amount” is in decibels. Down to \((part * 100).tidy.short)% of its loudness is \(down(part)). Down by \((part * 100).tidy.short)% is \(down(1 - part)).")
+        }
+        let given = try call.number("amount").map { min(60, abs($0)) }
+        if list.count < heard.count { call.warn("\(Finder.some(over0)) \(over0.count == 1 ? "is who" : "are those") the others make room for, so \(over0.count == 1 ? "it" : "they") stayed as loud as before.") }
         var depth: [ID: Double] = [:], over: [Clip] = []
         for (i, k) in list.enumerated() {
             call.progress(0.4 + 0.6 * Double(i) / Double(list.count), "Listening to \(k.name)")
