@@ -116,6 +116,18 @@ import VFXCore
         #expect(!b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("what was deleted") })
     }
 
+    /// The video is muted then, and what is set on it isn't heard.
+    @Test func soundIsSetWhereItIs() throws {
+        let b = try film()
+        func notes(_ clip: String, _ set: JSON) -> [String] { let r = b.ok(["op": "set", "clip": .string(clip), "set": set]); b.ok(["op": "undo"]); return r.warnings.filter { $0.contains("heard") || $0.contains("is muted") } }
+        #expect(notes("b", ["volume": 50]) == [#"b “Clip b” is muted, and its sound is s “Clip s”. To set that: set {"clip": "s", "set": {"volume": 50}}."#])
+        #expect(notes("b", ["muted": false]) == [#"s “Clip s” is the sound of b, too, so it is heard twice now. To hear it once: set {"clip": "b", "set": {"muted": true}}."#])
+        for (clip, set) in [("b, s", ["volume": 50]), ("all", ["volume": 50]), ("s", ["volume": 50]), ("a", ["volume": 50]), ("a", ["muted": true]), ("b", ["opacity": 50])] as [(String, JSON)] { #expect(notes(clip, set).isEmpty, "\(clip) \(set.string())") }
+        #expect(b.ok(["op": "set", "clip": "b", "set": ["muted": true]]).all.contains(#"set {"clip": "s", "set": {"muted": true}}"#))
+        b.ok(["op": "set", "clip": "a", "set": ["muted": true]])
+        #expect(notes("a", ["volume": 50]) == [#"a “Clip a” is muted, so nothing of that is heard. To switch the sound on: set {"clip": "a", "set": {"muted": false}}."#])
+    }
+
     @Test func titlesStayWhole() throws {
         let b = try film()
         // Times are those of the whole title, whichever part is named: an outline shows only those.
