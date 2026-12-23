@@ -732,6 +732,51 @@ struct Setter {
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
     }
 
+    /// The setting that a word like “blur” stands for, where it can have keyframes. (Brightness is counted in another way there.)
+    static func inEffect(_ name: String) -> (id: String, amount: String)? { let k = Easing.key(name); return k == "brightness" ? nil : effects[k] }
+
+    /// “Blur” on a clip that has such an effect.
+    static func slot(_ name: String, _ k: Clip) -> Slot? {
+        inEffect(name).flatMap { e in k.effects.last { $0.type == e.id }.flatMap { Finder.slot("\($0.id).\(e.amount)", k, note: { _ in }) } }
+    }
+
+    /// “Blur” at a time is the radius of an effect, which the clip gets for it, at nothing until it moves, and “width” is the scale: the property that has
+    /// the keyframes, and what it is to be. nil for what has none.
+    func moving(_ x: (name: String, value: JSON), _ id: ID, in p: inout Project) throws -> (name: String, value: JSON)? {
+        let key = Easing.key(x.name), e = Setter.effects[key], isSize = ["width", "height", "w", "h", "widthheight"].contains(key)
+        guard let c = p.comp(comp), let k = c.clip(id), k.kind.isVisual, e != nil || isSize && k.spec("scale") != nil && k.spec("shapeSize") == nil && Titles.parts(id, c).count < 2 else { return nil }
+        // (A color, or several settings at once, are no single number.)
+        if Read.number(x.value) == nil, Read.color(x.value) != nil { return nil }
+        if let o = x.value.object, o.count != 1 || !["amount", "value", "strength", Easing.key(e?.amount ?? "")].contains(Easing.key(o.first?.key ?? "")) { return nil }
+        // It is set as always on a copy where nothing moves, and what comes out is the value for that moment.
+        var still = p
+        Edits.change(id, comp, in: &still) { c in
+            c.props["scale"]?.keys = []
+            if let e { for i in c.effects.indices where c.effects[i].type == e.id { c.effects[i].params[e.amount]?.keys = [] } }
+        }
+        guard let was = still.comp(comp)?.clip(id) else { return nil }
+        _ = try apply([x], to: [id], in: &still)
+        guard let n = still.comp(comp)?.clip(id) else { return nil }
+        guard let e, let d = EffectRegistry.shared[e.id], let s = d.param(e.amount) else {
+            // (All of the frame is set with “fit”, which holds for the whole clip. Here it is the scale that comes to the same.)
+            var rest = n
+            (rest.props["scale"], rest.fit) = (was.props["scale"], was.fit)
+            let a = Sizing.natural(n, p, c), b = Sizing.natural(was, p, c), v = n.prop("scale").value.point
+            return rest == was && b.x * b.y > 0 ? ("scale", .array([.number((v.x * a.x / b.x).tidy), .number((v.y * a.y / b.y).tidy)])) : nil
+        }
+        let old = k.effects.last { $0.type == d.id }, new = n.effects.last { $0.type == d.id }
+        guard var one = old ?? new else { return nil }
+        if old == nil {
+            let told = call.warnings.count
+            one.id = try Effects.add(d.id, [:], preset: nil, to: id, comp, call, in: &p).id
+            call.unsay(after: told)
+            one.params[e.amount] = Prop(.number(0))
+            Edits.change(id, comp, in: &p) { c in if let i = c.effects.firstIndex(where: { $0.id == one.id }) { c.effects[i] = one } }
+            call.warn("“\(x.name)” is \(d.id).\(e.amount) here, a setting of the effect \(d.name), which was put on for it.")
+        }
+        return ("\(one.id).\(e.amount)", new.map { ($0.params[e.amount]?.value ?? s.def).json } ?? 0)
+    }
+
     // MARK: Shared with other commands
 
     /// `own`: what goes there. In front of all others it stays where it is, or each time it would lie one lane higher.

@@ -264,7 +264,9 @@ import VFXCore
                              (["op": "fade", "clip": "c6", "in": true, "out": false], ["Fade In 0.5 s"]), (["op": "apply_motion", "clip": "c6", "motion": "fade", "in": 0.4, "out": 0.6], ["Fade In 0.4 s", "Fade Out 0.6 s"]),
                              (["op": "apply_motion", "clip": "c6", "motion": "fade in 0.4s, fade out 0.6 seconds"], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["op": "apply_motion", "clip": "c6", "motion": "slide in over 0.4s and fade out for 0.6s"], ["Slide from Left 0.4 s", "Fade Out 0.6 s"]),
                              (["op": "apply_motion", "clip": "c6", "motion": "fade in and out 0.3s"], ["Fade In 0.3 s", "Fade Out 0.3 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["in": "fade", "out": "slide"]], ["Fade In 0.5 s", "Slide to Left 0.7 s"]),
-                             (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "duration": 0.3]], ["Fade In 0.3 s"]), (["op": "animate", "clip": "c6", "motion": "fade in 0.4s"], ["Fade In 0.4 s"]), (["op": "set", "clip": "c6", "animation": ["in": "fade", "out": "fade"]], ["Fade In 0.5 s", "Fade Out 0.5 s"]),
+                             (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "duration": 0.3]], ["Fade In 0.3 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["in": "fade", "out": "fade", "duration": 0.4]], ["Fade In 0.4 s", "Fade Out 0.4 s"]),
+                             (["op": "apply_motion", "clip": "c6", "motion": ["in": ["type": "fade", "duration": 0.3], "out": "slide", "duration": 0.4]], ["Fade In 0.3 s", "Slide to Left 0.4 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "in": 0.4, "out": 0.6]], ["Fade In 0.4 s", "Fade Out 0.6 s"]),
+                             (["op": "apply_motion", "clip": "c6", "motion": ["name": "fade", "at": "end"]], ["Fade Out 0.5 s"]), (["op": "animate", "clip": "c6", "motion": "fade in 0.4s"], ["Fade In 0.4 s"]), (["op": "set", "clip": "c6", "animation": ["in": "fade", "out": "fade"]], ["Fade In 0.5 s", "Fade Out 0.5 s"]),
                              (["op": "set", "clip": "c6", "fade": true], ["Fade In 0.5 s", "Fade Out 0.5 s"]), (["op": "set", "clip": "c6", "fade": "out"], ["Fade Out 0.5 s"])] as [(JSON, [String])] {
             let r = b.ok(call), now = try of("c6")
             #expect(now == both && !r.all.contains("ignored"), "\(call.string()): \(now) \(r.all)")
@@ -279,6 +281,17 @@ import VFXCore
         #expect(b.ok(["op": "fade", "clip": "c2"]).message.contains("on c1 → c2"))
         #expect(MotionWords.timed("spin 360 in 2 s").map(\.name) == ["spin 360"] && MotionWords.timed("fade in 1 s").map(\.name) == ["fade in"] && MotionWords.timed("fade 500ms").map(\.long) == [0.5])
         #expect(MotionWords.timed("Spin 360").map(\.long) == [nil] && MotionWords.timed("slide in").map(\.name) == ["slide in"])
+    }
+
+    /// A fade with a length of its own goes along with another way in, and a time beside the name of a movement is its time.
+    @Test func lengthsAndTimesBesideAName() throws {
+        let b = try Bench.colors()
+        for words: JSON in ["slide in 0.8s, fade in 0.4s", ["fade in 0.4s", "slide in 0.8s"], ["fade in 0.4s", "slide in 0.8s", "fade out 0.3s"]] {
+            let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": words]), k = b.k("c6"), t = k.prop("opacity").keys.map { ($0.t * 100).rounded() / 100 }
+            #expect(k.prop("position").keys.map { ($0.t * 100).rounded() / 100 } == [0, 0.8] && t == (words.array?.count == 3 ? [0, 0.4, 1.7, 2] : [0, 0.4]) && r.message.contains("Slide from Left (its first 0.8 s), fades in (its first 0.4 s)"), "\(words.string()): \(r)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "Pulse", "at": 1.2]]).message.hasSuffix("Pulse (0.5 s at 0:01.20)."))
     }
 
     /// The name of a fade says at which end of a clip it is.

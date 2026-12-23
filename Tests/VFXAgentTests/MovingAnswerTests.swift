@@ -194,6 +194,31 @@ import VFXCore
         b.no(["op": "clear_animation", "clip": "all", "property": "scael"], "scael")
     }
 
+    /// “Blur” is the setting of an effect and “width” the scale: at a time they are keyframes there, and the clip as a whole stays as it is.
+    @Test func whatIsSetForAMoment() throws {
+        let (b, id) = try film(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0, "duration": 4]).clip
+        func amounts(_ type: String, _ name: String) throws -> [Double] { try b.clip(id).effects.first { $0.type == type }?.params[name]?.keys.map { $0.v.number.rounded() } ?? [] }
+        let r = b.ok(["op": "set", "clip": .string(id), "set": ["blur": 20], "at": 2])
+        #expect(r.message.hasSuffix("gaussianBlur.radius goes from 0 px at 0:00.00 to 20 px at 0:02.00 of the clip.") && r.warnings == ["“blur” is gaussianBlur.radius here, a setting of the effect Gaussian Blur, which was put on for it."], "\(r)")
+        #expect(b.ok(["op": "set", "clip": .string(id), "set": ["blur": 0], "at": 3]).warnings.isEmpty && b.ok(["op": "set", "clip": .string(id), "set": ["blur": ["radius": 30]], "at": 4]).warnings.isEmpty)
+        #expect(try amounts("gaussianBlur", "radius") == [0, 20, 0, 30])
+        // The same word for what looks at it afterwards.
+        b.ok(["op": "ease", "clip": .string(id), "property": "blur", "ease": "snappy"]); b.ok(["op": "clear_animation", "clip": .string(id), "property": "blur"])
+        #expect(try amounts("gaussianBlur", "radius").isEmpty)
+        let glow = b.ok(["op": "animate", "clip": "all", "property": "glow", "from": 60, "to": 0, "duration": 1])
+        #expect(try amounts("glow", "amount") == [60, 0] && glow.warnings.first == "\(b.clip(song).label) has no “glow” and stayed as it was.", "\(glow)")
+        let frame = try b.comp.size, w = JSON.number(frame.x), h = JSON.number(frame.y)
+        for (size, v) in [(["width": "50%"], 50), (["width": w], 100), (["width": .number(frame.x / 2), "height": .number(frame.y / 2)], 50), (["width": w, "height": h], 100)] as [(JSON, Double)] {
+            let n = try keys(b, id, "scale").count, r = b.ok(["op": "set", "clip": .string(id), "set": size, "at": .number(Double(max(n, 1)))])
+            #expect(try keys(b, id, "scale").count == max(n + 1, 2) && keys(b, id, "scale").last == v && r.warnings.isEmpty, "\(r)")
+        }
+        // Several settings at once are for the whole clip, and it says how one of them moves.
+        #expect(b.ok(["op": "set", "clip": .string(id), "set": ["vignette": ["amount": 60, "size": 40]], "at": 1]).warnings == ["“vignette” was set for the whole clip. For keyframes name one setting: “vignette.amount”."])
+        b.ok(["op": "set", "clip": .string(id), "set": ["vignette.amount": 20], "at": 1])
+        #expect(try amounts("vignette", "amount") == [60, 20])
+        b.no(["op": "set", "clip": .string(song), "set": ["blur": 20], "at": 1], "has no “blur”")
+    }
+
     // MARK: Values
 
     /// From -20 to 0 is from faint to as recorded. 0 was silence, in percent.

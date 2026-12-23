@@ -765,7 +765,7 @@ final class Finder {
     /// The property, effect setting or mask setting a name stands for on a clip: opacity, x, scale.y, glow.amount, e5.amount, mask.feather.
     /// `value` helps where a word means two things: an outline of 4 is its width, an outline of "red" its color.
     func slot(_ name: String, _ c: Clip, value: JSON? = nil) throws -> Slot {
-        if let s = Finder.slot(name, c, value: value, note: call.warn) { return s }
+        if let s = Finder.slot(name, c, value: value, note: call.warn) ?? Setter.slot(name, c) { return s }
         var words = c.specs.map(\.id)
         for e in c.effects { if let d = EffectRegistry.shared[e.type] { words += d.allParams.map { "\(e.type).\($0.id)" } } }
         if let m = c.masks.first { words += ClipProps.mask.map { "\(m.id).\($0.id)" } }
