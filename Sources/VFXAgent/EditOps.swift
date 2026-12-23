@@ -52,7 +52,7 @@ extension Op {
         }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range", [
             Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
-            Arg("duration", .time, "New length in seconds; the start stays", aliases: ["length"]), Arg("in", .time, "New first second of the file", aliases: ["source_in", "source_start", "in_point"]), Arg("out", .time, "New last second of the file", aliases: ["source_out", "source_end", "out_point"]),
+            Arg("duration", .time, "New length in seconds; the start stays", aliases: ["length", "durations", "lengths"]), Arg("in", .time, "New first second of the file", aliases: ["source_in", "source_start", "in_point"]), Arg("out", .time, "New last second of the file", aliases: ["source_out", "source_end", "out_point"]),
             Arg("ripple", .flag, "Also lets later clips on other lanes follow"), .comp,
         ], aliases: ["trim_clip", "shorten", "extend"], order: ["clip"], example: ["clip": "c2", "duration": 3], reading: { given, rest in
             // "start_offset": 1, "from_end": 0.5: how much goes at a side.
@@ -777,6 +777,13 @@ enum Editing {
             throw CommandError("Say which “clip” to trim.\(way) \(f.roster())")
         }
         guard ["start", "end", "duration", "in", "out"].contains(where: call.has) else { throw CommandError("Say what to trim: a new “start” or “end” (times on the timeline), a “duration”, or “in” and “out” (seconds of the file).") }
+        // "clip": "c2, c4, c6", "duration": "3, 2, 4" is one for each.
+        if let l = call["duration"].map(Read.several), l.count > 1, let batch = Op.find("batch") {
+            let f = try call.finder(call.project()), all = call["clip"].map(isAll) ?? false, named = all ? Timeline.lane(0, of: f.comp).filter { !Timeline.isGap($0) } : try f.clips()
+            guard named.count == l.count else { throw CommandError("“duration” has \(l.count) lengths for \(Read.count(named.count, "clip")). One is for all of them; otherwise each needs its own.") }
+            let more = Dictionary(call.takeRest().map { ($0.name, $0.value) }) { a, _ in a }
+            throw Detour(op: batch, args: ["project": .string(try call.projectID()), "ops": .array(zip(named, l).map { k, d in .object(call.asked.merging(more) { a, _ in a }.merging(["op": "trim", "clip": .string(k.id), "duration": d]) { $1 }) })], note: "Each of these clips got a length of its own.")
+        }
         /// What is left when both ends are cut, on the timeline as it was.
         var middle: (from: Double, to: Double, clip: Clip)?, late: Clip?, soft: [String] = []
         // "fadeOut": 2 beside a new end: music that is to end softly there.

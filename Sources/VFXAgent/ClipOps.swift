@@ -22,7 +22,7 @@ extension Op {
             .at, .after, .before, .lane, .how,
             Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start", "start_from", "media_start", "file_start", "start_offset", "trim_in"]),
             Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end", "media_end", "file_end", "trim_out"]),
-            Arg("duration", .time, "How many seconds of it play, of each if there are several; all of it without it", aliases: Arg.duration.aliases), .end,
+            Arg("duration", .time, "How many seconds of it play, of each if there are several; all of it without it", aliases: Arg.duration.aliases + ["durations", "lengths"]), .end,
             Arg("speed", .number, "2 is twice as fast, 0.5 half speed; with \"slowMotion\": \"opticalFlow\" slow videos move smoothly"),
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
             Arg("fit", .choice(["fit", "fill", "blur", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame, cut off; blur: all of it, over a soft copy of itself"),
@@ -300,6 +300,8 @@ public enum Adding {
     /// "position": 5 or "end" can only be a time: places have two numbers. "from": 1, "to": 3 is a start and an end. And "clip": "c2" is what it
     /// lies over: from the start of that clip, for as long as it lasts.
     @Sendable static func timed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        // ("motion": "none" is sent with everything by some, also where nothing has a motion.)
+        for (k, v) in rest where isMotion(k) && v.text.map(MotionWords.isNone) ?? false { rest[k] = nil }
         // "after": "end" is the end of the timeline, "after": "end of c2" is after c2.
         for (n, sides) in [("after", ["end", "finish"]), ("before", ["start", "beginning", "begin"])] {
             let own = rest.keys.first { Easing.key($0) == n }
@@ -397,10 +399,18 @@ public enum Adding {
     }
 
     /// Where a shape goes that was given by two ends: a line or an arrow from one to the other, everything else as the box between them.
-    private static func stretch(_ k: inout Clip, _ call: Call, _ f: Finder) throws {
-        guard call.has("from") || call.has("to") else { return }
-        guard let a = call["from"], let b = call["to"], let spec = k.spec("position") else { throw CommandError("“from” and “to” belong together: both ends of the line, like \"from\": \"20%, 80%\", \"to\": \"center\".") }
-        let size = f.comp.size, plain = [a, b].compactMap(Read.numbers).flatMap { $0 }
+    private static func stretch(_ k: inout Clip, isPlaced: Bool, _ call: Call, _ f: Finder) throws {
+        guard call.has("from") || call.has("to"), let spec = k.spec("position") else { return }
+        let line = ["line", "arrow"].contains(k.prop("shape").value.text), size = f.comp.size
+        // A star has no ends. One place is where it goes, and beside a “position” some fill it in without a thought.
+        func only(_ name: String) throws {
+            guard let v = call[name] else { return }
+            if !isPlaced { k.props["position"] = Prop(try Read.value(v, spec, old: spec.def, name: name, Read.Scene(frame: size), note: call.warn)) }
+            call.warn("“from” and “to” are the ends of a line, and \(isPlaced ? "“position” says where this shape goes, so they were ignored" : "this shape has one place, so \(Read.quoted(v)) was taken as “position”").")
+        }
+        if !line, call["from"] == nil || call["to"] == nil { return try only(call.has("to") ? "to" : "from") }
+        guard let a = call["from"], let b = call["to"] else { throw CommandError("“from” and “to” belong together: both ends of the line, like \"from\": \"20%, 80%\", \"to\": \"center\".") }
+        let plain = [a, b].compactMap(Read.numbers).flatMap { $0 }
         // Beyond the edge when counted from the middle, so they count from the top left corner.
         let corner = !plain.isEmpty && plain.allSatisfy { ["", "px"].contains($0.unit) && $0.value >= 0 } && [a, b].compactMap(Read.numbers).contains { $0.count == 2 && ($0[0].value > size.x / 2 || $0[1].value > size.y / 2) }
         if corner { call.warn("“from” and “to” were counted from the top left corner of the frame. Pixels normally count from its middle, percent from the top left.") }
@@ -409,8 +419,8 @@ public enum Adding {
             return corner && Read.numbers(j) != nil ? p - size * 0.5 : p
         }
         let p = try end(a, "from"), q = try end(b, "to"), d = q - p, middle = (p + q) * 0.5
+        if !line, d.length < 1 { return try only("from") }
         guard d.length >= 1 else { throw CommandError("“from” and “to” are the same place.") }
-        let line = ["line", "arrow"].contains(k.prop("shape").value.text)
         k.props["shapeSize"] = Prop(.point(line ? Vec2(d.length.rounded(), 0) : Vec2(abs(d.x).rounded(), abs(d.y).rounded())))
         k.props["position"] = Prop(.point(Vec2(middle.x.rounded(), middle.y.rounded())))
         if line { let turn = atan2(d.y, d.x) * 180 / .pi; k.props["rotation"] = Prop(.number((turn * 10).rounded() / 10)) }
@@ -622,6 +632,9 @@ public enum Adding {
             items = rest
         }
         let until = try ended(items, call, row)
+        // "duration": "3, 2, 4" for three files is one for each.
+        let lengths = call["duration"].map(Read.several) ?? []
+        if lengths.count > 1, lengths.count != items.count { throw CommandError("“duration” has \(lengths.count) lengths for \(Read.count(items.count, "file")). One is for all of them; otherwise each needs its own.") }
         if items.count == 1, more.isEmpty, let k = try there(items[0], call, row) {
             return stays(k)
         }
@@ -649,8 +662,12 @@ public enum Adding {
                 }
                 bars(k, m, before.comp(comp) ?? c, p, call)
             }
-            var ids: [ID] = [], last: ID?
+            var ids: [ID] = [], last: ID?, left = lengths.count > 1 ? Array(zip(items.map(\.id), lengths)) : []
+            let asked = call["duration"]
+            defer { if let asked { call.put(asked, as: "duration") } }
+            func own(_ x: MediaItem) -> JSON? { left.firstIndex { $0.0 == x.id }.map { left.remove(at: $0).1 } }
             for x in others {
+                if let l = own(x) { call.put(l, as: "duration") }
                 let m = Edits.media(x, in: &p)
                 var k = Edits.clip(m, id: p.newID("c"), f.comp)
                 try source(&k, m, call, f)
@@ -700,7 +717,7 @@ public enum Adding {
             if items.count == 1, let k = p.comp(comp)?.clip(ids[0]), k.lane != 0 || call.has("at"), case let lane = try call.lane(f.comp),
                let o = was.comp(comp)?.clips.first(where: { twice($0, k) && (lane == nil || lane == $0.lane || lane != k.lane) }) { p = was; return (([o.id], comp, p), "") }
             if let was = before.comp(comp) { Spot.room(for: ids.count, since: was, call, in: p) }
-            if !sounds.isEmpty { ids += try lay(sounds, under: ids, more, call, comp, in: &p) }
+            if !sounds.isEmpty { ids += try lay(sounds, under: ids, more, own, call, comp, in: &p) }
             return ((ids, comp, p), items.count == 1 ? "Add “\(items[0].name)”" : "Add \(items.count) clips")
         }
         if items.count == 1, let k = before.comp(comp)?.clip(ids[0]) { call.unsay(after: notes); return stays(k) }
@@ -770,7 +787,7 @@ public enum Adding {
 
     /// Sound that comes in one call with pictures: under them, and at most until they end, several one after the other. What was said about
     /// places and lengths is about the pictures.
-    private static func lay(_ sounds: [MediaItem], under row: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws -> [ID] {
+    private static func lay(_ sounds: [MediaItem], under row: [ID], _ more: [(name: String, value: JSON)], _ length: (MediaItem) -> JSON?, _ call: Call, _ comp: ID, in p: inout Project) throws -> [ID] {
         let f = Finder(project: p, comp: p.comp(comp) ?? p.mainComp, open: call.open, call: call), clips = row.compactMap { f.comp.clip($0) }, own = more.filter { ["fadein", "fadeout", "pan", "muted"].contains(Easing.key($0.name)) }
         guard var at = clips.map(\.start).min(), let end = clips.map(\.end).max() else { return [] }
         // The first sound of a video is under all of it, as when it comes alone.
@@ -786,6 +803,7 @@ public enum Adding {
             }
             var k = Edits.clip(m, id: p.newID("c"), f.comp)
             try volume(&k, m, call, f)
+            if let l = length(x), let t = TimeText.read(l, rate: f.comp.rate, length: k.duration), t > 0 { k.duration = max(f.comp.frame, f.comp.snapToFrame(min(k.duration, t))) }
             k.start = at
             while !Timeline.isOpen(k.lane, in: f.comp) { k.lane -= 1 }
             let over = k.end - end
@@ -1062,6 +1080,9 @@ public enum Adding {
 
     static func shape(_ call: Call) throws -> CommandResult {
         let words = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "square": "rectangle", "box": "rectangle", "triangle": "polygon", "hexagon": "polygon", "pentagon": "polygon", "speechbubble": "bubble", "donut": "ring", "starburst": "burst", "drawing": "path", "roundedrectangle": "rectangle"]
+        // "shape": "confetti" is a picture that is drawn, and has its own command.
+        if let s = call["shape"]?.text, words[Easing.key(s)] == nil, !ClipProps.shapes.contains(where: { [Easing.key($0.id), Easing.key($0.name)].contains(Easing.key(s)) }), let x = Words.place(s, except: "add_shape"), x.command == "add_generator",
+           let d = call.handed(to: x.command, without: "shape", [x.arg: .string(x.said), "size": .null, "from": .null, "to": .null, "position": .null, "fill": .null, "stroke": .null, "strokeWidth": .null], "“\(x.name)” is \(x.what), so \(x.command) was used.") { throw d }
         let said = Easing.key(call["shape"]?.text ?? ""), kind = try call.choice("shape", ClipProps.shapes.map(\.id), also: words) ?? "rectangle"
         var more = call.takeRest()
         // A line has no inside: its color is the one of its outline.
@@ -1075,7 +1096,7 @@ public enum Adding {
             var k = Clip(id: p.newID("c"), kind: .shape, name: ClipProps.shapes.first { $0.id == kind }?.name ?? kind, duration: try length(call, f, usual: 4, start: try Spot.begin(.above, call, f)))
             k.props = ClipProps.newShape(kind, unit: f.comp.unit)
             if said == "square", let s = call["size"].flatMap(Read.numbers), s.count == 1 { more.removeAll { $0.name == "size" }; more.append(("size", .string("\(s[0].value), \(s[0].value)"))) }
-            try stretch(&k, call, f)
+            try stretch(&k, isPlaced: call.has("position") || more.contains { ["x", "y", "position", "pos"].contains(Easing.key($0.name)) }, call, f)
             k = try Spot.place(k, .above, call, f, in: &p)
             try finish([k.id], more, call, f.comp.id, in: &p)
             // The same once more over itself is no other picture.

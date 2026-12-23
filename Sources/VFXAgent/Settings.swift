@@ -101,7 +101,11 @@ enum Settings {
         // (A blur of “none” isn't a color.)
         let isNone = value?.text?.lowercased() == "none"
         if isNone, let s = own.map({ [.number, .angle].contains($0.kind) ? $0 : nil }) ?? named(Easing.key(name), nil, d, about: about, taken: taken), [.number, .angle].contains(s.kind) { return s }
-        if value.map(isColor) ?? words.contains(where: { ["color", "colour"].contains($0) }) { return color(words, d, taken) ?? own }
+        if value.map(isColor) ?? words.contains(where: { ["color", "colour"].contains($0) }) {
+            // ("motion": "none" comes with everything from some. As a clear tint it took the glow away.)
+            if isNone, !words.contains(where: { w in ["color", "colour", "colored", "fill", "tint"].contains(w) || grounds.contains(w) || places[w] != nil || uses.contains { $0.words.contains(w) } || d.params.contains { $0.kind == .color && Easing.key($0.id) == w } }) { return own }
+            return color(words, d, taken) ?? own
+        }
         func first(_ ids: [String]) -> ParamSpec? {
             ids.lazy.compactMap { id in all.first { s in Easing.key(s.id) == id && !taken.contains(s.id) && (value.map { fits(s, $0) } ?? [.number, .angle, .point].contains(s.kind)) } }.first
         }

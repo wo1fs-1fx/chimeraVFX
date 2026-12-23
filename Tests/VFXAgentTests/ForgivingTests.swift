@@ -209,6 +209,87 @@ import VFXCore
         #expect(row.clips.count == letters.count, "\(row.all)")
     }
 
+    /// Seen in the calls of small models: one of them lost the whole title to a “project” in the wrong box, seven times in a row.
+    @Test func theProjectInTheBoxOfTheValues() throws {
+        let b = try Bench.colors(), e = b.engine
+        func run(_ c: JSON) -> CommandResult { e.run(c, who: "Claude") }
+        #expect(run(["op": "set", "clip": "c6", "set": ["project": "trip", "opacity": 50]]).ok)
+        #expect(run(["op": "set", "project": "trip", "clip": "c6", "set": ["project": "Trip", "size": 80]]).ok)
+        #expect(run(["op": "set", "set": ["project_id": "trip", "clip": "c6", "color": "gold"]]).ok)
+        let k = try b.clip("c6")
+        #expect(k.prop("opacity").value.number == 50 && k.prop("size").value.number == 80 && k.prop("color").value.color.hex == "#FFD700")
+        let glow = run(["op": "add_effect", "effect": "glow", "settings": ["amount": 40, "project": "trip", "clip": "c2"]])
+        #expect(glow.ok && glow.warnings.isEmpty, "\(glow.all)")
+        #expect(try b.clip("c2").effects.map(\.type) == ["glow"])
+        // Another one than the call names is no box around it, and what stays is no reason to change anything.
+        #expect(!run(["op": "set", "project": "trip", "clip": "c6", "set": ["project": "other", "opacity": 10]]).ok)
+        #expect(!run(["op": "set", "project": "trip", "clip": "c6", "set": ["project": "trip"]]).ok)
+        #expect(try b.clip("c6").prop("opacity").value.number == 50)
+    }
+
+    @Test func aLengthForEach() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "trim", "clip": "c1, c2, c3", "duration": "1, 1.5, 0.5"])
+        #expect(["c1", "c2", "c3", "c4"].map { b.c.clip($0)?.duration ?? 0 } == [1, 1.5, 0.5, 2], "\(r.all)")
+        b.no(["op": "trim", "clip": "all", "duration": [1, 1]], "“duration” has 2 lengths for 5 clips.")
+        b.ok(["op": "trim", "clip": "all", "duration": [1, 1, 1, 1, 1]])
+        #expect(b.c.clips.filter { $0.lane == 0 }.allSatisfy { $0.duration == 1 } && b.c.clip("c6")?.duration == 2)
+        let l = Bench()
+        l.ok(["op": "create_project", "name": "Trip"])
+        l.ok(["op": "add_clip", "media": .list([Material.beach.path, Material.street.path, Material.song.path]), "duration": "1, 0.5, 30", "at": "0", "lane": 0])
+        #expect(l.c.clips.filter { $0.lane == 0 }.map(\.duration) == [1, 0.5] && l.c.clips.first { $0.kind == .audio }?.end == 1.5)
+        l.no(["op": "add_clip", "media": .list([Material.beach.path, Material.street.path]), "durations": [1, 2, 3]], "“duration” has 3 lengths for 2 files.")
+    }
+
+    /// Cuts are at 2, 4, 6 and 8 s.
+    @Test func whereATransitionIsMeant() throws {
+        func cuts(_ c: JSON, _ f: (Bench, CommandResult) throws -> Void = { _, _ in }) throws -> [String] {
+            let b = try Bench.colors(), r = b.ok(c)
+            try f(b, r)
+            return b.c.clips.sorted { $0.start < $1.start }.flatMap { k in (k.transitionIn.map { ["\(k.id) in \($0.type)"] } ?? []) + (k.transitionOut.map { ["\(k.id) out \($0.type)"] } ?? []) }
+        }
+        let two = ["c2 in crossfade", "c3 in crossfade"]
+        // Several times are those cuts, whatever clip stands beside them.
+        let several = try cuts(["op": "add_transition", "at": "0:02.00,0:04.00", "clip": "c1", "transition": "crossfade"]) { _, r in #expect(r.warnings.contains { $0.contains("“at” has 2 times") }, "\(r.all)") }
+        #expect(several == two)
+        #expect(try cuts(["op": "add_transition", "at": [2, 4], "clip": "c4", "transition": "crossfade"]) == two)
+        // A clip in the place of a time: its end is the end of that clip.
+        #expect(try cuts(["op": "add_transition", "at": "c1", "side": "end", "transition": "wipe"]) == ["c2 in wipe"])
+        #expect(try cuts(["op": "add_transition", "at": "c1", "transition": "crossfade"]) == ["c2 in crossfade"])
+        #expect(try cuts(["op": "add_transition", "at": "c3", "transition": "crossfade"]) == ["c3 in crossfade"])
+        #expect(try cuts(["op": "add_transition", "at": "Hello", "side": "end", "transition": "crossfade"]) == ["c6 out crossfade"])
+        // The end of what plays at 0 is its cut to the next one.
+        let end = try cuts(["op": "add_transition", "at": "0", "side": "end", "transition": "crossfade"]) { _, r in #expect(r.warnings.contains { $0.contains("so the transition is where c2 follows it") }, "\(r.all)") }
+        #expect(end == ["c2 in crossfade"])
+        // “To black” and “end” are two, and a 0 is easily filled in.
+        #expect(try cuts(["op": "add_transition", "at": 0, "side": "end", "transition": "fade to black"]) == ["c5 out dipToColor"])
+        #expect(try cuts(["op": "add_transition", "at": 0, "side": "start", "transition": "fade from black"]).contains("c1 in dipToColor"))
+        let b = try Bench.colors()
+        b.no(["op": "add_transition", "at": 0, "side": "start", "transition": "crossfade"], "Nothing comes before c1")
+    }
+
+    @Test func whatHasNoEndsAndNoMotion() throws {
+        let b = try Bench.colors()
+        // "to": "center" is filled in for a star as well.
+        let star = b.ok(["op": "add_shape", "shape": "star", "to": "center", "position": "top left", "size": "100, 100"])
+        #expect(try b.clip(star.clip).prop("position").value.point.x < 0)
+        #expect(star.warnings.contains { $0.contains("are the ends of a line, and “position” says where this shape goes") }, "\(star.all)")
+        let ring = b.ok(["op": "add_shape", "shape": "ring", "from": "75%, 75%", "to": "75%, 75%", "size": "100, 100", "at": 3])
+        #expect(try b.clip(ring.clip).prop("position").value.point == Vec2(160, 90))
+        #expect(try b.clip(ring.clip).prop("shapeSize").value.point == Vec2(100, 100))
+        b.no(["op": "add_shape", "shape": "arrow", "to": "center"], "“from” and “to” belong together")
+        b.no(["op": "add_shape", "shape": "line", "from": "center", "to": "center"], "are the same place")
+        // What is drawn by a generator is no shape, and "motion": "none" no color.
+        let c = b.ok(["op": "add_shape", "shape": "confetti", "size": "100, 100", "to": "center", "motion": "none", "fill": "#ffffff", "at": 0, "duration": 5])
+        #expect(try b.clip(c.clip).effects.map(\.type) == ["confetti"] && b.clip(c.clip).effects[0].params.isEmpty, "\(c.all)")
+        let a = b.ok(["op": "add_adjustment", "effect": "glow", "motion": "none"])
+        #expect(try b.clip(a.clip).effects[0].params.isEmpty, "\(a.all)")
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "settings": ["amount": 30, "motion": "none"]])
+        #expect(try Set(b.clip("c2").effects[0].params.keys) == ["amount"])
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "settings": ["tint": "none"]])
+        #expect(try b.clip("c2").effects[0].params["tint"]?.value.color.a == 0)
+    }
+
     @Test func neighborsOfAClip() throws {
         for (word, ids) in [("c4 onwards", ["c4", "c5"]), ("from c3 on", ["c3", "c4", "c5"]), ("everything after c3", ["c4", "c5"]), ("before c3", ["c1", "c2"]), ("all clips before c2", ["c1"]), ("starting from c5", ["c5"])] {
             let b = try Bench.colors(), r = b.ok(["op": "set", "clip": .string(word), "opacity": 40])

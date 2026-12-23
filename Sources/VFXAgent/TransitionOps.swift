@@ -132,7 +132,13 @@ enum Transitions {
         if let n = try call.text("preset") { settings["preset"] = .string(n) }
         let every = try call.integer("every", 1...100) ?? 1
         let (text, edges, comp): (String, [Edge], ID) = try call.edit { p in
-            let f = try call.finder(p), list = try call.has("clip") ? f.editable() : [], c = f.here().comp, wish = try f.length("duration")
+            let f = try call.finder(p)
+            // "at": "c2", "side": "end" is where c2 ends, and not the start of the video.
+            if !call.has("clip"), let s = call["at"]?.text?.trimmingCharacters(in: .whitespaces) {
+                let named = f.comp.clips.filter { Stretch.isID(s) ? $0.id == s.lowercased() : Easing.key($0.name) == Easing.key(s) }
+                if named.count == 1, Stretch.isID(s) || (try? f.time(.string(s))) == nil { call.put(.string(named[0].id), as: "clip"); call.forget("at") }
+            }
+            let list = try call.has("clip") ? f.editable() : [], c = f.here().comp, wish = try f.length("duration")
             // No transition lasts that long: 500 means milliseconds.
             let small = wish.map { w in w >= 50 && call["duration"].flatMap { $0.double ?? $0.text.flatMap(Double.init) } == w } ?? false, given = small ? wish.map { $0 / 1000 } : wish
             if small, let given {
@@ -201,14 +207,25 @@ enum Transitions {
             }
             let asked = filled || sides || all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : asked
             side = asked
-            // Several clips and a moment: the cut there is meant.
-            if let j = call["at"], !filled, list.isEmpty || titles.count > 1 {
+            // Several clips and a moment: the cut there is meant. So it is with several moments, whatever clip is named beside them.
+            let times = call["at"].map(Read.several) ?? []
+            if times.count > 1, titles.count == 1 { call.warn("“at” has \(times.count) times, so the transition is at those cuts, and not only at \(list[0].id).") }
+            if !times.isEmpty, !filled, list.isEmpty || titles.count > 1 || times.count > 1 {
                 // (“all” is every cut of the main lane. The song ended at 0:03, too, and got the transition of the first cut.)
-                let near = list.isEmpty || all && !main.isEmpty ? c.clips.filter { $0.lane == 0 || main.isEmpty } : list, end = c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0
+                let near = list.isEmpty || all && !main.isEmpty ? c.clips.filter { $0.lane == 0 || main.isEmpty } : titles.count == 1 ? c.clips.filter { $0.lane == list[0].lane } : list, end = c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0
                 let ends = near.flatMap { [(Edge(clip: $0.id, start: true), $0.start), (Edge(clip: $0.id, start: false), $0.end)] }
-                for x in Read.several(j) {
+                for x in times {
                     let t = try f.time(x, "at")
-                    if t < c.frame || t > end - c.frame { try outer(t < c.frame); continue }
+                    // What plays at the start of the video ends at its cut to the next one.
+                    if t < c.frame, asked == "end", Transitions.side(of: name, d, last: true) == nil, let first = main.first(where: { !Timeline.isGap($0) }), first.start < c.frame, let next = Timeline.neighbor(first, after: true, in: c) {
+                        cut(next, start: true)
+                        call.warn("\(first.id) plays at the start of the video, and “side” is “end”, so the transition is where \(next.id) follows it.\(call.otherwise("To let the video fade in from black instead", Show.call("add_transition", ["project": .string(p.id), "transition": "fade from black", "at": 0])))")
+                        continue
+                    }
+                    // (“Fade to black” with “side”: “end” is the end of the video, even with an "at": 0 beside it, which is only filled in.)
+                    let last = t < c.frame && asked == "end" && Transitions.side(of: name, d, last: true) == "end"
+                    if last { call.warn("“at” is the start of the video, but “side” is “end”, so it is at the end of the video.\(call.otherwise("To let the video fade in instead", Show.call("add_transition", ["project": .string(p.id), "transition": "fade from black", "at": 0])))") }
+                    if t < c.frame || t > end - c.frame { try outer(t < c.frame && !last); continue }
                     guard let near = ends.min(by: { abs($0.1 - t) < abs($1.1 - t) }), let k = c.clip(near.0.clip) else { throw CommandError("There is no cut near \(Show.time(t)).") }
                     if abs(near.1 - t) > 1 {
                         // (The start of the video is no cut: whoever is sent there makes a fade nobody asked for.)

@@ -127,6 +127,16 @@ final class Call {
         }
         var flat = args.filter { box($0.key, $0.value) == nil }
         for o in args.compactMap({ box($0.key, $0.value) }) { flat.merge(o.filter { flat[$0.key] == nil || Missing.project(in: [$0.key: $0.value]) }) { $1 } }
+        // {"clip": "c7", "set": {"project": "trip", "opacity": 50}}: some put all they have into the box of the values. Where it goes belongs to the call.
+        if let op, op.use != .none, let k = flat.keys.sorted().first(where: { op.arg($0).map { $0.kind == .object && ["set", "settings"].contains($0.name) } ?? false }), var o = flat[k].map(unpacked)?.object {
+            let n = o.count, said = o.filter { Missing.project(in: [$0.key: $0.value]) }
+            if said.count == 1, let p = said.first, let s = p.value.text, Missing.named(in: flat).map({ Easing.key($0) == Easing.key(s) }) ?? true {
+                if !Missing.project(in: flat) { flat["project"] = p.value }
+                o[p.key] = nil
+            }
+            if op.arg("clip")?.required ?? false, !flat.keys.contains(where: { op.arg($0)?.name == "clip" }), let c = o.first(where: { ["clip", "clips", "clipid", "clipids"].contains(Easing.key($0.key)) }) { (flat["clip"], o[c.key]) = (c.value, nil) }
+            if o.count < n { flat[k] = o.isEmpty && op.arg(k)?.required != true ? nil : .object(o) }
+        }
         return flat
     }
 
