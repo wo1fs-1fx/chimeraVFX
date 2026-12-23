@@ -298,7 +298,12 @@ public enum Effects {
         let by = Read.change(name) ?? Read.degree(name)?.times ?? 1
         // (A tool that changes nothing yet has nothing to be more or less of.)
         if by != 1, idle.contains(d.id), now == nil, given.isEmpty { return nil }
-        if by != 1, !idle.contains(d.id), Finder.pick(name, d.allParams) == nil, let s = measured(name, by < 1, d) { return read([s.id: .string(name)], "") }
+        if by != 1, !idle.contains(d.id), Finder.pick(name, d.allParams) == nil, let s = measured(name, by < 1, d) {
+            // (The fewer steps are left and the nearer its threshold is to 0 dB, the stronger it is. What goes both ways from 0 has no “more” that others could read.)
+            let was = (now?[s.id]?.value ?? s.def).number, isTurned = s.id == "steps" || s.id == "threshold" && was < 0
+            if s.id == "steps" || Read.change(name) != nil && s.def.number != 0 && s.range?.lowerBound ?? 0 < 0 && !Op.words(name).contains(where: { ["higher", "lower"].contains($0) }) { return read([s.id: .number((was * (isTurned ? 1 / by : by)).rounded())]) }
+            return read([s.id: .string(name)], "")
+        }
         if Settings.isColor(.string(name)), case let colors = d.params.filter({ $0.kind == .color }), colors.count == 1 { return read([colors[0].id: .string(name)], "“\(d.name)” has no preset “\(name)”, so it was read as its color, “\(colors[0].id)”.") }
         if let r = much(name, d).flatMap({ read($0) }) ?? counted(name, d).flatMap({ read($0) }) { return r }
         if let s = Style.settings(name, of: d, now: now), var r = read(s.values) {
@@ -420,6 +425,8 @@ public enum Effects {
         // “Strong vignette” is a vignette and how much of it, and so is “vignette, strong”.
         return list.reduce(into: []) { all, w in
             if let i = all.indices.last, all[i].preset == nil, w.settings.isEmpty, Read.degree(w.name) != nil { all[i].preset = w.name; return }
+            // (For a song “a little warmth” is the preset of that name, and no color.)
+            if Words.preset(w.name, [.audio]) != nil, let on = try? call.finder(call.project()).clips(), on.allSatisfy({ $0.kind == .audio }) { all.append(w); return }
             let p = parted(w.name, w.preset ?? (list.count == 1 && call.op.arg("preset") != nil ? call["preset"]?.text : nil), [.filter, .audio, .generator], call)
             // “A bit warmer” and “more contrast, less color” are values of the tool for colors.
             if Words.known(p.name, [.filter, .audio]) == nil, Words.place(p.name, except: "") == nil, let d = EffectRegistry.shared["colorAdjust"], let v = grade(p.name, d) {

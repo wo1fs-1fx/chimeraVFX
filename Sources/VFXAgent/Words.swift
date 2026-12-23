@@ -116,7 +116,7 @@ enum Words {
         voiceIsolation: remove noise, noise removal, noise reduction, reduce noise, denoise, denoiser, background noise, remove background noise, hiss, hum, noise, isolate voice, isolation, clean up, clean up voice, clean voice, clean audio
         voiceIsolation Without the Voice: karaoke, remove vocals, instrumental, remove voice, vocal remover
         voiceBoost: voice, voice enhance, enhance voice, speech, podcast, studio voice, louder, better voice
-        equalizer: eq
+        equalizer: eq, treble
         equalizer Bass Boost: bass, more bass, bass booster
         compressor: limiter, compression, compress
         robot: robot voice, vocoder
@@ -137,7 +137,8 @@ enum Words {
         echo: echo sound, delay
         pan8D: 8d, 8d audio
         pitch: pitch shift
-        pitch.semitones=4: nightcore
+        pitch.semitones=4: nightcore, higher pitch, pitch up, higher voice
+        pitch.semitones=-4: lower pitch, pitch down
         pitch Deep: deep voice, deeper, low voice
         pitch Chipmunk: high voice, squeaky
         tapeWobble: wow and flutter, tape
