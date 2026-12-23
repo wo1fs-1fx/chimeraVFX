@@ -368,6 +368,16 @@ import VFXRender
         b.ok(["op": "fit_media", "clip": "c5", "style": "crop"])
         #expect(try b.clip("c5").fit == .fill && !b.comp.clips.contains(where: \.blursBars))
         #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do: all clips on the main lane fill the frame"))
+        // Neither do words, nor a picture that was made smaller.
+        let text = b.ok(["op": "add_text", "text": "Hello"]).clip
+        b.no(["op": "fit_media", "clip": .string("\(song), \(text)")], "\(text) “Hello” is none. To make it bigger or smaller: set {\"clip\": \"\(text)\", \"set\": {\"scale\": \"<percent>\"}}")
+        b.ok(["op": "set", "clip": "c1", "set": ["scale": 40, "position": "top right"]])
+        let small = b.ok(["op": "fit_media", "clip": "all"]).message
+        #expect(small == #"Nothing was changed: c1 “beach” was made smaller or moved, and so it doesn't fill the frame. To let it fill it: set {"clip": "c1", "set": {"position": "center", "scale": 100}}."#)
+        b.ok(["op": "set", "clip": "c1", "set": ["position": "center", "scale": 100]])
+        let all = b.ok(["op": "fit_media", "clip": "all"]).message
+        #expect(all.contains("c1 “beach”") && all.contains(" fill the frame already.") && !all.contains(song) && !all.contains(text), "\(all)")
+        #expect(try Bench.trip().ok(["op": "fit_media"]).message == "Nothing to do: there is no clip on the main lane.")
     }
 
     // MARK: Pictures as numbers

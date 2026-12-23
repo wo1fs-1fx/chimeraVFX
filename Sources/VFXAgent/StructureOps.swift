@@ -435,6 +435,9 @@ enum Structure {
             // (The clips first: those inside a group are found there.)
             let named = try call.has("clip") ? f.editable() : nil, c = f.comp, all = named ?? c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
             if let named, !named.isEmpty, named.allSatisfy({ $0.kind == .audio }) { throw CommandError("\(Finder.some(named)) \(named.count == 1 ? "is" : "are") only heard, so there is no picture to fit.") }
+            if let named, !named.isEmpty, named.allSatisfy({ [.audio, .text, .shape, .null].contains($0.kind) }), case let seen = named.filter({ $0.kind != .audio }) {
+                throw CommandError("fit_media is for pictures that leave a part of the frame black, and \(Finder.some(seen)) \(seen.count == 1 ? "is" : "are") none. To make \(seen.count == 1 ? "it" : "them") bigger or smaller: \(Show.call("set", ["clip": .string(seen.map(\.id).joined(separator: ", ")), "set": ["scale": "<percent>"]])).")
+            }
             return (all, all.filter { hasBars($0, f.project, c) || style == "crop" && isCropped($0, f.project, c) && $0.props["position"] == nil })
         }
         // What is cropped is looked at first: changes may run on the main thread, which has no time for that.
@@ -448,7 +451,15 @@ enum Structure {
                 list = all.filter { isCropped($0, p, c) }
                 for i in list.indices { list[i].fit = .fit; Edits.change(list[i].id, c.id, in: &p) { $0.fit = .fit } }
             }
-            idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
+            // (A picture that was made smaller has the shape of the frame, and doesn't fill it all the same.)
+            let pics = all.filter { [.video, .image, .comp].contains($0.kind) && !Timeline.isGap($0) }, one = pics.count == 1, small = pics.filter { k in
+                Sizing.box(k, p, c, at: k.start + k.duration / 2).map { b in max(b.min.x, -b.max.x) > c.size.x * -0.48 || max(b.min.y, -b.max.y) > c.size.y * -0.48 } ?? false
+            }
+            let blurs = style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : ""
+            idle = all.isEmpty ? "Nothing to do: \(c.clips.contains { $0.lane == 0 } ? "what lies on the main lane is locked" : "there is no clip on the main lane")."
+                : !list.isEmpty ? "Nothing to do: all of these clips have a background already.\(blurs)"
+                : small.isEmpty ? "Nothing to do: \(asked && !pics.isEmpty ? "\(Finder.some(pics)) \(one ? "fills" : "fill")" : "all clips on the main lane fill") the frame already.\(blurs)"
+                : "Nothing was changed: \(Finder.some(small)) \(small.count == 1 ? "was" : "were") made smaller or moved, and so \(small.count == 1 ? "it doesn't" : "they don't") fill the frame. To let \(small.count == 1 ? "it" : "them") fill it: \(Show.call("set", ["clip": .string(small.map(\.id).joined(separator: ", ")), "set": ["scale": 100, "position": "center"]]))."
             var done: [ID] = []
             for k in list {
                 if style == "crop" {
@@ -466,7 +477,7 @@ enum Structure {
             return ((done, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
-        if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.\(style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : "")") }
+        if k.isEmpty { return CommandResult(idle) }
         return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now: the effect “fillBars” (\(Show.made(k.map { x in (x.id, x.effects.filter { $0.type == "fillBars" }.map(\.id)) }))), with the settings blur, light, color and zoom.", data: ["clip": .str(done.first), "clips": .list(done)])
     }
 }
