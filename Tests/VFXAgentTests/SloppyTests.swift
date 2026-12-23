@@ -593,6 +593,10 @@ import VFXCore
         b.ok(["op": "remove_glow", "clip": "c1"])
         #expect(try b.clip("c1").effects.map(\.type) == ["vignette"])
         for w in ["reset_timeline", "wipe_timeline"] { b.no(["op": .string(w)], #"delete_clips {"clip": "all"}"#) }
+        // What is reset is still there, and what is cleared can be what was put on the clip.
+        for w in ["reset_all", "clear_all"] { b.no(["op": .string(w), "clip": "c1"], "Nothing was deleted: “\(w)” can mean c1", #"remove_effect {"clip": "c1", "effect": "all"}"#, #"To delete the clip: delete_clips {"clip": "c1"}"#) }
+        b.no(["op": "reset_all", "clip": "all"], "or only what was put on them", #"To delete the clips: delete_clips {"clip": "all"}"#)
+        #expect(b.ok(["op": "delete_all", "clip": "texts"]).message.hasPrefix("Deleted "))
     }
 
     /// "move_text", "hide_captions": the name says what kind of clip is meant. The only one is taken, else it is asked, and a video that has nothing to do with it stays.

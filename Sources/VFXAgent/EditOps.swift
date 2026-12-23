@@ -233,7 +233,7 @@ enum Editing {
         let own = f.comp.clips.filter { k in k.kind == .audio && k.link != nil && clips.contains { $0.link == k.link } }
         if clips.allSatisfy({ $0.kind == .video || $0.kind == .comp }), let s = way(["audio", "sound", "sounds"], "sound", own.isEmpty ? "set" : "delete_clips", own.isEmpty ? ["clip": clip, "set": ["muted": true]] : ["clip": .string(own.map(\.id).joined(separator: ", "))]) { return s }
         return way(["effect", "effects", "filter", "filters"], "effects", "remove_effect", ["clip": clip, "effect": "all"]) ?? way(["transition", "transitions"], "transitions", "remove_transition", ["clip": clip])
-            ?? way(["animation", "animations", "keyframe", "keyframes"], "movement", "clear_animation", ["clip": clip]) ?? way(["mask", "masks"], "masks", "remove_mask", ["clip": clip])
+            ?? way(["animation", "animations", "keyframe", "keyframes", "movement"], "movement", "clear_animation", ["clip": clip]) ?? way(["mask", "masks"], "masks", "remove_mask", ["clip": clip])
     }
 
     /// What says beside “clip”, or instead of it, which clips are meant. The most exact comes first.
