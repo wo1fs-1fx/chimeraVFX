@@ -401,6 +401,8 @@ import VFXCore
         b.ok(["op": "add_clip", "media": "song", "end": "end"])
         let k = b.ok(["op": "add_text", "text": "Hey", "at": "beat 5", "duration": 1]).clip
         #expect(try abs(b.clip(k).start - 2) < 0.05 && b.comp.markers.isEmpty)
+        // Who only looks hears it as well.
+        #expect(b.ok(["op": "read_project", "from": "beat 5", "to": "beat 6"]).message.contains("“Hey”"))
         b.ok(["op": "analyze_media", "media": "song", "find": "markers"])
         #expect(try b.comp.markers.count > 15)
     }
