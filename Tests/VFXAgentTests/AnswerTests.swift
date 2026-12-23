@@ -459,6 +459,7 @@ import VFXRender
         // One that is on alone leaves the others out.
         b.ok(["op": "delete_clips", "clip": "c6"]); b.ok(["op": "set", "clip": .string(over), "set": ["enabled": true, "solo": true]])
         let alone = b.ok(["op": "check", "quick": true]).message
+        #expect(alone.contains("- There, but not heard: \(song) “song” (muted)."), "\(alone)")
         #expect(alone.contains("- Pictures on other lanes: \(over) “Solid”") && alone.contains(" (only \(over) is seen, because of “solo”)"), "\(alone)")
     }
 
@@ -511,5 +512,17 @@ import VFXRender
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)
         #expect(try r.message.contains(" to \(place) (") && FileManager.default.contentsOfDirectory(atPath: place).count == 3 && String(contentsOf: notes, encoding: .utf8) == "Mine", "\(r.all)")
+        // The same call again replaces those and nothing else; without “overwrite” they stay, too. An empty folder is taken as it is.
+        #expect(b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.2, "overwrite": true]).data["file"]?.text == place)
+        #expect(b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1]).data["file"]?.text == place + " 2")
+        // Frames from another day are only replaced by their own name.
+        let old = folder.appendingPathComponent("Trip frames 2").path, new = try Bench.colors()
+        let kept = new.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true])
+        #expect(kept.data["file"]?.text == place + " 3" && kept.warnings.contains { $0.contains("To replace it: export_video {") && $0.contains("\"file\": \"\(place)\"") }, "\(kept.all)")
+        #expect(new.ok(["op": "export_video", "file": .string(old), "format": "png", "to": 0.1, "overwrite": true]).data["file"]?.text?.hasSuffix("/Trip frames 2") == true)
+        let empty = b.folder.appendingPathComponent("empty")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        let e = b.ok(["op": "export_video", "file": .string(empty.path), "format": "png", "to": 0.1])
+        #expect(try e.warnings.isEmpty && FileManager.default.contentsOfDirectory(atPath: empty.path).count == 3 && FileManager.default.contentsOfDirectory(atPath: folder.path).count == 4, "\(e.all)")
     }
 }

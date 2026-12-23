@@ -25,18 +25,14 @@ enum Contents {
         if !all.isEmpty { out.append("Over everything: \(some(all) { "\($0.label) \(Show.span($0))\(done($0, c, ends.clips[$0.id] ?? []))" })") }
         let words = places.flatMap(words), captions = places.flatMap(\.seen).filter { $0.notes == Structure.note }
         out.append("Words: \(words.isEmpty && captions.isEmpty ? "none" : (words.isEmpty ? [] : [some(words.sorted { $0.at < $1.at }, \.text)]).joined() + (captions.isEmpty ? "" : "\(words.isEmpty ? "" : ", and ")\(Read.count(captions.count, "caption"))"))")
-        let heard = places.filter(\.isHeard).flatMap { q -> [(clip: Clip, place: Place)] in
-            let alone = q.on.contains { $0.solo && $0.kind.hasAudio }
-            return q.on.filter { p.isHeard($0, in: q.comp) && (!alone || $0.solo) }.map { ($0, q) }
-        }
-        let sounds = heard.filter { $0.clip.kind == .audio }, own = heard.filter { $0.clip.kind == .video && !isSilent($0.clip) }
+        let heard = places.flatMap { q in q.on.filter { q.isHeard($0, p) }.map { (clip: $0, place: q) } }, sounds = heard.filter { $0.clip.kind == .audio }, own = heard.filter { $0.clip.kind == .video && !isSilent($0.clip) }
         out.append("Music and other sounds: \(sounds.isEmpty ? "none" : some(sounds) { "\($0.clip.label)\($0.place.name) \(Show.span($0.clip))\(sound($0.clip, p, $0.place.comp))" })\(own.isEmpty ? "" : "\(sounds.isEmpty ? ", only" : ", and") what \(own.count > 4 ? Read.count(own.count, "video") : Read.list(own.map(\.clip.id))) recorded")")
         // (What is there without being seen was added a second time.)
-        let lost = places.flatMap { q -> [String] in
-            let list = q.comp.clips.filter { q.lost[$0.id] != nil }, why = list.reduce(into: [String]()) { a, k in if let w = q.lost[k.id], !a.contains(w) { a.append(w) } }
-            return why.map { w in "\(Finder.some(list.filter { q.lost[$0.id] == w }, 5))\(q.name) (\(w))" }
+        func lost(_ q: Place, _ why: [ID: String]) -> [String] {
+            let list = q.comp.clips.filter { why[$0.id] != nil }, reasons = list.compactMap { why[$0.id] }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            return reasons.map { w in "\(Finder.some(list.filter { why[$0.id] == w }, 5))\(q.name) (\(w))" }
         }
-        if !lost.isEmpty { out.append("There, but not seen or heard: \(some(lost) { $0 })") }
+        for (how, list) in [("seen", places.flatMap { lost($0, $0.unseen) }), ("heard", places.flatMap { lost($0, $0.unheard) })] where !list.isEmpty { out.append("There, but not \(how): \(some(list) { $0 })") }
         return out.map { "- \($0)." }.joined(separator: "\n")
     }
 
@@ -44,42 +40,46 @@ enum Contents {
     private struct Place {
         var group: Clip?
         let comp: Comp
-        /// All that isn't switched off, and why nothing can be seen or heard of others.
-        let on: [Clip], lost: [ID: String]
+        /// All that isn't switched off.
+        let on: [Clip]
         var isSeen = true, isHeard = true
-        var seen: [Clip] { isSeen ? on.filter { lost[$0.id] == nil } : [] }
+        /// Why a clip isn't seen, and why a sound isn't heard (or a group with one in it).
+        private(set) var unseen: [ID: String] = [:], unheard: [ID: String] = [:]
+        var seen: [Clip] { isSeen ? on.filter { unseen[$0.id] == nil } : [] }
         var name: String { group.map { " in \($0.label)" } ?? "" }
-    }
 
-    /// Clips that nothing is seen or heard of, and why.
-    private static func lost(_ c: Comp) -> [ID: String] {
-        let solo = c.clips.filter { $0.enabled && $0.solo }, seen = solo.first { $0.kind.isVisual }, heard = solo.first { $0.kind.hasAudio }
-        var out: [ID: String] = [:]
-        for k in c.clips where k.kind != .null && !Timeline.isGap(k) {
-            let lane = c.lane(k.lane), sound = k.kind == .audio
-            if !k.enabled { out[k.id] = "switched off" } else if sound ? k.muted || lane.muted : lane.hidden { out[k.id] = sound && k.muted ? "muted" : "\(Show.lane(k.lane)) is \(sound ? "muted" : "hidden")" }
-            else if !k.solo, let one = sound ? heard : seen { out[k.id] = "only \(one.id) is \(sound ? "heard" : "seen"), because of “solo”" }
+        init(_ p: Project, _ comp: Comp, _ on: [Clip], in group: Clip? = nil, isSeen: Bool = true, isHeard: Bool = true) {
+            (self.comp, self.on, self.group, self.isSeen, self.isHeard) = (comp, on, group, isSeen, isHeard)
+            let solo = comp.clips.filter { $0.enabled && $0.solo }, mattes = Set(comp.clips.compactMap { $0.matte?.clip })
+            func only(_ l: [Clip], _ how: String) -> String? { l.isEmpty ? nil : "only \(Read.list(l.map(\.id))) \(l.count == 1 ? "is" : "are") \(how), because of “solo”" }
+            let see = only(solo.filter(\.kind.isVisual), "seen"), hear = only(solo.filter(\.kind.hasAudio), "heard")
+            for k in comp.clips where k.kind != .null && !Timeline.isGap(k) && !mattes.contains(k.id) {
+                let lane = comp.lane(k.lane)
+                if k.kind != .audio { unseen[k.id] = !k.enabled ? "switched off" : lane.hidden ? "\(Show.lane(k.lane)) is hidden" : k.solo ? nil : see }
+                if k.kind == .audio || k.kind == .comp && k.enabled && p.comp(k.comp)?.clips.contains(where: { $0.kind == .audio }) ?? false { unheard[k.id] = !k.enabled ? "switched off" : k.muted ? "muted" : lane.muted ? "\(Show.lane(k.lane)) is muted" : k.solo ? nil : hear }
+            }
         }
-        return out
+
+        func isHeard(_ k: Clip, _ p: Project) -> Bool { isHeard && p.isHeard(k, in: comp) && (k.solo || !comp.clips.contains { $0.enabled && $0.solo && $0.kind.hasAudio }) }
     }
 
     /// The timeline first, then every group on it and in those.
     private static func places(_ p: Project, _ c: Comp) -> [Place] {
         func on(_ c: Comp) -> [Clip] { c.clips.filter { $0.enabled && !Timeline.isGap($0) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) } }
-        var out = [Place(comp: c, on: on(c), lost: lost(c))], i = 0
+        var out = [Place(p, c, on(c))], i = 0
         while i < out.count, out.count < 200 {
             let at = out[i]
             for k in at.on where k.kind == .comp {
                 guard let x = p.comp(k.comp), !out.contains(where: { $0.group?.id == k.id }) else { continue }
                 let plain = !k.reversed && !k.hasTimeCurve && k.speed > 0
-                out.append(Place(group: k, comp: x, on: on(x).compactMap { y in
+                out.append(Place(p, x, on(x).compactMap { y in
                     let a = plain ? k.start + (y.start - k.sourceIn) / k.speed : k.start, b = plain ? a + y.duration / k.speed : k.end, from = max(a, k.start), to = min(b, k.end)
                     guard to > from + 1e-6 else { return nil }
                     var y = y
                     y.speed *= k.speed; y.sourceIn += (from - a) * y.speed
                     (y.start, y.duration) = (from, to - from)
                     return y
-                }, lost: lost(x), isSeen: at.isSeen && at.lost[k.id] == nil, isHeard: at.isHeard && p.isHeard(k, in: at.comp) && !isSilent(k)))
+                }, in: k, isSeen: at.isSeen && at.unseen[k.id] == nil, isHeard: at.isHeard(k, p) && !isSilent(k)))
             }
             i += 1
         }
