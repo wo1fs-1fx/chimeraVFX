@@ -46,7 +46,7 @@ import VFXRender
     /// Words with a price come out the same in a batch as alone, whatever they are sent as. “$1 off” had the id of a clip in it, and “$5.99” was no step.
     @Test func aPriceIsNoStep() throws {
         let first: JSON = ["op": "set", "clip": "c1", "opacity": 50], calls: [JSON] = [
-            ["op": "set", "clip": "c6", "set": ["content": "$1 off"]], ["op": "set", "clip": "c6", "set": ["newText": "$5.99"]], ["op": "set", "clip": "c6", "property": "text", "value": "$1"], ["op": "set", "clip": "c6", "set": #"{"text": "$1 off"}"#], ["op": "set_text", "clip": "c6", "to": "$1 off"],
+            ["op": "set", "clip": "c6", "set": ["content": "$1 off"]], ["op": "set", "clip": "c6", "set": ["newText": "$5.99"]], ["op": "set", "clip": "c6", "property": "text", "value": "$1"], ["op": "set", "clip": "c6", "set": #"{"text": "$1 off"}"#], ["op": "set_text", "clip": "c6", "to": "$1 off"], ["op": "set_text", "content": "$1"], ["op": "replace_text", "with": "$1"],
             ["op": "add_text", "message": "$1", "at": 3], ["op": "add_title", "title": "$5.99 Deals"], ["op": "add_title", "title": "Clean Line", "headline": "Only $1", "subtitle": "$9.99"], ["op": "add_markers", "markers": [["time": 1, "title": "$1 off"]]],
             ["op": "add_captions", "captions": [["start": 0, "end": 1, "content": "$1 off"], [1, 2, "$1"]]], ["op": "add_captions", "captions": "1\n00:00:00,500 --> 00:00:01,900\nOnly $1\n"],
         ]
