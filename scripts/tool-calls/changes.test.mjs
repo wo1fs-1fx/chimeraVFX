@@ -63,9 +63,14 @@ test('everything else is told', () => {
     [(_, clips, p) => { p.comps[0].width = 1080 }, 'its width is 1080 and was 1920'],
     [(_, clips, p) => { p.media.push({ id: 'm3', name: 'zebra' }) }, 'the file “zebra” was added'],
     [(_, clips, p) => { p.media[0].path = '/films/hills.mp4' }, 'the file “coast” is another one'],
+    [({ coast }) => { coast.props = { scale: { value: [-100, 100] } } }, '“coast”: mirrored true (0–6 s)'],
     [({ coast }) => { coast.masks = [{ shape: 'ellipse' }] }, '“coast”: masks [{"shape":"ellipse"}] (0–6 s)'],
   ]
   for (const [edit, ...expected] of other) assert.deepEqual(told(edit).sort(), expected.sort(), String(edit))
+  // A place in the frame is two numbers.
+  const placed = (x, y) => [project(({ hello }) => { hello.props.position = [x, y] })]
+  assert.deepEqual(changes(placed(0, 180), placed(0, 180)), [])
+  assert.deepEqual(changes(placed(0, 180), placed(0, -180)), ['“Hello”: position [0,-180] (1–4 s)'])
   assert.deepEqual(changes([project()], [project(), { ...project(), id: 'mine', name: 'Mine' }]), ['there is another project, “Mine”'])
   assert.deepEqual(changes([project()], []), ['the project “Trip” is gone'])
 })

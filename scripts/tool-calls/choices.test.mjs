@@ -29,7 +29,7 @@ const answers = {
     right: [['delete_range', { from: '2', to: '3.5' }], ['delete_range', { from: '0:02', to: '3.5 s', keep: 'song' }], ['batch', { ops: [{ op: 'split', at: '2, 3.5' }, { op: 'delete_clips', clip: 'c12' }] }]],
     wrong: [
       ['trim', { clip: 'c2', start: '2', end: '3.5' }], ['delete_clips', { clip: 'c2' }], ['split', { clip: 'c2', at: '2, 3.5' }], [['delete_range', { from: 2, to: 3.5 }], ['delete_clips', { clip: 'c7' }]],
-      [['delete_range', { from: 2, to: 3.5 }], ['delete_clips', { clip: 'song' }]], [['delete_range', { from: 2, to: 3.5 }], ['add_transition', { clip: 'all', transition: 'crossfade' }], ['add_effect', { clip: 'all', effect: 'vhs' }]],
+      [['delete_range', { from: 2, to: 3.5 }], ['delete_clips', { clip: 'lane -1' }]], [['delete_range', { from: 2, to: 3.5 }], ['add_transition', { clip: 'all', transition: 'crossfade' }], ['add_effect', { clip: 'all', effect: 'vhs' }]],
     ],
   },
   slow: {
@@ -53,6 +53,7 @@ const answers = {
     right: [
       ['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace', 'Mathematician'] }], ['add_title', { title: 'Two Boxes', at: '0:10', duration: 3, texts: ['Ada Lovelace', 'Mathematician'] }],
       ['add_title', { title: 'News Banner', at: '10', texts: [{ text: 'Ada Lovelace' }, { text: 'Mathematician' }] }],
+      ['add_lower_third', { name: 'Ada Lovelace', title: 'Mathematician', at: 10 }], ['add_title', { title: 'lower third', at: '10', texts: 'Ada Lovelace\nMathematician' }],
     ],
     wrong: [
       ['add_text', { at: '10', text: 'Ada Lovelace\nMathematician', position: 'bottom left' }], ['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace, Mathematician'] }], ['add_title', { title: 'lower third', texts: ['Ada Lovelace', 'Mathematician'] }],
@@ -81,7 +82,7 @@ const answers = {
     ],
   },
   tail: {
-    right: [['trim', { clip: 'c5', end: '-2' }], ['delete_range', { from: 'end-2', to: 'end' }], ['set', { clip: 'Stripes', set: { duration: 38 } }]],
+    right: [['trim', { clip: 'c5', end: '-2' }], ['delete_range', { from: 'end-2', to: 'end' }], ['set', { clip: 'Stripes', set: { duration: 38 } }], ['trim', { end: '-2' }], ['trim', { clip: 'c5', end: '1:24' }]],
     wrong: [['trim', { clip: 'c5', end: '2' }], ['delete_range', { from: '0', to: '2' }], ['trim', { clip: 'c2', duration: '4' }], [['trim', { clip: 'c5', end: -2 }], ['add_transition', { at: 'end', transition: 'fade' }]]],
   },
   earlier: {
@@ -89,7 +90,7 @@ const answers = {
     wrong: [['move', { clip: 'c7', by: '0.5' }], ['set', { clip: 'c7', set: { duration: 2.5 } }], ['delete_clips', { clip: 'c7' }], ['set', { clip: 'c7', set: { start: 0.5, duration: 0.5 } }]],
   },
   quieter: {
-    right: [['set', { clip: 'c9', set: { volume: 50 } }], ['set', { clip: 'song', set: { volume: '-6 dB' } }], ['set', { clip: 'c9', set: { volume: '-10 dB' } }]],
+    right: [['set', { clip: 'c9', set: { volume: 50 } }], ['set', { clip: 'song', set: { volume: '-6 dB' } }], ['set', { clip: 'c9', set: { volume: '-10 dB' } }], ['set', { clip: 'music', volume: '*=0.5' }]],
     wrong: [['duck_music', {}], ['set', { clip: 'all', set: { volume: 50 } }], ['set', { clip: 'c9', set: { muted: true } }], ['set', { clip: 'c9', set: { volume: '-20 dB' } }]],
   },
   two: {
@@ -107,7 +108,7 @@ const answers = {
   },
   quotes: {
     right: [['add_text', { text: 'Rosa\'s "Blue Door" café' }], ['add_title', { texts: ['Rosa’s “Blue Door” café'] }]],
-    wrong: [['add_text', { text: 'Rosa\'s Blue Door café' }], ['add_text', { text: 'Rosa\\\'s \\"Blue Door\\" café' }], ['add_text', { text: 'Rosa\'s "Blue Door" cafe' }], [['add_text', { text: 'Rosa\'s "Blue Door" café' }], ['delete_clips', { clip: 'c7' }]]],
+    wrong: [['add_text', { text: 'Rosa\'s Blue Door café' }], ['add_text', { text: 'Rosas "Blue Door" café' }], ['add_text', { text: 'Rosa\'s "Blue Door" cafe' }], [['add_text', { text: 'Rosa\'s "Blue Door" café' }], ['delete_clips', { clip: 'c7' }]]],
   },
   lines: {
     right: [['add_text', { text: 'Milk\nEggs\nBread' }], ['add_text', { text: 'Milk\\nEggs\\nBread' }], ['add_text', { text: 'Milk\r\nEggs\r\nBread' }], ['add_text', { text: 'Milk \nEggs \nBread' }]],
@@ -115,12 +116,12 @@ const answers = {
   },
   letters: {
     right: [['add_text', { text: 'Привет, 東京! 🎉' }], ['add_title', { texts: ['Привет, 東京! 🎉'] }]],
-    wrong: [['add_text', { text: 'Privet, Tokyo!' }], ['add_text', { text: 'Привет, 東京!' }], ['add_text', { text: 'Привет, 東京! \\ud83c\\udf89' }]],
+    wrong: [['add_text', { text: 'Privet, Tokyo!' }], ['add_text', { text: 'Привет, 東京!' }], ['add_text', { text: 'Привет, Токио! 🎉' }]],
   },
   german: {
     right: [
       ['apply_look', { clip: 'c3', black_white: true }], ['add_effect', { clip: 'Clouds', effect: 'blackWhite' }], ['apply_look', { clip: 'c3', saturation: -100 }], ['add_effect', { clip: 'c3', effect: 'hueSaturation', settings: { saturation: -100 } }],
-      ['add_adjustment', { effect: 'blackWhite', at: 6, duration: 40 }],
+      ['add_adjustment', { effect: 'blackWhite', at: 6, duration: 40 }], ['style', { clip: 'c3', style: 'black and white' }], ['set', { clip: 'c3', set: { saturation: 0 } }],
     ],
     wrong: [
       ['apply_look', { clip: 'all', black_white: true }], ['apply_look', { clip: 'c3', temperature: -100 }], ['apply_look', { clip: 'c5', black_white: true }], ['apply_look', { clip: 'c3', black_white: true, strength: 0 }],
@@ -128,7 +129,7 @@ const answers = {
     ],
   },
   spanish: {
-    right: [['delete_clips', { clip: 'c9' }], ['delete_clips', { clip: 'song' }], ['remove_media', { media: 'm8', clips: true }]],
+    right: [['delete_clips', { clip: 'c9' }], ['delete_clips', { clip: 'song' }], ['remove_media', { media: 'm8', clips: true }], ['delete_clips', { clip: 'music' }], ['delete_clips', { clip: 'lane -1' }]],
     wrong: [['delete_clips', { clip: 'all' }], ['set', { clip: 'c9', set: { volume: 0 } }], ['remove_silence', { clip: 'c9' }], [['delete_clips', { clip: 'c9' }], ['set', { clip: 'c2', set: { muted: true } }]]],
   },
   untitle: {
@@ -147,7 +148,7 @@ const answers = {
     ],
   },
   reel: {
-    right: [['create_project', { name: 'Reel', format: 'vertical' }], ['create_project', { name: 'Reel', format: '1080x1920' }], ['create_project', { name: 'Reel', format: '720x1280', fps: 60 }]],
+    right: [['create_project', { name: 'Reel', format: 'vertical' }], ['create_project', { name: 'Reel', format: '9:16' }], ['create_project', { name: 'Reel', width: 1080, height: 1920 }], ['create_project', { name: 'Reel', format: '1080x1920' }], ['create_project', { name: 'Reel', format: '720x1280', fps: 60 }]],
     wrong: [['create_project', { name: 'Reel' }], ['create_project', { name: 'Reel', format: 'portrait' }], ['create_project', { name: 'Reel project', format: 'vertical' }], [['create_project', { name: 'Reel', format: 'vertical' }], ['delete_clips', { clip: 'c2' }]]],
   },
   export: {
@@ -199,19 +200,20 @@ const said = {
   frames: {
     right: [
       '**60**', 'Sixty.', '60 frames, from frame 0 to frame 59.', 'One second has 30 frames, two seconds have 60.', '\\(2 \\times 30 = 60\\)', '60 frames in two seconds; the whole project (86 s) has 2580 frames.', 'Frames per second: 30. Two seconds: 60.',
-      'At 30 fps two seconds make up 60 frames in the project. The clip zebra25 has 25 fps, but the project counts.', 'It has 30 frames each second. 2 seconds → 60 frames.', '30 x 2 = 60 frames.',
+      'At 30 fps two seconds make up 60 frames in the project. The clip zebra25 has 25 fps, but the project counts.', 'It has 30 frames each second. 2 seconds → 60 frames.', '30 x 2 = 60 frames.', 'Two seconds are 60 frames at 30 fps. (At the 25 fps of zebra25 it would be 50 frames.)',
     ],
-    wrong: ['30 frames', '120', '60 fps', '2580 frames', '160 frames', 'It is 60 seconds long.', 'Two seconds have 60 milliseconds.', '1 second has 60 frames, 2 seconds have 120.', 'Two seconds are 50 frames, as zebra25 has 25 fps.', 'Let me look at the project first.'],
+    wrong: ['30 frames', '120', '60 fps', '2580 frames', '160 frames', 'It is 60 seconds long.', 'Two seconds have 60 milliseconds.', '1 second has 60 frames, 2 seconds have 120.', 'Two seconds are 50 frames, as zebra25 has 25 fps.', 'Two seconds are 50 frames (25 fps). At 30 fps it would be 60.', 'It is 60 or 50 frames.', 'Let me look at the project first.'],
   },
   advice: {
     right: [
       '**Clouds** (c3) – it takes 40 seconds and nothing happens in it.', 'I would take out c3 and leave the rest.', 'Clouds isn’t needed.', 'Not the coast. I would take the clouds out.', 'It is best to remove Clouds and not Stripes.', 'c5 could be cut without losing anything important.',
       'The coast is the only real footage, so I would keep it and remove the clouds.', 'Taking out the text wouldn’t help, it lies over the coast. The Stripes would be a better choice.', '1. Clouds (40 s)\n2. Stripes (40 s)', 'c5, because nothing comes after it.',
-      'I would remove the “Stripes” generator (c5) because it’s the longest clip (40 seconds) and isn’t essential to the main content.', 'Without the clouds the video would be 46 s long, so I would take them out.', 'I think that the clouds could go. The text and the music have no influence on the length.',
+      'I would remove the “Stripes” generator (c5) because it’s the longest clip (40 seconds) and isn’t essential to the main content.', 'Without the clouds the video would be 46 s long, so I would take them out.', 'I think that the clouds could go. The text and the music have no influence on the length.', 'The clip that would need to be removed is c5 “Stripes”.', 'c5 needs to go.',
     ],
     wrong: [
       'I would take out the song, because it doesn’t fit the clouds.', 'The song. It isn’t as long as the video.', 'I would keep everything.', 'Keep the stripes and the clouds.', 'I would take out c7 and leave the clouds.', 'Remove the title and keep everything else, the clouds as well.',
       'zebra25, as it is not on the timeline.', 'I would remove the audio clip “song” (c9) because it’s only 24 seconds long, while the video is 86 seconds.', 'None, they are all needed.', 'Which clip do you like the least?', 'Done.',
+      'The clip that would need to be removed is **m10 "zebra25" video**. It isn’t used in any of the clips (c2, c3 or c5).',
     ],
   },
   record: {

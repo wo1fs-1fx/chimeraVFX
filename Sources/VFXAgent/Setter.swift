@@ -25,7 +25,10 @@ struct Setter {
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
-        for id in ids {
+        // To another lane those of the main lane go first, from its end: without its first clip the others close up, and all of them came to lie at 0.
+        let lanes = ids.count > 1 && all.contains { ["lane", "track", "layer"].contains(Easing.key($0.name)) }
+        let row = lanes ? p.comp(comp).map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains).reversed() } ?? [] : []
+        for id in row + ids.filter({ !row.contains($0) }) {
             var changes: [String] = []
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
@@ -66,6 +69,7 @@ struct Setter {
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
+        if row.count > 1 { out.sort { (ids.firstIndex(of: $0.0) ?? ids.count) < (ids.firstIndex(of: $1.0) ?? ids.count) } }
         // “The title” is off when all of it is: its boxes and lines stayed behind.
         let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
         if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
@@ -76,7 +80,8 @@ struct Setter {
                 }
             }
         }
-        if out.isEmpty, let e = failures.first?.error ?? unfit.first?.error { throw e }
+        // (What others of them have, and had already, is no mistake.)
+        if out.isEmpty, let e = failures.first?.error ?? unfit.first(where: { !took.contains($0.name) })?.error { throw e }
         // (What none of them has was dropped without a word.)
         for u in unfit where !took.contains(u.name) {
             let near = (u.error as? UnknownProperty).map { e in "None of these clips has “\(u.name)”, so it was ignored.\(e.near.map { " Did you mean “\($0)”?" } ?? "")" }
@@ -155,7 +160,7 @@ struct Setter {
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
-        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
+        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old)
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
             // (The keyframes of a scale are for both of its sides.)
@@ -165,14 +170,15 @@ struct Setter {
         let was = prop
         prop.keys = []
         prop.value = new
-        if prop == was { return nil }
+        // (As they are saved: 80% of the height is 108.00000000000001 before that.)
+        if prop == was || JSON.from(prop) == JSON.from(was) { return nil }
         Edits.change(id, comp, in: &p) { x in
             slot.set(prop, in: &x)
             if slot.spec.id == "text", slot.owner == .clip { x.says(new.text, before: old.text) }
         }
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”"
             // (An arrow stands for a movement: “scale 100% → 120%” was taken for the zoom that had been asked for.)
-            : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time (it was \(slot.show(old)))" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+            : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time\(was.keys.isEmpty ? " (it was \(slot.show(old)))" : "")" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
     }
 
     /// "glow.enabled": an effect of the clip goes off and on, and stays on it.
@@ -257,6 +263,7 @@ struct Setter {
         }
         func lane(_ j: JSON) throws -> Int {
             guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            if n != k.lane { try Finder.open(n, c, p) }
             return n
         }
         switch key {
@@ -281,10 +288,14 @@ struct Setter {
             guard let s = v.text?.lowercased(), let n = Palette.names.first(where: { $0 == s }) ?? ["red": "brick", "purple": "violet", "blue": "ice", "yellow": "amber", "orange": "amber", "pink": "rose", "gray": "slate", "grey": "slate"][s] else {
                 throw CommandError("“\(name)” is the color of the clip on the timeline: \(Read.list(Palette.names, "or")). To color the picture use an effect or a look (apply_look).")
             }
+            if Easing.key(name) == "color" { call.warn("“label” is the color of the clip on the timeline; nobody sees it in the video. To color the picture use an effect or a look (apply_look).") }
             return change("label", k.color ?? "none", n) { $0.color = n }
         case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
-        case "locked", "lock": return try toggle("locked", k.locked) { $0.locked = $1 }
+        case "locked", "lock":
+            let t = try toggle("locked", k.locked) { $0.locked = $1 }
+            if p.comp(comp)?.clip(k.id)?.locked == false, c.lane(k.lane).locked { call.warn("\(Show.big(Show.lane(k.lane))) is locked, so \(k.id) still can't be changed. To unlock all of it: \(Finder.unlock(k.lane, c, p)).") }
+            return t
         case "muted", "mute":
             guard k.kind.hasAudio else { throw NotFor("\(k.label) is \(k.article) clip and has no sound.") }
             return try toggle("muted", k.muted) { $0.muted = $1 }
@@ -423,13 +434,20 @@ struct Setter {
             let known: Set<String> = ["color", "colour", "fill", "background", "opacity", "alpha", "padding", "margin", "radius", "round", "corner", "corners", "cornerradius", "borderradius", "enabled"]
             for n in o.keys.sorted() where !known.contains(Easing.key(n)) { call.warn("The box behind a text has no “\(n)”, so it was ignored. It has: color, opacity, padding, radius.") }
             return try each([("boxColor", .string(color.hex))] + [("boxPadding", part("padding", "margin")), ("boxRound", part("radius", "round", "corner", "corners", "cornerradius", "borderradius"))].compactMap { n, x in x.map { (n, $0) } })
-        case "flip", "mirror", "fliphorizontal", "flipvertical", "fliph", "flipv":
+        case "flip", "mirror", "mirrored", "fliphorizontal", "flipvertical", "fliph", "flipv":
             guard k.spec("scale") != nil else { return nil }
-            let s = k.prop("scale").value.point, word = Easing.key(v.text ?? "")
+            let q = k.prop("scale"), s = q.value.point, word = Easing.key(v.text ?? "")
             let up = key.hasSuffix("v") || key.hasSuffix("vertical") || word.hasPrefix("v") || word == "y", both = word == "both"
-            if !k.prop("scale").keys.isEmpty { return turned(k, v.bool == false ? nil : both ? [true, true] : [!up, up], in: &p) }
+            var sides = [!up, up || both]
+            // To flip is to turn round what is there. “Mirrored” says how it should be, so said twice it stays mirrored.
+            if key == "mirrored", v.bool != false {
+                let now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point)
+                sides = [sides[0] && now.reduce(0) { $0 + $1.x } >= 0, sides[1] && now.reduce(0) { $0 + $1.y } >= 0]
+                if !sides.contains(true) { return "" }
+            }
+            if !q.keys.isEmpty { return turned(k, v.bool == false ? nil : sides, in: &p) }
             if v.bool == false { return try each([("scale.x", .number(abs(s.x))), ("scale.y", .number(abs(s.y)))]) }
-            return try each((up ? [] : [("scale.x", .string("\(-s.x)%"))]) + (up || both ? [("scale.y", .string("\(-s.y)%"))] : []))
+            return try each((sides[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (sides[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
         case "width", "height", "w", "h":
             // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
             guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
@@ -546,7 +564,7 @@ struct Setter {
 
     /// Names that `set` has a use for, whatever kind of clip it is, in small letters.
     static let known = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.map { Easing.key($0.id) } + effects.keys + ["speed", "playbackspeed", "start", "starttime", "duration", "length", "name", "blend", "blendmode", "fit", "lane", "track", "muted", "locked", "enabled",
-                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
+                                   "visible", "parent", "crop", "flip", "mirrored", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
 
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
@@ -561,7 +579,9 @@ struct Setter {
         // "shadow": 1 only says that there should be one.
         let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
         if v.object == nil, !plain {
-            if number != nil { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            // (Also "low", "strong" and "warm".)
+            if number != nil || v.text.flatMap({ w in d.param(e.amount).map { Read.isAmount(w, $0) } }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            else if let w = v.text, !w.isEmpty, v.bool == nil { call.warn("“\(key)” takes a number here, so “\(w)” was ignored.") }
         }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
@@ -697,13 +717,27 @@ struct Setter {
         return "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(carried ? ", its movement goes along" : "")"
     }
 
+    /// Why a clip isn't on the lane that was named.
+    static func missed(_ lane: Int, _ was: Clip, _ now: Clip) -> String {
+        was.kind == .audio && lane >= 0 ? "Sounds stay on the lanes below the pictures, so \(now.id) is on lane \(now.lane)." : "Lane \(lane) has no room there, so \(now.id) went to lane \(now.lane)."
+    }
+
+    /// How many lanes some clips go, so that the first of them is on the one that was named. Below the main lane all of them have to be: one that got
+    /// into its row on the way would push the pictures apart.
+    static func lanes(_ clips: [Clip], _ first: Clip, to lane: Int, _ c: Comp) -> Int {
+        let seen = clips.filter { $0.kind != .audio }, own = Set(clips.map(\.id)), by = lane - first.lane
+        guard lane < 0, seen.contains(where: { $0.lane >= 0 && $0.lane + by >= 0 }), let top = seen.map(\.lane).max() else { return by }
+        func isTaken(_ d: Int) -> Bool { seen.contains { k in c.clips.contains { !own.contains($0.id) && $0.lane == k.lane + d && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 } } }
+        return stride(from: lane - top, to: -200, by: -1).first { !isTaken($0) } ?? lane - top
+    }
+
     /// Moves a clip, with what is linked to it, and says where it ended up. nil when it stayed.
     static func move(_ k: Clip, to t: Double, lane: Int?, except own: Set<ID> = [], _ call: Call, _ comp: ID, in p: inout Project) -> String? {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
-        if let lane, n.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(n.lane).") }
+        if let lane, n.lane != lane { call.warn(Setter.missed(lane, k, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }
         if n.start == k.start && n.lane == k.lane { return nil }
         return "moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(along))"

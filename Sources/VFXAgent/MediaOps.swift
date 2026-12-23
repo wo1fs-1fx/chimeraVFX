@@ -127,18 +127,22 @@ enum Media {
     /// What our lists say about a file behind its name: "video 1920×1080, 6 s long, 30 fps, silent, not on the timeline (sky, water)".
     private static let facts = #"^[ ,(–-]*(video|image|audio)\b( \d+[×x]\d+)?(,? ([\d.:]+( \([\d.]+ s\)| s)? long|[\d.]+ s\b|[\d.]+ fps|silent|\d+ bpm|\d+ shots?|not on the timeline|used \d+×))*( \((?![^()]*\bm\d+\b)([^()]|\([^()]*\))*\))*|^ \(on the timeline as [^()]*\)"#
 
+    private static let fact = #"^(\d[\d:. ()s]*long|[\d.]+ fps|silent|\d+ (bpm|shots?)|not on the timeline|used \d+×)$"#
+
     /// The ids, names and paths in what is to name media, however they are written: a list, one text with commas, “and” or line breaks, lines of our own
     /// lists, {"path": …}. What fits nothing stays in it, to be told.
     static func names(_ j: JSON, _ f: Finder, _ call: Call) -> [String] {
         let media = f.project.media, ids = Dictionary(media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let exact = Set(media.flatMap { [$0.id, $0.name, ($0.place as NSString).lastPathComponent] }.map { $0.lowercased() })
-        func trimmed(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: ",;").union(.whitespacesAndNewlines)).replacingOccurrences(of: #"^(and|&|\+)(\s+|$)|\s+(and|&|\+)$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
+        let called = media.map { m in (id: m.id, names: [m.name, (m.place as NSString).lastPathComponent].map { $0.lowercased() }) }, exact = Set(called.flatMap { $0.names + [$0.id.lowercased()] })
+        func trimmed(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: ",;").union(.whitespacesAndNewlines)).replacingOccurrences(of: #"^((and\s+)?then|and|plus|[&+|–*•-])(\s+|$)|\s+((and\s+)?then|and|plus|[&+|])$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
         func isPath(_ w: String) -> Bool { ["/", "~", "file://"].contains { w.hasPrefix($0) } }
         func ends(_ w: String) -> Bool { MediaProbe.kind(ending: (Tools.plain(w) as NSString).pathExtension) != nil }
         func isID(_ w: String) -> Bool { w.range(of: #"^[mMcC]\d+$"#, options: .regularExpression) != nil }
         /// One file, whatever signs are in its name.
-        func one(_ w: String) -> String? { [w, Tools.plain(w)].first { exact.contains($0.lowercased()) || !$0.isEmpty && FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) } }
+        func one(_ w: String) -> String? { [w, Tools.plain(w)].first { exact.contains($0.lowercased()) || $0.contains { $0.isLetter || $0.isNumber } && FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) } }
         func fits(_ w: String) -> Bool { one(w) != nil || isPath(Tools.plain(w)) && ends(w) || !f.item(w).isEmpty }
+        /// Whether that holds for the name of another file, in small letters.
+        func others(than m: MediaItem, _ test: (String) -> Bool) -> Bool { called.contains { $0.id != m.id && $0.names.contains { $0.utf8.count > 1 && test($0) } } }
         /// In the folder the other files came from. (Two of that name are told by who looks there again.)
         func isBeside(_ w: String) -> Bool { do { return try beside(Tools.plain(w), f.project, call) != nil } catch { return true } }
         /// "m1 and m2", "m1 m2", "m1–m3", "/a/x.mp4 /a/y.mp4": what can't be a single name.
@@ -149,15 +153,15 @@ enum Media {
                 let n = w.split { !$0.isNumber }.compactMap { Int($0) }, all = media.filter { m in isID(m.id) && Int(m.id.dropFirst()).map { $0 >= n.min()! && $0 <= n.max()! } ?? false }
                 return n.allSatisfy { ids["m\($0)"] != nil } ? all.map(\.id) : nil
             }
-            let parts = w.replacingOccurrences(of: #"\s+(and|&|\+)\s+|\s+(?=["'“‘]?(/|~/|file://))"#, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
+            let parts = w.replacingOccurrences(of: #"\s+(and|&|\+)\s+|\s+(?=["'“‘]?(/|~/|file://))"#, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n").map(trimmed)
             guard parts.count > 1, parts.allSatisfy({ several($0) != nil || fits($0) }) || parts.allSatisfy({ fits($0) || ends($0) }) && !isBeside(w) else { return nil }
             return parts.flatMap { several($0) ?? [one($0) ?? Tools.plain($0)] }
         }
         /// With commas between them, which names may have as well: as much as is one name stays one.
         func list(_ text: String) -> [String] {
             let s = trimmed(text)
-            guard !s.isEmpty else { return [] }
             if let w = one(s) { return [w] }
+            guard s.contains(where: { $0.isLetter || $0.isNumber }) else { return [] }
             // All of it is known, whatever stands between the names and in them: “Rome, Italy and salt and pepper” can be two.
             var all: [Range<String.Index>] = [], sure: [String] = [], from = s.startIndex
             while s.utf8.count < 40_000, let r = s.range(of: #"\s*[,;]\s*((and|&)\s+)?|\s+(and|&|\+)\s+"#, options: [.regularExpression, .caseInsensitive], range: from..<s.endIndex) { all.append(from..<r.lowerBound); from = r.upperBound }
@@ -178,7 +182,7 @@ enum Media {
                 if let more = sure.map({ [$0.1] }) ?? several(w) ?? (parts.count > 2000 || ends(w) || !f.item(w).isEmpty ? [Tools.plain(w)] : nil) { out += more; i += 1; continue }
                 // What isn't there goes on up to its ending: “/a/Rome, Italy.mp4”.
                 if let n = (i + 1..<max(last, i + 1)).first(where: { k in let p = trimmed(String(parts[k])); return isPath(p) || ends(p) || !f.item(p).isEmpty }), case let p = trimmed(String(parts[n])), !isPath(p), f.item(p).isEmpty { out.append(Tools.plain(join(n + 1))); i = n + 1; continue }
-                if parts.count == 1 || w.range(of: #"^(\d[\d:. ()s]*long|[\d.]+ fps|silent|\d+ (bpm|shots?)|not on the timeline|used \d+×)$"#, options: .regularExpression) == nil { out.append(Tools.plain(w)) }
+                if parts.count == 1 || w.range(of: fact, options: .regularExpression) == nil { out.append(Tools.plain(w)) }
                 i += 1
             }
             return out
@@ -190,21 +194,39 @@ enum Media {
             let lines = s.split(whereSeparator: \.isNewline).map(String.init)
             if lines.count > 1 { return lines.flatMap(text) }
             if s.utf8.count > 40_000 { return list(s) }
-            // "- m1 “coast”", "2. m2 “street”"
-            if let r = s.range(of: #"^([-*•–]|\d+[.)])\s+(?=[mM]\d+\b|["'“‘]?(/|~/|file://))"#, options: .regularExpression) { s = String(s[r.upperBound...]) }
-            // An id and the name behind it are one file, and what it is like says nothing new.
+            // (“m1 / m2”: a lone “/” is no path. It is the whole disk.)
+            s = s.replacingOccurrences(of: #"\s+/\s+"#, with: ", ", options: .regularExpression)
+            // "- m1 “coast”", "2. Rome, Italy"
+            if let r = s.range(of: #"^([-*•–]|\d+[.)])\s+(?=\S)"#, options: .regularExpression) { s = String(s[r.upperBound...]) }
+            // An id and the name beside it are one file, and what it is like says nothing new.
+            let how: String.CompareOptions = [.regularExpression, .caseInsensitive]
             var out: [String] = [], from = s.startIndex, at = s.startIndex
             while let r = s.range(of: #"(?<![\p{L}\p{N}/._-])[mM]\d+(?![\p{L}\p{N}/._-])"#, options: .regularExpression, range: at..<s.endIndex) {
                 at = r.upperBound
                 guard let m = ids[s[r].lowercased()] else { continue }
-                let name = [m.name, (m.place as NSString).lastPathComponent].map(NSRegularExpression.escapedPattern).joined(separator: "|")
-                if let n = s.range(of: #"^\s*[:=–—-]?\s*[“"„«‘'`(](\#(name))([”"“»’'`)]|$)"#, options: [.regularExpression, .caseInsensitive], range: at..<s.endIndex) { at = n.upperBound } else if s.range(of: #"^ (video|image|audio)\b"#, options: .regularExpression, range: at..<s.endIndex) == nil { continue }
-                out += list(String(s[from..<r.lowerBound])) + [m.id]
+                let name = [(m.place as NSString).lastPathComponent, m.name].map(NSRegularExpression.escapedPattern).joined(separator: "|"), lead = s.range(of: #"^\s*[:=–—-]?\s*"#, options: how, range: at..<s.endIndex)?.upperBound ?? at
+                var start = r.lowerBound
+                if let n = s.range(of: #"^[“"„«‘'`(](\#(name))([”"“»’'`)]|$)"#, options: how, range: lead..<s.endIndex) { at = n.upperBound }
+                // "m1 - Rome, Italy.mov". (“hills 2” is another one than “hills”.)
+                else if let n = s.range(of: #"^(\#(name))(?![\p{L}\p{N}])"#, options: how, range: lead..<s.endIndex), case let here = s[lead...].prefix(300).lowercased(), case let own = s[n].utf8.count, !others(than: m, { $0.utf8.count > own && here.hasPrefix($0) }) { at = n.upperBound }
+                // "Rome, Italy (m1)"
+                else if let n = s.range(of: #"(?<![\p{L}\p{N}])["'“‘`]?(\#(name))["'”’`]?\s*[(\[]$"#, options: how, range: (s.index(r.lowerBound, offsetBy: -300, limitedBy: from) ?? from)..<r.lowerBound) { (start, at) = (n.lowerBound, s.range(of: #"^[)\]]"#, options: how, range: at..<s.endIndex)?.upperBound ?? at) }
+                else if s.range(of: #"^ (video|image|audio)\b"#, options: .regularExpression, range: at..<s.endIndex) == nil { continue }
+                var head = trimmed(String(s[from..<start]))
+                // "the video m1 “coast”, song m2 “beat”": what it is, when that stands alone there and is no other file.
+                if let n = head.range(of: #"(?<!\S)(first\s+)?(the\s+)?(first|video|clip|file|image|photo|picture|song|sound|audio|music|media)$"#, options: how), case let word = head[n].lowercased(), !others(than: m, { $0 == word }) {
+                    let before = head[..<n.lowerBound].trimmingCharacters(in: .whitespaces)
+                    if before.isEmpty || trimmed(before) != before { head = before }
+                }
+                out += list(head)
+                out.append(m.id)
                 if let n = s.range(of: facts, options: .regularExpression, range: at..<s.endIndex) { at = n.upperBound }
                 for x in [" (\((m.place as NSString).lastPathComponent))", " MISSING: \(m.path)", " \(m.path)", " notes: \(m.notes ?? "")"] where s[at...].hasPrefix(x) { at = s.index(at, offsetBy: x.count) }
-                // Up to the next comma it is still about this one.
-                let end = s.range(of: #"[,;]|\s(and|&|\+)\s|\s(?=m\d+\b|/|~/|file://)"#, options: [.regularExpression, .caseInsensitive], range: at..<s.endIndex)?.lowerBound ?? s.endIndex, more = s[at..<end].trimmingCharacters(in: .whitespaces)
-                if more.contains(where: { $0.isLetter || $0.isNumber }) { call.warn("“\(more)” behind \(m.label) says nothing about which file it is, so it was left out.") }
+                // Up to the next comma it is still about this one, unless another file is in it.
+                let end = s.range(of: #"[,;]|\s(and|&|\+)\s|\s(?=m\d+\b|/|~/|file://)"#, options: how, range: at..<s.endIndex)?.lowerBound ?? s.endIndex, more = trimmed(String(s[at..<end])).trimmingCharacters(in: CharacterSet(charactersIn: " –—-")), small = more.lowercased()
+                func isWord(_ n: String) -> Bool { small.range(of: n).map { r in ![small[..<r.lowerBound].last, small[r.upperBound...].first].contains { $0.map { $0.isLetter || $0.isNumber } ?? false } } ?? false }
+                if !more.isEmpty, ends(more) || others(than: m, isWord) { (from, at) = (at, end); continue }
+                if more.contains(where: { $0.isLetter || $0.isNumber }), more.range(of: fact, options: .regularExpression) == nil { call.warn("“\(more)” behind \(m.label) says nothing about which file it is, so it was left out.") }
                 (at, from) = (end, end)
             }
             return out + list(String(s[from...]))
@@ -516,7 +538,11 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
-        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) {
+            // (Behind clips of the same files it would show all of them twice, so it takes their place.)
+            let there = Timeline.lane(0, of: p.mainComp).contains { $0.media != nil && $0.kind.isVisual }
+            said.append("To cut the videos to it\(there ? ", in place of the clips on the main lane" : ""): \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4, "replace": there ? true : .null])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))")
+        }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
             let f = try call.engine.tools.footage(of: new, project: p.id)

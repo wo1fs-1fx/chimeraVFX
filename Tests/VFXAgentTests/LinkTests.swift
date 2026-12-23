@@ -112,8 +112,8 @@ import VFXCore
         #expect(try b.clip("s").start == 3.5 && b.clip("b").start == 4)
         let gone = b.ok(["op": "delete_clips", "clip": "b"])
         let left = try b.comp.clips.map(\.id)
-        #expect(gone.warnings.contains { $0.contains("s “Clip s” was linked") } && left.contains("s"))
-        #expect(!b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("linked") })
+        #expect(gone.warnings.contains { $0.contains("s “Clip s” is the sound of what was deleted") } && left.contains("s"))
+        #expect(!b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("what was deleted") })
     }
 
     @Test func titlesStayWhole() throws {

@@ -186,6 +186,7 @@ import VFXRender
         b.ok(["op": "apply_look", "clip": "c2", "look": "Honey Hour"])
         let look = b.ok(["op": "set_effect", "clip": "c2", "effect": "chimeraFX", "settings": ["exposure": 15, "strength": 40]])
         #expect(look.message.contains("keeps the look “Honey Hour” at 40% with your changes") && look.message.contains("Exposure"), "\(look.all)")
+        #expect(b.ok(["op": "remove_effect", "clip": "all", "effect": ["glow", "vhs"]]).warnings == ["None of these clips has “vhs”."])
     }
 
     @Test func presetsAndSeveralAtOnce() throws {
@@ -238,6 +239,58 @@ import VFXRender
         b.ok(["op": "set_effect", "clip": "c5", "effect": "glow", "settings": ["amount": 90]])
         let old = b.k("c4").effects.last?.id ?? "", r = b.ok(copy)
         #expect(r.warnings.contains { $0.contains("had Glow (\(old)) already, and that one shows as well. To keep only the new one: remove_effect {\"project\": \"trip\", \"clip\": \"c4\", \"effect\": \"\(old)\"}") }, "\(r.all)")
+    }
+
+    /// The calls that stand in an answer, in their order.
+    private func calls(_ text: String) throws -> [JSON] {
+        try NSRegularExpression(pattern: #"([a-z_]+) (\{.*?\})(?=[.,]|$)"#).matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { m in
+            guard let n = Range(m.range(at: 1), in: text), let a = Range(m.range(at: 2), in: text), let o = (try? JSON.parse(String(text[a])))?.object else { return nil }
+            return .object(o.merging(["op": .string(String(text[n]))]) { a, _ in a })
+        }
+    }
+
+    /// They are sent as they stand there, so each has to change what the answer is about and nothing else.
+    @Test func theCallsOfTheAnswersWork() throws {
+        let b = try Bench.colors(), gray: JSON = ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]
+        // Undo takes back the step before, when this one changed nothing.
+        #expect(b.ok(gray).warnings.contains { $0.contains("undo, then add_effect") } && b.ok(gray).warnings == ["“VHS Tape” has no preset “black_white”, so its “saturation” is 0%: it has no colors."])
+        b.ok(["op": "batch", "ops": [gray, gray]])
+        // What was there before comes off by itself.
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs"])
+        for c in try calls(b.ok(["op": "set_effect", "clip": "c3", "effect": "vhs", "preset": "black and white"]).warnings[0]) { b.ok(c) }
+        #expect(b.k("c3").effects.map(\.type) == ["blackWhite"])
+        // The new one gets the preset, and not the other of its kind.
+        b.ok(["op": "add_effect", "clip": "c4", "effect": "vhs", "settings": ["noise": 77]])
+        for c in try calls(b.ok(["op": "add_effect", "clip": "c4", "effect": "vhs", "preset": "blorp", "called": "Second"]).warnings[0]) { b.ok(c) }
+        #expect(b.k("c4").effects.map { $0.params["wear"]?.value.number } == [nil, 35] && b.k("c4").effects[0].params["noise"]?.value.number == 77)
+        for c in try calls(b.ok(["op": "add_effect", "clip": "c1, c4", "effect": "vhs", "preset": "blorp", "called": "Third"]).warnings.filter { $0.contains("blorp") }.joined(separator: " ")) { b.ok(c) }
+        #expect(b.k("c4").effects.map { $0.params["wear"]?.value.number } == [nil, 35, 35] && b.k("c1").effects.map { $0.params["wear"]?.value.number } == [35])
+        // One thing to change, that each has: a sound has no “mix”.
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip
+        var tried = 0
+        for d in EffectRegistry.shared.all where d.stage != .shaky && (d.kind == .audio || d.kind == .filter && d.param("mix") == nil && d.id != "controls") {
+            let add: JSON = ["op": "add_effect", "clip": .string(d.kind == .audio ? song : "c5"), "effect": .string(d.id)]
+            guard b.run(add).ok, case let r = b.ok(add), let c = try calls(r.message).first else { continue }
+            #expect(r.message.hasPrefix("Nothing was added") && b.ok(c).message.contains("→"), "\(d.id): \(r.all)")
+            tried += 1
+        }
+        #expect(tried > 15)
+    }
+
+    /// Of several effects for several clips each is told what it got, and the same mask doesn't lie there twice.
+    @Test func whoHadWhat() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs"]); b.ok(["op": "add_effect", "clip": "c2", "effect": "glow"])
+        let r = b.ok(["op": "add_effect", "clip": "c1, c2", "effect": "vhs, glow"])
+        #expect(r.message.hasPrefix("Added Glow (") && r.message.contains(") to c1 “Solid” and VHS Tape (") && r.warnings == ["c1 “Solid” had VHS Tape already and c2 “Solid” had Glow already, so those weren't added again."], "\(r.all)")
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path)]), two = b.ok(["op": "add_effect", "clip": .string("\(song.clip), c5"), "effect": "vignette, reverb"])
+        #expect(two.warnings == ["\(b.k(song.clip).label) can't have Vignette and c5 “Solid” can't have Reverb."] && b.k("c5").effects.map(\.type) == ["vignette"], "\(two.all)")
+        let oval: JSON = ["op": "add_mask", "clip": "c3", "shape": "ellipse"], m = b.ok(oval).data["mask"]?.text ?? "", again = b.ok(oval)
+        #expect(again.message.hasPrefix("Nothing was added: c3 “Solid” has this mask already (\(m)). To change it: set_mask {") && b.k("c3").masks.count == 1, "\(again.all)")
+        for c in try calls(again.message) { b.ok(c) }
+        #expect(b.k("c3").masks[0].props["feather"]?.value.number == 60)
+        #expect(b.ok(["op": "add_mask", "clip": "c3, c4", "shape": "ellipse"]).message.contains("Added masks"))
+        #expect(b.ok(["op": "add_mask", "clip": "c4, c5", "shape": "ellipse"]).warnings.contains { $0.hasPrefix("c4 “Solid” had it already") } && b.k("c4").masks.count == 1 && b.k("c5").masks.count == 1)
     }
 
     @Test func shortcutsPutEffectsOn() throws {
@@ -296,7 +349,7 @@ import VFXRender
         b.ok(["op": "copy_effects", "from": "c1", "to": "c2", "effects": "chimeraFX"])
         #expect(try b.clip("c2").effects.map(\.type).suffix(2) == ["chimeraFX", "cinemaBars"] && b.clip("c2").effects.filter { $0.type == ChimeraFX.effect }.map { $0.params["look"] } == [e.params["look"]])
         b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
-        b.no(["op": "apply_look", "clip": "c1"], "list_looks")
+        b.no(["op": "apply_look", "clip": "c1"], #"list_effects {"kind": "looks"}"#)
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")
         // Named alone, a title is graded too.
         b.ok(["op": "apply_look", "clip": "c4", "look": ["exposure": 10, "grain": 20]])
@@ -349,6 +402,9 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c2", "effect": "blur"])
         b.ok(["op": "add_mask", "clip": "c2", "effect": "blur"])
         #expect(try b.clip("c2").effects.first?.mask == b.clip("c2").masks.first?.id)
+        // The only one of its shape needs no number.
+        b.ok(["op": "remove_mask", "clip": "c1", "shape": "circle"])
+        #expect(try b.clip("c1").masks.map(\.shape) == [.path])
         b.ok(["op": "remove_mask", "clip": "c1"])
         #expect(try b.clip("c1").masks.isEmpty)
         b.no(["op": "set_mask", "clip": "c1", "feather": 2], "no mask")
@@ -475,6 +531,9 @@ import VFXRender
             #expect(r.message.contains("“\(name)”") && r.warnings.contains { $0.contains("is called “Speed”, so this one is “\(name)”") } == (name != "Tempo"), "\(r.message) \(r.warnings)")
         }
         #expect(try b.clip("c3").effects.map(b.clip("c3").called) == ["Speed 3", "Speed", "Tempo"])
+        // Sent again with the same name it is the same one.
+        for _ in 1...2 { b.ok(["op": "add_effect", "clip": "c4", "effect": "glow", "called": "Shine"]) }
+        #expect(try b.clip("c4").effects.map(b.clip("c4").called) == ["Shine"])
         // Copied to another clip they go on reading each other, also by their ids, which are other ones there.
         let ids = try b.clip("c3").effects.map(\.id)
         b.ok(["op": "set_expression", "clip": "c3", "property": "Speed.slider", "expression": .string("effect(\"\(ids[0])\")(\"Slider\") + 1")])

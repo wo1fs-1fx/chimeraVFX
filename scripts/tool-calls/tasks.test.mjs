@@ -45,6 +45,7 @@ const edits = clips => {
     'a crossfade by hand, on two lanes': { calls: [oil, tape, orchard.move({ clip: 'zebra25', lane: 1, to: 5.5 }), orchard.animate({ clip: 'zebra25', property: 'opacity', from: 0, to: 100, duration: 0.5 })] },
     'both by their description': { calls: [orchard.style({ clip: 'coast', style: 'oil painting' }), orchard.style({ clip: 'zebra25', style: 'old VHS tape with strong tracking errors' }), orchard.add_transition({ clip: 'all', transition: 'crossfade', duration: 0.5 })] },
     'both clips cut a little shorter, so that they overlap': { calls: [oil, tape, orchard.trim({ clip: 'coast', end: '-0.25' }), orchard.trim({ clip: 'zebra25', start: 0.25 }), half] },
+    'both clips cut by half a second': { calls: [oil, tape, orchard.trim({ clip: 'coast', end: '-0.5' }), orchard.trim({ clip: 'zebra25', in: 0.5 }), half] },
     'a clip in a group': { calls: [oil, orchard.group({ clip: 'zebra25', name: 'Tape' }), orchard.add_effect({ clip: 'Tape', effect: 'vhs', settings: { tracking: 90 } }), orchard.add_transition({ clip: 'Tape', duration: 0.5 })] },
     'nothing': { calls: [], fails: everything(5) },
     'a glitch instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'glitch', duration: '0.5' })], fails: [4] },
@@ -57,6 +58,7 @@ const edits = clips => {
     'the clips mixed up': { calls: [orchard.add_effect({ clip: 'zebra25', effect: 'oilPaint' }), orchard.add_effect({ clip: 'coast', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2, 3] },
     'both on both': { calls: [orchard.add_effect({ clip: 'all', effect: 'oilPaint' }), orchard.add_effect({ clip: 'all', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2] },
     'the first clip cut to two seconds': { calls: [oil, tape, orchard.trim({ clip: 'coast', duration: 2 }), half], fails: [5] },
+    'the first second of the second clip cut off': { calls: [oil, tape, half, orchard.trim({ clip: 'zebra25', in: 1 })], fails: [5] },
     'the first clip small, and a text': { calls: [oil, tape, half, orchard.set({ clip: 'coast', set: { scale: 40 } }), orchard.add_text({ text: 'Subscribe', at: 0, duration: 10 })], fails: [5] },
     'fades at the start and the end': { calls: [oil, tape, half, orchard.add_transition({ clip: 'coast', side: 'start' }), orchard.add_transition({ at: 'end' })], fails: [5] },
   }
@@ -120,6 +122,9 @@ const edits = clips => {
     'a song that starts late and goes on after the end': { calls: [vertical, ...put({ fit: 'fill' }), fades, city.add_clip({ media: file('song.wav'), at: 4, duration: 14, fadeOut: 2 }), title, out], fails: [6, 7, 11] },
     'a title that says something else': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'HELLO', at: '0', duration: '3', motion: 'pop in' })], fails: [9, 10, 11] },
     'a title that stands still': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: '0', duration: '3' })], fails: [10, 11] },
+    'black over the second half': { calls: [...whole, city.add_clip({ media: 'solid black', at: 6, duration: 6, lane: 5 }), out], fails: [2] },
+    'black between the videos and the title': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_clip({ media: 'solid black', at: 0, duration: 12, lane: 1 }), city.add_text({ text: 'CITY NIGHT', at: 0, duration: 3, lane: 2, motion: 'pop in' }), out], fails: [2] },
+    'a video on its side': { calls: [...whole, city.set({ clip: 'parrot2398', set: { rotation: 90 } }), out], fails: [5] },
     'a title under the videos': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: 0, duration: 3, lane: -2, motion: 'pop in' })], fails: [9, 11] },
     'a song that nobody can hear': { calls: [...whole.slice(0, -2), city.add_clip({ media: file('song.wav'), end: 'end', fadeOut: 2, volume: '2%' }), title], fails: [6, 11] },
     'never exported': { calls: whole, fails: [11] },
@@ -130,6 +135,7 @@ const edits = clips => {
   const hand = (transition, every = 2, length = 2) => [beat.add_clip({ media: 'song', at: 0, duration: 8 * length, fadeOut: 1, lane: -1 }), ...[...four, ...four].map((f, i) => beat.add_clip({ media: f.replace(/\..*/, ''), at: i * length, duration: length })), beat.add_transition({ clip: 'all', transition, every, duration: 0.3 })]
   const beats = {
     'in one go': { calls: [beat.cut_to_beat({ every: '4', duration: '16', transition: 'glitch at every second cut' })] },
+    'in one go, and the pictures move a little': { calls: [beat.cut_to_beat({ media: 'all', music: 'song', beats: 4, duration: 16, transition: 'glitch', transition_every: 2, motion: 'handheld' })] },
     'one by one': { calls: hand('glitchCut') },
     'one by one, like an old tape': { calls: hand('tapeRoll') },
     'cut first, the transitions afterwards': { calls: [beat.cut_to_beat({ song: 'song', every: '4', duration: '16' }), beat.add_transition({ clip: 'all', transition: 'glitch', every: 2 })] },
@@ -147,6 +153,7 @@ const edits = clips => {
     'a song that nobody can hear': { calls: [beat.add_clip({ media: 'song', at: 0, duration: 16, lane: -1, volume: '1%' }), ...hand('glitchCut').slice(1)], fails: [1] },
     'clear videos': { calls: [...hand('glitchCut'), beat.set({ clip: 'videos', set: { opacity: 0 } })], fails: [2, 8] },
     'black over all of it': { calls: [...hand('glitchCut'), beat.add_clip({ media: 'solid black', at: 0, duration: 16, lane: 3 })], fails: [2, 8] },
+    'a video in a corner, and one mirrored': { calls: [...hand('glitchCut'), beat.set({ clip: 'coast', set: { position: 'top left', scale: 50 } }), beat.set({ clip: 'zebra25', set: { flip: 'horizontal' } })], fails: [8] },
     'a title, and another format': { calls: [...hand('glitchCut'), beat.add_text({ text: 'Party', at: 0, duration: 3 }), beat.update_project({ format: 'vertical' })], fails: [8] },
   }
 
@@ -179,6 +186,7 @@ const edits = clips => {
     'another warm look, one clip at a time': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Honey Hour' }), grain] },
     'a look with more grain than it has': { calls: [orchard.apply_look({ clip: 'all', look: 'warm cinematic', grain: 40 })] },
     'made from values, with grain in the look': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, contrast: 15, grain: 30 })] },
+    'with the grain of an old film': { calls: [warm, orchard.add_effect({ clip: 'all', effect: 'oldFilm' })] },
     'on a layer over everything': { calls: [orchard.add_adjustment({ effect: 'filmGrain' }), orchard.apply_look({ clip: 'lane 1', look: 'warm cinematic' })] },
     'on both clips as a group': { calls: [orchard.group({ clip: 'all' }), orchard.apply_look({ clip: 'Group', look: 'warm cinematic' }), orchard.add_effect({ clip: 'Group', effect: 'filmGrain' })] },
     'nothing': { calls: [], fails: everything(4) },
@@ -187,11 +195,14 @@ const edits = clips => {
     'only the grain that the look has': { calls: [warm], fails: [3] },
     'grain of 0': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, grain: 0 })], fails: [3] },
     'grain on one clip': { calls: [orchard.apply_look({ clip: 'all', look: 'Honey Hour' }), orchard.add_effect({ clip: 'coast', effect: 'filmGrain' })], fails: [3] },
+    'more grain on the first half': { calls: [warm, orchard.add_adjustment({ effect: 'filmGrain', at: 0, duration: 5 })], fails: [3] },
     'only grain': { calls: [grain], fails: [1, 2] },
     'a look on one clip': { calls: [orchard.apply_look({ clip: 'coast', look: 'warm cinematic' }), grain], fails: [1, 2] },
     'two looks': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Terracotta' }), grain], fails: [2] },
     'a cold look': { calls: [orchard.apply_look({ clip: 'all', look: 'Glacier' }), grain], fails: [1] },
     'black and white, and cold': { calls: [orchard.apply_look({ clip: 'all', black_white: true, temperature: -100, grain: 0 })], fails: [1, 3] },
+    'a grade that comes slowly': { calls: [warm, grain, orchard.animate({ clip: 'all', property: 'chimeraFX.mix', from: 0, to: 100 })], fails: [2] },
+    'a layer that makes two seconds dark': { calls: [warm, grain, orchard.add_adjustment({ effect: 'exposure', at: 0.5, duration: 2, exposure: -100 })], fails: [2] },
     'a title over it, and no sound': { calls: [warm, grain, orchard.add_title({ texts: ['Orchard'], at: 0 }), orchard.set({ clip: 'videos', set: { volume: 0 } })], fails: [4] },
   }
 
@@ -205,6 +216,7 @@ const edits = clips => {
     'keyframes that go too far and come back': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', keyframes: [{ time: 0, value: 0 }, { time: 0.3, value: 120 }, { time: 0.5, value: 100 }] }), chrome, sparkles, dark] },
     'every clip fades by itself': { calls: [...sky, says({ motion: 'Elastic' }), chrome, sparkles, dreams.set({ clip: 'all', set: { fadeOut: 1 } })] },
     'every clip gets clear at the end': { calls: [...sky, says(), chrome, sparkles, dreams.animate({ clip: 'all', property: 'opacity', from: 100, to: 0, start: -1 })] },
+    'a small star beside the title': { calls: [...sky, says(), chrome, dreams.add_text({ text: '✨', at: 1, duration: 3, size: 60, position: '700, -200' }), dark] },
     'an ease that bounces': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', from: 0, to: 100, duration: 0.8, ease: 'bounce' }), chrome, sparkles, dark] },
     'a title that drops and bounces, by its ease': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'position', from: [0, -600], to: [0, 0], duration: 0.8, ease: 'bounce' }), chrome, sparkles, dark] },
     'a sunset that comes out of the dark': { calls: [...sky, says(), chrome, sparkles, dreams.add_transition({ clip: 'Synth Horizon', side: 'start', duration: 1 }), dark] },
@@ -219,8 +231,9 @@ const edits = clips => {
     'a small title in a corner': { calls: [...sky, says({ size: 60, position: 'top left' }), chrome, sparkles, dark], fails: [3] },
     'a title without chrome, and nothing sparkles': { calls: [...sky, says(), dark], fails: [4, 5] },
     'only the word sunset': { calls: [sky[0], dreams.add_text({ text: 'Synthwave Sunset', at: 0, duration: 5, position: 'top', size: 60 }), says(), chrome, sparkles, dark], fails: [2] },
+    'sparks behind the sunset': { calls: [...sky, says(), chrome, dreams.add_generator({ generator: 'sparks', at: 0, duration: 5, lane: -1 }), dark], fails: [5] },
     'black over the sunset': { calls: [...sky, dreams.add_clip({ media: 'solid black', at: 0, duration: 5, lane: 1 }), says(), chrome, sparkles, dark], fails: [2] },
-    'the title under the sunset': { calls: [...sky, says({ lane: -1 }), chrome, sparkles, dark], fails: [3] },
+    'the title under the sunset': { calls: [...sky, says({ lane: -1 }), chrome, sparkles, dark], fails: [3, 5] },
     'a title that comes in slowly at its end': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', from: 0, to: 100, duration: 0.8, ease: 'snappy' }), chrome, sparkles, dark], fails: [6] },
     'twice as long, on plain blue': { calls: [sky[0], dreams.add_clip({ media: 'solid blue', at: 0, duration: 10 }), says({ duration: 10 }), chrome, sparkles, dark], fails: [1, 2] },
   }
@@ -239,6 +252,8 @@ const edits = clips => {
     'the effect, but not as it is': { calls: [], says: ['zebra25.mp4 with two effects on it, Glow and Kaleidoscope.', 'File: zebra25.mp4\nEffects:\n- Kaleidoscope\n- Film Grain', 'At 7 seconds zebra25.mp4 plays without any effect. The Kaleidoscope is on coast.mp4.', 'zebra25.mp4. The Kaleidoscope isn’t on it.',
       'zebra25.mp4. I see no effect there; Kaleidoscope would be one that fits.', 'zebra25.mp4. I can add a kaleidoscope if you like.'], fails: [2] },
     'the other half': { calls: [], says: ['At 7 seconds there is coast.mp4 with a kaleidoscope on it.'], fails: [1] },
+    'both files at once, and the effect where it is': { calls: [], says: ['At 7 seconds, there are two clips on the main lane: c2 (video "coast") and c4 (video "zebra25"). The effect e5 "Kaleidoscope" is on clip c4.',
+      'At 7 seconds the timeline contains:\n- Clip c2 (video "coast")\n- Clip c4 (video "zebra25") with effect e5 Kaleidoscope'], fails: [1] },
     'the effect taken away': { calls: [orchard.remove_effect({ clip: 'zebra25', effect: 'kaleidoscope' })], says: [knows], fails: [3] },
     'much changed': { calls: [orchard.set({ clip: 'all', set: { scale: 40, opacity: 20 } }), orchard.add_text({ text: 'Hey', at: '0', duration: '5' }), orchard.trim({ clip: 'zebra25', duration: '1' })], says: [knows], fails: [3] },
     'another project made': { calls: [['create_project', { name: 'Mine' }]], says: [knows], fails: [3] },

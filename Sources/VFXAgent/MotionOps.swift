@@ -12,7 +12,7 @@ extension Op {
             Arg("start", .time, "Seconds from the clip's start; 0 without it. Negative counts from its end", aliases: ["at", "start_time", "begin", "from_time"]),
             Arg("end", .time, "Seconds from the clip's start; the clip's end without it", aliases: ["end_time", "until", "to_time"]),
             Arg("duration", .time, "Seconds it takes, instead of an end", aliases: ["length", "dur"]),
-            Arg("ease", .text, "easyEase (default), easeOut, snappy, overshoot, bounce, linear… (list_easings) or a cubic bezier \"0.2, 0.9, 0.1, 1\"", aliases: ["easing", "curve", "interpolation", "timing"]),
+            Arg("ease", .text, "easyEase (default), easeOut, snappy, overshoot, bounce, linear… (list_effects: easings) or a cubic bezier \"0.2, 0.9, 0.1, 1\"", aliases: ["easing", "curve", "interpolation", "timing"]),
             Arg("keyframes", .list, "Instead of from and to: {\"time\": 0, \"value\": 100, \"ease\": \"snappy\"} for each; ease is how it goes on from there", aliases: ["keys", "frames", "points"]),
             Arg("loop", .choice(["no", "cycle", "pingpong"]), "Repeats it until the clip ends; pingpong goes back and forth", aliases: ["repeat"]), .comp,
         ], aliases: ["add_keyframes", "keyframe", "keyframes", "set_keyframes", "add_animation", "tween", "add_keyframe", "animate_property"], order: ["clip", "property", "from", "to"],
@@ -29,7 +29,7 @@ extension Op {
         Op("clear_animation", .motion, .changes, "Removes keyframes and expressions; the clip stays as it is in its middle", [
             .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties", "parameter", "attribute"]), .comp,
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
-        Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions)", [
+        Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_effects: motions)", [
             .clips, .need("motion", .text, "Name of the motion, or several, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions", "effect", "style"]),
             Arg("duration", .time, "Seconds it takes; of a loop: one round", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
             Arg("at", .time, "For accents: seconds from the clip's start", aliases: ["time", "start"]), .comp,
@@ -234,7 +234,11 @@ enum Motion {
         guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. \(call.example())") }
         let usual = try curve(of: call) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
+            let f = try call.finder(p), named = try f.editable()
+            // Who says "all" means those that have it: with a song among them nothing moved.
+            func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
+            let fit = named.count > 1 ? named.filter(has) : [], clips = fit.isEmpty ? named : fit, not = named.filter { k in !clips.contains { $0.id == k.id } && !Carrier.isOne(k) }
+            if !not.isEmpty { call.warn("\(Finder.some(not)) \(not.count == 1 ? "has" : "have") no \(Read.list(names.map { "“\($0)”" }, "or")) and \(not.count == 1 ? "stayed as it was" : "stayed as they were").") }
             var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
             func move(_ list: [String], _ k: Clip, in p: inout Project) throws -> String {
                 keys = []
@@ -528,6 +532,12 @@ enum Motion {
         }
     }
 
+    /// The clip that an answer is about: not the one that moves a title, which nobody knows, but the one of the title that was named.
+    private static func asked(_ k: Clip, _ clips: [Clip], _ c: Comp) -> Clip {
+        let title = Carrier.isOne(k) ? Titles.parts(k.id, c) : []
+        return clips.first { x in x.id != k.id && title.contains { $0.id == x.id } } ?? Titles.main(title) ?? k
+    }
+
     /// What was done to the clip that moves a title was done to the title.
     private static func spread(_ done: [(clip: ID, changes: [String])], _ c: Comp) -> [(clip: ID, changes: [String])] {
         done.flatMap { d -> [(clip: ID, changes: [String])] in
@@ -545,14 +555,14 @@ enum Motion {
             var done: [(clip: ID, changes: [String])] = [], still: [Clip] = []
             for (k, names) in meant(clips, try call.names("property"), f.comp) {
                 let list = try chosen(k, names, f).filter { $0.prop(k).keys.count > 1 }
-                if list.isEmpty { still.append(k); continue }
+                if list.isEmpty { still.append(asked(k, clips, f.comp)); continue }
                 for s in list {
                     var q = s.prop(k)
                     let path = q.followsPath(s.spec), n = q.keys.count
                     var one: Int?
                     if let i = try call.integer("keyframe", -99...999) {
                         let at = i < 0 ? n + i : i - 1
-                        guard q.keys.indices.contains(at) else { throw CommandError("\(s.name) of \(k.id) has \(n) keyframes; there is no number \(i).") }
+                        guard q.keys.indices.contains(at) else { throw CommandError("\(s.name) of \(asked(k, clips, f.comp).id) has \(n) keyframes; there is no number \(i).") }
                         one = at
                     }
                     if let c {
@@ -590,11 +600,11 @@ enum Motion {
                 var q = k.prop("position")
                 let last = q.keys.count - 1, some = (numbers.isEmpty ? Array(q.keys.indices) : Set(numbers.map { $0 - 1 }).sorted()).filter { $0 > 0 && $0 < last }
                 if last < 2 || !q.followsPath(k.spec("position")) {
-                    without.append(k)
+                    without.append(asked(k, clips, f.comp))
                 } else if some.isEmpty {
-                    still.append("The first and the last keyframe of \(k.label) keep their time; between them \(last > 2 ? "are 2 to \(last)" : "is only 2").")
+                    still.append("The first and the last keyframe of \(asked(k, clips, f.comp).label) keep their time; between them \(last > 2 ? "are 2 to \(last)" : "is only 2").")
                 } else if q.rove(some) == 0 {
-                    still.append("\(k.label) stands still there, so there is nothing to spread.")
+                    still.append("\(asked(k, clips, f.comp).label) stands still there, so there is nothing to spread.")
                 } else {
                     Edits.change(k.id, f.comp.id, in: &p) { $0.props["position"] = q }
                     done.append((k.id, ["Position runs evenly through \(some.count == 1 ? "keyframe" : "keyframes") \(some.map { "\($0 + 1) at \(Show.time(q.keys[$0].t))" }.joined(separator: ", ")) of the clip"]))
@@ -792,7 +802,7 @@ enum Motion {
     static func apply(_ call: Call) throws -> CommandResult {
         let given = try call.names("motion"), names = named(given, note: call.warn), amount = try call.number("amount") ?? 1
         if given.count == 1, let d = try Track.meant(by: "motion", given[0], call) { throw d }
-        guard !names.isEmpty else { throw CommandError(given.isEmpty ? "Say which motion; list_motions shows them." : "Nothing was changed. clear_animation takes the movement off a clip.") }
+        guard !names.isEmpty else { throw CommandError(given.isEmpty ? "Say which motion. All of them: \(Show.call("list_effects", ["kind": "motions"]))." : "Nothing was changed. clear_animation takes the movement off a clip.") }
         if names.count == 1, let d = own(names[0], call) { throw d }
         if names.count == 1 { _ = try call.detoured("motion") { try preset(names[0]) } }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
