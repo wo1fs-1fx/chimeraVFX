@@ -66,6 +66,9 @@ final class ExportQueue {
     var hasFailed: Bool { finished.contains { if case .failed = $0.state { return true }; return false } }
     var finished: [Job] { jobs.filter { switch $0.state { case .done, .failed: return true; default: return false } } }
 
+    /// Whether an export that isn't over needs a project, and the files that lie beside it.
+    func needs(_ id: ID) -> Bool { (running + waiting).contains { $0.project.id == id } }
+
     func add(_ project: Project, comp: ID, _ settings: ExportSettings, to url: URL) {
         jobs.append(Job(project, comp, settings, url))
         // No other export takes the name meanwhile.

@@ -66,6 +66,7 @@ final class AppHost: CommandHost, @unchecked Sendable {
 
     @discardableResult func remove(_ id: ID, who: String) throws -> ProjectStore.Removed {
         if onMain({ model?.project?.id == id }) { throw CommandError("“\(id)” is open in the app right now. Ask the person to close it first, or show another project.") }
+        if onMain({ model?.exports.needs(id) == true }) { throw CommandError("“\(id)” is being exported in the app and needs its files until that is done. Try again then.") }
         let r = try store.remove(id)
         onMain { model?.start.removed(r, by: who) }
         return r

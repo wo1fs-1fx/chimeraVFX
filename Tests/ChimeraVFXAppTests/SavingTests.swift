@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 import VFXAgent
 import VFXCore
+import VFXRender
 @testable import ChimeraVFXApp
 
 /// Nothing that was made gets lost: closing, quitting, other programs, slow disks.
@@ -276,6 +277,26 @@ struct SavingTests {
         try #require(m.toast?.buttons.first).run()
         #expect(await ModelBench.until { m.store.exists(other) })
         #expect(try ModelBench.file(other).name == "Precious")
+    }
+
+    /// What a person exports needs its project until that is over, whoever wants to throw it away.
+    @Test func whatIsBeingExportedStays() async throws {
+        let m = try ModelBench.open(), film = try ModelBench.saved("Film", m.store) { $0.mainComp.clips = [.plain("a", 0, 1)] }, host = AppHost(m)
+        m.start.reload()
+        #expect(await ModelBench.until { m.start.all?.contains { $0.id == film.id } == true })
+        var small = ExportSettings()
+        (small.width, small.height) = (320, 180)
+        // (All of this in one go: the export ends when the main thread has time for it.)
+        m.exports.add(film, comp: film.main, small, to: ModelBench.home.appendingPathComponent("film.mp4"))
+        #expect { try host.remove(film.id, who: "Robot") } throws: { $0.localizedDescription.contains("is being exported in the app and needs its files") }
+        m.start.askToTrash(film.id)
+        #expect(m.panels.question == nil && m.toast?.text == "“Film” is being exported and needs its files until that’s done.")
+        #expect(await ModelBench.until { !m.exports.needs(film.id) })
+        #expect(m.exports.finished.count == 1 && !m.exports.hasFailed && m.store.exists(film.id))
+        m.start.askToTrash(film.id)
+        #expect(m.panels.question != nil)
+        _ = try host.remove(film.id, who: "Robot")
+        #expect(!m.store.exists(film.id))
     }
 
     /// The file of a project was damaged while the app was closed: it shows, with why, and the last version opens.

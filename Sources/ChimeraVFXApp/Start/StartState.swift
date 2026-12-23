@@ -192,6 +192,7 @@ final class StartState {
 
     func askToTrash(_ id: ID) {
         guard let name = all?.first(where: { $0.id == id })?.name ?? broken.first(where: { $0.id == id })?.name else { return }
+        if model?.exports.needs(id) == true { model?.say("“\(name)” is being exported and needs its files until that’s done.", bad: true); return }
         model?.panels.question = Question(title: "Move “\(name)” to the Trash?", text: "The videos, pictures and sound it uses stay where they are.", button: "Move to Trash", danger: true) { [weak self] in self?.trash(id) }
     }
 
