@@ -234,7 +234,11 @@ enum Motion {
         guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. \(call.example())") }
         let usual = try curve(of: call) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
+            let f = try call.finder(p), named = try f.editable()
+            // Who says "all" means those that have it: with a song among them nothing moved.
+            func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
+            let fit = named.count > 1 ? named.filter(has) : [], clips = fit.isEmpty ? named : fit, not = named.filter { k in !clips.contains { $0.id == k.id } && !Carrier.isOne(k) }
+            if !not.isEmpty { call.warn("\(Finder.some(not)) \(not.count == 1 ? "has" : "have") no \(Read.list(names.map { "“\($0)”" }, "or")) and \(not.count == 1 ? "stayed as it was" : "stayed as they were").") }
             var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
             func move(_ list: [String], _ k: Clip, in p: inout Project) throws -> String {
                 keys = []

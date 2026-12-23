@@ -82,8 +82,8 @@ public struct TitleUse: Sendable {
         start = from; duration = long; made = best.parts; place = best.place; likeness = best.likeness
     }
 
-    /// A line without letters, for designs. (A word joiner: it has no width and isn't a space.)
-    fileprivate static let nothing = "\u{2060}"
+    /// A line without letters, for designs. (A word joiner: it has no width and isn't a space.) At the end of a text it says that this is one piece.
+    static let nothing = "\u{2060}"
     private static func plain(_ s: String) -> String { s.replacingOccurrences(of: nothing, with: "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The parts of a title with these words. Without the words of a line everything looks as if it had been left out. But its text is
@@ -132,9 +132,11 @@ public struct TitleUse: Sendable {
 
     /// Call this after every change to a project, with the project as it was before. Where somebody typed other words into a title, or
     /// took a line of it away, or gave the frame another size, the rest of the title follows. What belongs to a line without words is hidden
-    /// until there are some again. With `edges` that is so for a start or an end that was dragged, too. Gives the clips that changed for all that.
+    /// until there are some again. With `edges` that is so for a start or an end that was dragged, too. Without `lines` a text that is gone was cut away
+    /// with its time, and the rest stays as it is; without `timed` it does when anything of it would come or go at another moment. Gives the clips that
+    /// changed for all that.
     @discardableResult
-    public static func follow(from before: Project, to after: inout Project, edges: Bool = false) -> [ID] {
+    public static func follow(from before: Project, to after: inout Project, edges: Bool = false, lines: Bool = true, timed: Bool = true) -> [ID] {
         var changed: [ID] = []
         for now in after.comps {
             guard let old = before.comp(now.id), old.clips != now.clips || old.size != now.size else { continue }
@@ -144,11 +146,17 @@ public struct TitleUse: Sendable {
             var done: Set<ID> = []
             for (n, k) in old.clips.enumerated() where k.kind == .text && !done.contains(k.id) {
                 let i = n < now.clips.count && now.clips[n].id == k.id ? n : at[k.id]
-                guard framed || i.map({ now.clips[$0].props != k.props && now.clips[$0].says(after: k) != k.says }) ?? (k.link != nil), let use = find(k.id, in: old) else { continue }
+                guard framed || i.map({ now.clips[$0].props != k.props && now.clips[$0].says(after: k) != k.says }) ?? (lines && k.link != nil), let use = find(k.id, in: old) else { continue }
                 done.formUnion(use.clips)
                 let left = use.was.compactMapValues { c in at[c.id].map { now.clips[$0] } }, texts = use.plan.read(left, use.texts.count, over: use.was)
                 guard framed || texts != use.texts, texts.contains(where: { $0 != nil }) else { continue }
                 let typed = Set(left.filter { part, k in use.was[part].map { k.says(after: $0) != $0.says } ?? true }.map(\.value.id))
+                if !framed, typed.isEmpty, !use.closes(texts, timed: timed, now) {
+                    // Only what belonged to the line goes.
+                    let idle = use.belongings(of: Set(use.clips.filter { at[$0] == nil })).filter { i in at[i].map { !now.isLocked(now.clips[$0]) } ?? false }
+                    if !idle.isEmpty { Timeline.remove(Set(idle), comp: now.id, in: &after) }
+                    continue
+                }
                 changed += use.rebuild(texts, use.color, typed: typed, turns: use.plan.closed(left), in: &after, now.id)
             }
             // (Where clips are new, something was cut in two: each half goes on as it was.)
@@ -160,6 +168,29 @@ public struct TitleUse: Sendable {
             }
         }
         return changed
+    }
+
+    /// What it would be with these words, at the time it has now.
+    private func with(_ texts: [String?]) -> [String: Clip] { TitleUse.design(preset, plan, texts, .init(comp: comp, start: start, duration: duration, color: color == Board.purple ? nil : color)) }
+
+    /// What belongs to texts of it that go alone, like the box of a line: the design has no use for it without them.
+    public func belongings(of gone: Set<ID>) -> [ID] {
+        let left = was.filter { !gone.contains($0.value.id) }, texts = plan.read(left, self.texts.count)
+        guard plan.pieces == nil, texts != self.texts, texts.contains(where: { $0 != nil }), case let next = with(texts) else { return [] }
+        return left.filter { made[$0.key] != nil && next[$0.key] == nil }.map(\.value.id)
+    }
+
+    /// Whether the rest can be laid out anew when a line is gone. When it was cut in time it can't: a part of it would move away from the others.
+    private func closes(_ texts: [String?], timed: Bool, _ c: Comp) -> Bool {
+        if plan.pieces != nil { return timed }
+        if !timed, clips.contains(where: { c.clip($0).map(c.isLocked) ?? false }) { return false }
+        func alike(_ a: Prop, _ b: Prop) -> Bool { a.keys.count == b.keys.count && zip(a.keys, b.keys).allSatisfy { abs($0.t - $1.t) < .sameTime } }
+        let next = with(texts)
+        return was.allSatisfy { part, k in
+            guard let b = made[part], let n = next[part], case let then = place.moved(n, like: k) else { return true }
+            guard k.sameSpan(b), timed || n.sameSpan(b) else { return false }
+            return place.moved(b, like: k).props.allSatisfy { id, q in q.keys.isEmpty || q.isLike(then.prop(id)) || q.isLike(k.prop(id)) && (timed || alike(q, then.prop(id))) }
+        }
     }
 
     /// After somebody dragged the start or the end of one of its clips: the title begins or ends as much earlier or later, and is laid out anew
@@ -471,6 +502,8 @@ private struct Plan: Sendable {
         if let f = pieces, f < count {
             let list = Plan.inTurn(parts.filter { $0.value.kind == .text })
             out[f] = list.isEmpty ? nil : list.map { $0.value.says.isEmpty ? TitleUse.nothing : $0.value.says.replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\n")
+            // (Alone it would be cut up into its words.)
+            if list.count == 1, let s = out[f], Letter.words(in: s).count > 1 { out[f] = s + TitleUse.nothing }
         }
         // The two columns of the credits are one field.
         if let roles = parts["Roles"], let names = parts["Names"], let f = fields["Names"], f < count { out[f] = TitleMotion.rows(roles: roles.says, names: names.says) }

@@ -215,6 +215,14 @@ final class FrameStore: @unchecked Sendable {
         DecodedFrame.flush()
     }
 
+    /// Forgets all pictures, so they are decoded anew. Who is using one still has it.
+    func renew() {
+        lock.lock()
+        for (owner, own) in frames { for i in own.keys { remove(owner, i) } }
+        lock.unlock()
+        DecodedFrame.flush()
+    }
+
     /// Ends decoders nobody has used for some seconds, and forgets pictures nobody has looked at for minutes.
     func tidy(decoders: Double = 6, pictures: Double = 120) {
         lock.lock()

@@ -845,6 +845,20 @@ private let library: Void = EffectLibrary.install()
         Timeline.remove([words[1].id], comp: "main", in: &p)
         TitleUse.follow(from: before, to: &p)
         #expect(Self.title(p).map(\.id) == [words[0].id, words[2].id, words[3].id] && Self.off(p, t, ["Less\nmore\nclay"]).isEmpty, "\(Self.off(p, t, ["Less\nmore\nclay"]).prefix(4))")
+        // What was cut away with its time is no line that somebody took out. And the one that is left alone isn't cut up into its words.
+        for id in ["wordSlam", "scaleRush", "stackedLines"] {
+            let t = try #require(PresetRegistry.shared.title(id))
+            var p = try Self.add(t, ["Rome, 1962\nSummer again"])
+            func says() -> [String] { Self.title(p).map { $0.prop("text").value.text } }
+            let before = p, last = try #require(Self.title(p).first { $0.prop("text").value.text == "Summer again" })
+            Timeline.remove([last.id], comp: "main", in: &p)
+            let cut = p.comps[0].clips
+            #expect(TitleUse.follow(from: before, to: &p, lines: false).isEmpty && p.comps[0].clips == cut)
+            TitleUse.follow(from: before, to: &p)
+            #expect(says() == ["Rome, 1962"], "\(id): \(says())")
+            try Self.change(Self.title(p)[0], &p) { $0.props["text"] = "Rome, 1963 again" }
+            #expect(says() == ["Rome, 1963 again"], "\(id): \(says())")
+        }
         // Where words overlap they alternate between two lanes. They still do, and one that is locked isn't written over.
         let rush = try #require(PresetRegistry.shared.title("scaleRush"))
         for locked in [false, true] {

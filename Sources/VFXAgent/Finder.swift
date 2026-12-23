@@ -379,6 +379,9 @@ final class Finder {
 
     private func number(_ id: ID) -> Int { Int(id.drop { !$0.isNumber }) ?? -1 }
 
+    /// "c5", "c5, c6", ["c5", "c6"]: clips by their ids, and nothing else.
+    static func ids(_ j: JSON?) -> [ID]? { (j.map(Call.unpacked)?.strings).flatMap { l in !l.isEmpty && l.allSatisfy { $0.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil } ? l : nil } }
+
     /// Whether an argument that a command doesn't have names a clip, for what is put over it.
     static func isClip(_ arg: String) -> Bool { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key(arg)) }
 
@@ -724,8 +727,16 @@ final class Finder {
         // A look is known by its own name, and by the word it was found with.
         if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
-        return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
+        if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        // A look has a name of its own, and another look isn't meant by it.
+        if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {
+            let on = Effects.lookName(e).map(Easing.key), l = Words.look(s)
+            if k == on || k == on.map({ $0 + "look" }) || l.map({ Easing.key($0.name) == on }) ?? (Effects.behind(s) == "" || ["lut", "filter", "colorgrading", "colorcorrection"].contains(k)) { return e }
+            if l != nil { return nil }
+        }
+        // Whole words of its name: “rain” isn't in Film Grain.
+        let w = Set(Op.words(s)).subtracting(["effect", "filter", "the"])
+        return w.isEmpty ? nil : c.effects.last { w.isSubset(of: Op.words(EffectRegistry.shared[$0.type]?.name ?? $0.type)) }
     }
 
     static func of(_ e: Effect, _ name: String, note: (String) -> Void) -> Slot? {
