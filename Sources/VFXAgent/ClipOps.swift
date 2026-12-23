@@ -415,6 +415,23 @@ public enum Adding {
         return (list, moves, theirs)
     }
 
+    /// What was asked of new clips and another command does, with the call for them.
+    private static func offer(_ error: Error, _ ids: [ID]) -> String { "\(error)".replacingOccurrences(of: #""<the clip( after the cut)?>""#, with: "\"\(ids.joined(separator: ", "))\"", options: .regularExpression) }
+
+    /// A transition belongs to the cut before a clip, and that is there only now: what puts it on is told, unless it is on.
+    private static func cross(_ clips: [Clip], _ more: inout [(name: String, value: JSON)], _ call: Call) {
+        guard !clips.isEmpty, let i = more.firstIndex(where: { Easing.key($0.name) == "transition" }) else { return }
+        let v = more.remove(at: i).value, name = v.text ?? v.field("transition", "type", "name")?.text ?? ""
+        let long = v.field("duration", "length") ?? more.firstIndex { ["transitionduration", "transitionlength"].contains(Easing.key($0.name)) }.map { more.remove(at: $0).value }
+        let args: [String: JSON?] = ["clip": .string(clips.map(\.id).joined(separator: ", ")), "transition": .string(name), "duration": long, "side": clips.count > 1 ? "start" : nil]
+        if ["", "none", "no", "cut"].contains(name.lowercased()) { return }
+        do {
+            let d = try Transitions.def(name)
+            if clips.allSatisfy({ $0.transitionIn?.type == d.id }) { return }
+            call.warn("“transition” isn't a property of a clip, so “\(name)” was left out. To put it on: \(Show.call("add_transition", .object(args.compactMapValues { $0 }))).")
+        } catch { call.warn("\(error)") }
+    }
+
     /// Those of the new clips that are seen.
     private static func seen(_ ids: [ID], _ comp: ID, _ p: Project) -> [ID] { ids.filter { p.comp(comp)?.clip($0)?.kind.isVisual ?? false } }
 
@@ -425,15 +442,17 @@ public enum Adding {
         if let s = Track.taken(from: &more, try call.finder(p)) { call.warn(Track.tip(s, first)) }
         let x = try extras(more, ids, call, comp, p), seen = seen(ids, comp, p)
         more.removeAll { x.theirs.contains($0.name) }
+        cross(seen.compactMap { p.comp(comp)?.clip($0) }, &more, call)
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         call.got = []
+        /// “Freeze” is no effect but another command. What is offered is for this clip, so it has to be there.
+        func keep(_ error: Error) throws {
+            let said = offer(error, ids)
+            guard ids.contains(where: { said.contains("\"\($0)") }) else { throw error }
+            call.warn(said)
+        }
         let fx = try x.effects.compactMap { w in
-            do { return try (w.name == ChimeraFX.effect && !seen.isEmpty ? seen : ids).map { try Effects.add(w.name, w.settings, preset: w.preset, to: $0, comp, call, in: &p) }.first } catch {
-                // (“Freeze” is no effect but another command. What is offered is for this clip, so it has to be there.)
-                guard ids.contains(where: { "\(error)".contains("\"\($0)\"") }) else { throw error }
-                call.warn("\(error)")
-                return nil
-            }
+            do { return try (w.name == ChimeraFX.effect && !seen.isEmpty ? seen : ids).map { try Effects.add(w.name, w.settings, preset: w.preset, to: $0, comp, call, in: &p) }.first } catch { try keep(error); return nil }
         }
         // (On several clips each has an id of its own.)
         if !fx.isEmpty { call.got.append("has \(Read.list(fx.map { ids.count == 1 ? $0.text : $0.text.replacingOccurrences(of: " (\($0.id))", with: "").replacingOccurrences(of: "(\($0.id), ", with: "(") }))") }
@@ -444,8 +463,10 @@ public enum Adding {
                 try Setter(call: call, comp: comp).apply([("slowMotion", call.has("speed") ? true : 0.5)], to: ids, lenient: true, in: &p)
                 continue
             }
-            let said = try ids.map { try Motion.apply(n, to: $0, comp, new: ids, call, in: &p) }
-            if let s = said.first, !s.isEmpty { call.got.append(Motion.does(s)) }
+            do {
+                let said = try ids.map { try Motion.apply(n, to: $0, comp, new: ids, call, in: &p) }
+                if let s = said.first, !s.isEmpty { call.got.append(Motion.does(s)) }
+            } catch { try keep(error) }
         }
     }
 
@@ -776,10 +797,12 @@ public enum Adding {
             k.props["text"] = Prop(.text(words))
             if f.comp.unit != 1 { k.props["size"] = Prop(.number((96 * f.comp.unit).rounded())) }
             k = try Spot.place(k, .above, call, f, in: &p)
-            let theirs = try extras(more, [k.id], call, f.comp.id, p).theirs, last = more.filter { Easing.key($0.name) == "position" || theirs.contains($0.name) }
-            try Setter(call: call, comp: f.comp.id).apply(more.filter { Easing.key($0.name) != "position" && !theirs.contains($0.name) }, to: [k.id], lenient: true, in: &p)
+            let theirs = try extras(more, [k.id], call, f.comp.id, p).theirs
+            func isLate(_ n: String) -> Bool { theirs.contains(n) || Easing.key(n) == "position" || Easing.key(n).hasPrefix("transition") }
+            let last = more.filter { isLate($0.name) }
+            try Setter(call: call, comp: f.comp.id).apply(more.filter { !isLate($0.name) }, to: [k.id], lenient: true, in: &p)
             fitText(k.id, f.comp.id, sized: call.has("size"), call, in: &p)
-            let placed = last.count > theirs.count || p.comp(f.comp.id)?.clip(k.id)?.props["position"] != nil
+            let placed = last.contains { Easing.key($0.name) == "position" } || p.comp(f.comp.id)?.clip(k.id)?.props["position"] != nil
             try finish([k.id], last, call, f.comp.id, in: &p)
             if !placed { Titles.dodge([k.id], f.comp.id, call, in: &p) }
             Spot.room(since: f.comp, call, in: p)
@@ -826,9 +849,11 @@ public enum Adding {
             return (try? Effects.add(w.name, w.settings, preset: w.preset, once: true, to: k.id, f.comp.id, call, in: &p))?.text == ""
         }
         for k in near.filter(same) + near.filter({ !same($0) }) {
-            let x = try extras(more, [k.id], call, f.comp.id, now), own = more.filter { !x.theirs.contains($0.name) }
+            let x = try extras(more, [k.id], call, f.comp.id, now), own = more.filter { !x.theirs.contains($0.name) && !Easing.key($0.name).hasPrefix("transition") }
             guard lane == nil || lane == k.lane, k.blend == .normal || more.contains(where: { ["blend", "blendmode"].contains(Easing.key($0.name)) }), fits(k, own, x.moves, bare: false) || !x.moves.isEmpty && fits(k, own, x.moves, bare: true), x.effects.allSatisfy({ has($0, k) }) else { continue }
             call.hush(to: told)
+            var cut = more
+            cross([k], &cut, call)
             return (k, same(k))
         }
         call.hush(to: told)
@@ -1178,7 +1203,7 @@ public enum Adding {
                 } catch {
                     // (An effect is for its words, as with “title” in add_effect.)
                     let words = ids.filter { c.clip($0)?.kind == .text }
-                    odd.append("\(error)".replacingOccurrences(of: "\"<the clip>\"", with: "\"\((words.isEmpty ? ids : words).joined(separator: ", "))\""))
+                    odd.append(offer(error, words.isEmpty ? ids : words))
                 }
             }
             // The same design with the same words at the same time: a call that was sent again. (Where it is says nothing: a second one makes room for the first.)
