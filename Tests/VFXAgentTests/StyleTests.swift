@@ -32,7 +32,7 @@ struct StyleTests {
     @Test func plainWords() {
         #expect(names("old camcorder, slow push in, a bit warmer, snow") == ["Camcorder", "Slow Push In", "warmer", "Snow"])
         for (words, name) in [("dreamy", "Dream Diary"), ("like van gogh", "Oil Paint"), ("cyberpunk", "Neon Noir"), ("a soft glow", "Glow"), ("zoom out slowly", "Slow Pull Out"), ("make it warm", "Honey Hour"),
-                              ("slightly darker", "darker"), ("portrait mode", "Blur Background"), ("lego", "Toy Bricks"), ("VHS", "VHS Tape"), ("falling leaves", "Autumn Leaves"), ("white petals", "White Wedding"), ("heavy snow", "Snow (Blizzard)"), ("gold confetti", "Confetti (Gold)"), ("ash", "Falling Ash"), ("blurred bars", "Fill the Bars"), ("fill the black bars with a blurred copy of the video", "Fill the Bars"), ("fill the bars on the sides with a blurred background", "Fill the Bars"), ("bars filled with a blurred copy", "Fill the Bars"), ("a blurred copy of it behind the black bars", "Fill the Bars"), ("blur fill", "Fill the Bars")] { #expect(names(words) == [name], "\(words): \(names(words))") }
+                              ("slightly darker", "darker"), ("portrait mode", "Blur Background"), ("lego", "Toy Bricks"), ("VHS", "VHS Tape"), ("falling leaves", "Autumn Leaves"), ("white petals", "White Wedding"), ("heavy snow", "Snow (Blizzard)"), ("gold confetti", "Confetti (Gold)"), ("ash", "Falling Ash"), ("blurred bars", "Fill the Bars"), ("fill the black bars with a blurred copy of the video", "Fill the Bars"), ("fill the bars on the sides with a blurred background", "Fill the Bars"), ("bars filled with a blurred copy", "Fill the Bars"), ("a blurred copy of it behind the black bars", "Fill the Bars"), ("blur fill", "Fill the Bars"), ("fill the frame with a blurred copy of the video", "Fill the Bars")] { #expect(names(words) == [name], "\(words): \(names(words))") }
         // What is left out is said, and what is unknown.
         let r = Style.read("no grain, just the VHS, and flurb")
         #expect(r.parts.map(\.name) == ["VHS Tape"] && r.without.map(\.name) == ["Film Grain"] && r.unknown == ["flurb"])
@@ -103,12 +103,12 @@ struct StyleTests {
     /// “Fade to black and white” ended in black: the colors go, and the picture stays.
     @Test func colorsFadeAway() throws {
         let b = try Bench.full()
-        for (words, keys) in [("fade to black and white", [[0, 0], [4, 100]]), ("slowly fade to black & white", [[0, 0], [4, 100]]), ("fades into b&w over 2 seconds", [[0, 0], [2, 100]]), ("fade from black and white to color", [[0, 100], [4, 0]]), ("fade to monochrome at 50%", [[0, 0], [4, 50]]), ("black and white", [])] as [(String, [[Double]])] {
+        for (words, keys) in [("fade to black and white", [[0, 0], [4, 100]]), ("slowly fade to black & white", [[0, 0], [4, 100]]), ("fades into b&w over 2 seconds", [[0, 0], [2, 100]]), ("fade from black and white to color", [[0, 100], [4, 0]]), ("fade to monochrome at 50%", [[0, 0], [4, 50]]), ("fade the video to a black and white look", [[0, 0], [4, 100]]), ("fade out the colors", [[0, 0], [4, 100]]), ("the colors fade in", [[0, 100], [4, 0]]), ("black and white", [])] as [(String, [[Double]])] {
             let r = b.ok(["op": "style", "clip": "c2", "style": .string(words)]), e = try b.clip("c2").effects
             #expect(try e.map(\.type) == ["blackWhite"] && e[0].params["mix"]?.keys.map { [$0.t, $0.v.number] } ?? [] == keys && b.clip("c3").transitionIn == nil && b.clip("c2").transitionOut == nil && r.warnings.isEmpty, "\(words): \(r.all)")
             b.ok(["op": "undo"])
         }
-        #expect(names("black and white, fade to black") == ["Black & White", "Fade to Black"])
+        #expect(names("black and white, fade to black") == ["Black & White", "Fade to Black"] && names("fade the video to black") == ["Fade to Black"])
     }
 
     /// “Speed up” came in from below, “slow down” was a pan down and “light it up” an LCD close-up: they had only the small word in common.
@@ -135,7 +135,7 @@ struct StyleTests {
         let b = try Bench.full()
         func ends(_ id: ID) throws -> [Double] { try b.clip(id).props["scale"]?.keys.map { ($0.v.point.x * 100).rounded() / 100 } ?? [] }
         for (words, a, z) in [("zoom in by 20%", 100.0, 120.0), ("slow zoom in to 130%", 100, 130), ("zoom 120%", 100, 120), ("zoom in, 5%", 100, 105), ("zoom out by 10%", 110, 100), ("slow motion, zoom in by 20%", 100, 120), ("speed up, pan right, zoom in by 20%", 100, 120), ("zoom in slightly by 10%", 100, 110), ("zoom in slowly to 110%, subtle", 100, 110),
-                              ("zoom in from 100% to 120%", 100, 120), ("zoom from 1x to 1.2x", 100, 120), ("zoom from 120% to 100%", 120, 100), ("scale up to 120%", 100, 120), ("slowly scale it up by 20%", 100, 120), ("scale from 100% to 110%, warm", 100, 110)] {
+                              ("zoom in from 100% to 120%", 100, 120), ("zoom from 1x to 1.2x", 100, 120), ("scale from 1 to 1.2", 100, 120), ("zoom from 120% to 100%", 120, 100), ("scale up to 120%", 100, 120), ("slowly scale it up by 20%", 100, 120), ("scale from 100% to 110%, warm", 100, 110)] {
             #expect(b.ok(["op": "style", "clip": "c1, c5", "style": .string(words)]).message.contains("with a zoom from \(a.short)% to \(z.short)%"), "\(words)")
             let there = try [ends("c1"), ends("c5")]
             #expect(there == [[a, z], [a, z]], "\(words): \(there)")
@@ -150,6 +150,7 @@ struct StyleTests {
         #expect(all == [100, 120] && whole.contains("with a zoom from 100% to 120%"), "\(all) \(whole)")
         #expect(b.ok(["op": "style", "clip": "c5", "style": "zoom out to 80%"]).warnings == [#"Slow Pull Out can't go to 80% on c5 “tower”. For that: animate {"clip": "c5", "property": "scale", "from": 100, "to": 80}."#])
         #expect(b.ok(["op": "style", "clip": "c5", "style": "zoom in from 110% to 130%"]).warnings == [#"Slow Push In can't go from 110% to 130% on c5 “tower”. For that: animate {"clip": "c5", "property": "scale", "from": 110, "to": 130}."#])
+        #expect(b.ok(["op": "style", "clip": "c5", "style": "scale from 0 to 100%"]).warnings == [#"Slow Push In can't go from 0% to 100% on c5 “tower”. For that: animate {"clip": "c5", "property": "scale", "from": 0, "to": 100}."#])
         // More than the most stays the most.
         b.ok(["op": "style", "clip": "c5", "style": "zoom in by 80%"])
         for _ in 0..<3 { _ = b.run(["op": "style", "clip": "c5", "style": "more zoom"]) }

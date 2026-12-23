@@ -199,7 +199,7 @@ enum Style {
         }
         /// “Zoom in from 100% to 120%”. The numbers say which way it goes. Gives whether this is a zoom.
         fileprivate mutating func take(from a: Double, to z: Double) -> Bool {
-            guard let name = move?.name, ["Slow Push In", "Slow Pull Out", "Punch Zoom"].contains(name), a > 0, z > 0, a != z else { return false }
+            guard let name = move?.name, ["Slow Push In", "Slow Pull Out", "Punch Zoom"].contains(name), a >= 0, z > 0, a != z else { return false }
             goal = (z, true, a)
             said.removeAll { $0.id == "mix" }
             said.append(("mix", "a zoom from \(a.short)% to \(z.short)%"))
@@ -613,7 +613,7 @@ enum Style {
 
     /// “Fade to black and white”: the colors go, and nothing ends in black.
     private static func drain(_ w: [String]) -> Part? {
-        guard w.count > 2, case let s = w.joined(separator: " "), s.range(of: #"^(slowly |gradually )?fad(e|es|ing)( slowly| gradually)?( in| out)? (to|into|from) \#(gray)$"#, options: .regularExpression) != nil else { return nil }
+        guard w.count > 2, case let s = w.joined(separator: " "), s.range(of: #"^(slowly |gradually )?fad(e|es|ing)( slowly| gradually)?( in| out)? (to|into|from) (an? )?\#(gray)$"#, options: .regularExpression) != nil else { return nil }
         let (a, z) = w.contains("from") ? (100.0, 0.0) : (0, 100)
         var p = Part(words: "", kind: .effect, name: EffectRegistry.shared["blackWhite"]?.name ?? "", ops: [["op": "add_effect", "effect": "blackWhite"], ["op": "animate", "property": "blackWhite.mix", "from": .number(a), "to": .number(z)]])
         p.said = [("mix", "its mix going from \(a.short)% to \(z.short)%")]
@@ -1341,12 +1341,14 @@ enum Style {
                 (#"\bspeed up (?:by |to )?(\d+(?:\.\d+)?) ?(?:x|times)\b|\bslow down (?:by |to )?(0?\.\d+)(?: ?x|\b)"#, "speed $1$2x"),
                 (#"\bcrush(?:ing)? (?:the |its )?(blacks|shadows)\b"#, "deeper $1"), (#"\b(?:brighten|lighten)(?: up)? (?:the |its )?shadows\b"#, "lighter shadows"),
                 // What fills the bars is a blurred copy of the picture, and the picture itself stays sharp.
-                (#"\bfill(?:s|ed|ing)?(?: in| up)?(?: the| its| all| both| empty| black| side)* \#(bars)(?: (?:on|at|of|around)(?: the| both| all)* (?:sides?|edges?|left and right|top and bottom|frame|video|clip|picture))?(?: with| using| by)(?: an?| the| its| some| enlarged| zoomed| bigger)* \#(copy)*"#, "fill the bars"),
-                (#"\b(?:black |empty |side )*\#(bars) (?:are |that are )?filled(?: in| up)? (?:with|by)(?: an?| the| its)* \#(copy)*|\b\#(copy)+ (?:in|inside|behind) (?:the |its |both |black |empty |side )*\#(bars)\b"#, "fill the bars"),
+                (#"\bfill(?:s|ed|ing)?(?: in| up)?(?: the| its| all| both| empty| black| side)* (?:\#(bars)|frame|screen|rest)(?: (?:on|at|of|around)(?: the| both| all)* (?:sides?|edges?|left and right|top and bottom|frame|video|clip|picture))?(?: with| using| by)(?: an?| the| its| some| enlarged| zoomed| bigger)* \#(copy)*"#, "fill the bars"),
+                (#"\b(?:black |empty |side )*(?:\#(bars)|frame|screen|rest) (?:are |that are )?filled(?: in| up)? (?:with|by)(?: an?| the| its)* \#(copy)*|\b\#(copy)+ (?:in|inside|behind) (?:the |its |both |black |empty |side )*\#(bars)\b"#, "fill the bars"),
                 // Beside a size “scale up” is a zoom that stays there, and doesn't pop in.
                 (#"\b(?:scal(?:e|es|ing)(?: (?:it|this|the (?:clip|video|picture|image|photo|footage)))? up|grow(?:s|ing)?)(?=(?: [a-z]+ly)?(?: (?:to|by|from))? +\d+(?:\.\d+)? *percent)"#, "zoom in"),
-                (#"\bscal(?:e|es|ing)(?: (?:it|this|the (?:clip|video|picture|image|photo|footage)))? down(?=(?: [a-z]+ly)?(?: (?:to|by|from))? +\d+(?:\.\d+)? *percent)"#, "zoom out"), (#"\bscal(?:e|es|ing)(?: from)? +(?=\d+(?:\.\d+)? *percent +to +\d)"#, "zoom from "),
+                (#"\bscal(?:e|es|ing)(?: (?:it|this|the (?:clip|video|picture|image|photo|footage)))? down(?=(?: [a-z]+ly)?(?: (?:to|by|from))? +\d+(?:\.\d+)? *percent)"#, "zoom out"), (#"\bscal(?:e|es|ing)(?: up)?(?: from)? +(?=\d+(?:\.\d+)?(?: *percent|x)? +to +\d)"#, "zoom from "),
                 (#"\b(fad(?:e|es|ing)) from colou?rs? (?=(?:in)?to\b)"#, "$1 "), (#"\b(fad(?:e|es|ing) from \#(gray)) (?:in)?to (?:full )?colou?rs?\b"#, "$1"),
+                (#"\b(fad(?:e|es|ing))(?: out| away)? (?:it|this|(?:the |this |its |all )*(?:clip|video|picture|image|photo|footage|colou?rs?)) (?=(?:in)?to (?:an? )?(?:\#(gray)|black|white)\b)"#, "$1 "),
+                (#"\b(?:fad(?:e|es|ing) (?:(?:out|away) (?:the |its |all )*colou?rs?|(?:the |its |all )*colou?rs? (?:out|away))|colou?rs? fad(?:e|es|ing) (?:out|away))\b(?! (?:in)?to\b)"#, "fade to black and white"), (#"\b(?:fad(?:e|es|ing) in (?:the |its |all )*colou?rs?|colou?rs? fad(?:e|es|ing) in)\b(?! to\b)"#, "fade from black and white"),
                 (#"\b(increase|raise|boost|reduce|decrease|lower) (?:the|its) "#, "$1 "), (#"\b(?:tone|dial) (?:it |this |that |them )?(?:down|back)\b(?: the| its)?"#, "less"), (#"\b(?:dial|crank|turn) (?:it|this|that|them) up\b"#, "more"),
                 (#"\b(?:turn|bring|pump|crank) up (?:the |its )?(?=\#(names)\b)"#, "more "), (#"\b(?:turn|bring) down (?:the |its )?(?=\#(names)\b)"#, "less "),
                 (#"\b(?:(?:turn|bring|pump|crank) )?(?:the |its )?\#(names) up\b"#, "more $1"), (#"\b(?:(?:turn|bring) )?(?:the |its )?\#(names) down\b"#, "less $1"),
@@ -1822,7 +1824,7 @@ enum Style {
                     // (It usually goes further the longer the clip is.)
                     var steps: [(times: Double, clips: [Clip])] = [], odd: [(from: Double, to: Double, clips: [Clip])] = []
                     for k in fit {
-                        let (size, by) = far(m, k), isOut = m.name == "Slow Pull Out", want = goal.from.map { isOut ? $0 / goal.percent - 1 : goal.percent / $0 - 1 } ?? (goal.isTo ? goal.percent / size - 1 : goal.percent / 100), times = want > 0 && by > 0 ? min(10, want / by) : 1
+                        let (size, by) = far(m, k), isOut = m.name == "Slow Pull Out", want = goal.from.map { isOut ? $0 / goal.percent - 1 : goal.percent / $0 - 1 } ?? (goal.isTo ? goal.percent / size - 1 : goal.percent / 100), times = want > 0 && want.isFinite && by > 0 ? min(10, want / by) : 1
                         let end = (size * (1 + by * times) * 10).rounded() / 10, from = goal.from ?? size, to = goal.from == nil ? (size * (1 + want) * 10).rounded() / 10 : goal.percent
                         var q = p
                         q.goes(isOut ? end : size, isOut ? size : end)
