@@ -65,6 +65,8 @@ and their agents use. The rule behind it: do what is meant when only one thing c
   again, and only 3 times without that last line. In real jobs it helps less: 13 of 44 times, 4 of 29 before. The wording was tried out, not
   thought up: [Echo.swift](../Sources/VFXAgent/Echo.swift). As long as nothing is on the timeline, or a check finds something wrong, nothing is finished:
   the answer names the next call instead. Whether nothing has changed is asked of the project, not of the words of the answers, and of each project by itself.
+  A call that fails only because it did its work just before (the clip is gone, nothing is left after that time) is no failure: "That is done: the same call
+  did it before."
 - **No praise for nothing.** A model once exported 21 seconds of black with a song and was told that there were no problems. Now that is one.
 
 ## Testing without a model
