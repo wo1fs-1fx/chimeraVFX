@@ -784,7 +784,8 @@ enum Motion {
                 return said
             }
             var done: [(clip: ID, changes: [String])] = []
-            let asked = try call.names("property"), all = isAll(asked)
+            // (“In and out” are both ends.)
+            let asked = try call.names("property").flatMap { ends[Easing.key($0)] == "in out" || Easing.key($0) == "inandout" ? ["in", "out"] : [$0] }, all = isAll(asked)
             var shut: [Clip] = []
             for (k, names) in meant(clips, asked, f.comp, whole: p) {
                 if !Carrier.isOne(k), k.locked || f.comp.lane(k.lane).locked { if !moving(k).isEmpty { shut.append(k) }; continue }

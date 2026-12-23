@@ -637,6 +637,9 @@ public enum Effects {
             throw CommandError("\(e.id) is the \(EffectRegistry.shared[e.type]?.name ?? e.type) that \(k.label) has already. To change it: \(Show.call("set_effect", ["project": .string(p.id), "clip": .string(k.id), "effect": .string(e.id), "settings": Settings.other(e)])). To give it to other clips as well use its name, \"\(e.type)\".")
         }
         if list.count == 1 {
+            // “Dream diary 50%”: a look, and how much of it.
+            if !call.has("mask"), Words.known(list[0].name, kinds) == nil, let p = dosed(list[0].name), p.strength.contains("%"), Words.known(p.look, kinds) == nil, let l = Words.look(p.look),
+               let x = call.handed(to: "apply_look", without: "effect", ["look": .string(l.name), "strength": .string(p.strength)], "“\(l.name)” is a look, so apply_look was used.") { throw x }
             if Words.known(list[0].name, kinds) == nil, let d = try Track.meant(by: "effect", list[0].name, call) ?? brought(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }, call) { throw d }
             // {"effect": "generator", "settings": {"kind": "audio bars"}}: the name is among the settings.
             if Words.known(list[0].name, kinds) == nil, Words.place(list[0].name, except: "") == nil, let hit = settings.first(where: { k, v in ["kind", "type", "name", "effect", "generator", "preset"].contains(Easing.key(k)) && v.text.map { Words.known($0, [.filter, .audio, .generator]) != nil } ?? false }) {
@@ -1668,7 +1671,7 @@ public enum Effects {
                     return x
                 }
                 // Sent once more, all of it would show twice.
-                if replace ? inOrder(k, new) : new.allSatisfy({ n in has(k, n) }) { had.append((k, alike(k, new))); continue }
+                if replace ? inOrder(k, new) : new.allSatisfy({ n in has(k, n) }) { had.append((k, k.effects.filter { e in new.contains { same($0, e) } })); continue }
                 if !replace { old.append((k, alike(k, new))) }
                 fx += new.map(\.id)
                 each.append((k.id, new.map(\.id)))

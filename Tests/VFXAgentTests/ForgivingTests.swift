@@ -133,6 +133,36 @@ import VFXCore
         #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
+    /// Words that led nowhere, and “40 percent”, which was lost where “40%” wasn't.
+    @Test func percentsAndShapesInWords() throws {
+        let b = try Bench.colors()
+        for w in ["golden hour 40 percent", "golden hour at 40 percent", "golden hour at 40%", "golden hour (40 pct)"] {
+            let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(w)])
+            #expect(r.message.contains("has the look “Honey Hour” at 40%"), "\(w): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "glow at 40 percent"]).message.contains("amount 40%"))
+        b.ok(["op": "undo"])
+        for (word, more, size) in [("reframe", ["aspect": "9:16"], [1080, 1920]), ("crop_to_square", [:], [1080, 1080]), ("crop", ["aspect_ratio": "1:1"], [1080, 1080]), ("convert_to_landscape", [:], [1920, 1080]), ("resize_canvas", ["width": 1280, "height": 720], [1280, 720])] as [(String, JSON, [Int])] {
+            let r = b.ok(.object(["op": .string(word)].merging(more.object ?? [:]) { $1 }))
+            #expect([b.c.width, b.c.height] == size && r.all.contains("called update_project here"), "\(word): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "crop_to_square", "clip": "c2"], "There is no command “crop_to_square”")
+        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "dream diary at 50 percent"]).message.contains("has the look “Dream Diary” at 50%"))
+        b.ok(["op": "undo"])
+        let c = try Bench.trip()
+        c.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        c.ok(["op": "time_lapse", "clip": "all"])
+        let speed = try c.comp.clips.first { $0.lane == 0 }?.speed
+        #expect(speed == 8)
+        for w in ["in and out", "both", "in, out"] {
+            b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in, fade out"])
+            let r = b.ok(["op": "clear_animation", "clip": "c6", "property": .string(w)])
+            #expect(b.k("c6").props["opacity"]?.keys.isEmpty ?? true, "\(w): \(r.all)")
+        }
+    }
+
     /// "fade" was the crossfade of two clips, whatever stood beside it.
     @Test func aFadeKnowsItsEnds() throws {
         let b = try Bench.colors()
