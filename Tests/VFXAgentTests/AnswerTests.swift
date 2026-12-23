@@ -427,6 +427,19 @@ import VFXRender
         let steps = try b.project.log.count, none = b.ok(["op": "delete_range", "from": 0, "to": 1, "keep": "all"])
         #expect(try none.message.hasPrefix("Nothing was taken out: from 0:00.00 to 0:01.00 there is only") && none.message.contains("delete_clips {") && b.project.log.count == steps, "\(none.all)")
         #expect(b.ok(["op": "delete_range", "from": "end-2", "to": "end"]).message.contains("0:08.00–0:10.00"))
+        // A clip of the main lane keeps its time, and what lies over it.
+        b.ok(["op": "undo"])
+        let part = b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": "c1"])
+        #expect(try part.message.hasPrefix("Took out 0:02.00–0:03.00 (1 s). c1 “Solid” stayed whole, so the rest of 0:01.00–0:03.00 is still there.") && b.clip("c6").end == 2 && b.row().hasPrefix("c1 0-2, c2 2-3, c3 3-5"), "\(part.all)")
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_range", "from": 0.5, "to": 1, "keep": "c1"]).message.contains("c1 “Solid” is on the main lane, and “keep” says that it stays"))
+        // (The music ends where the video ends then.)
+        let soft = b.ok(["op": "delete_range", "from": 5, "to": "end", "keep": "c4", "fadeOut": 1]), sounds = try b.comp.clips.filter { $0.kind == .audio }
+        #expect(sounds.map(\.end) == [5, 7] && sounds.map { $0.prop("fadeOut").value.number } == [0, 1], "\(soft.all)")
+        b.no(["op": "delete_range", "from": 2.26, "to": 2.27], "is less than a frame, so there is nothing to take out")
+        // Where the song is all there is, “keep” would leave nothing to take out.
+        let alone = try Bench.trip(), only = alone.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip, r = alone.ok(["op": "delete_range", "from": 2, "to": 4])
+        #expect(r.warnings == ["\(only) “song” jumps at 0:02.00 now."], "\(r.all)")
     }
 
     /// "Take the music out" was sent to remove_silence, and a video in which nobody talks was cut to pieces.

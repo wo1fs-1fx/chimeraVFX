@@ -44,7 +44,7 @@ struct Setter {
                 } catch { if ids.count == title.count || ids.count == 1 { throw error }; failures.append((id, error)) }
             }
             let lines = words.isEmpty ? [] : p.comp(comp).map { Titles.parts(id, $0) } ?? []
-            for s in list {
+            for s in p.comp(comp)?.clip(id)?.kind.hasSourceTime ?? false ? Setter.parted(list) : list {
                 if words.contains(s.name), let main = Titles.main(lines), main.id != id, ids.contains(main.id), let k = lines.first(where: { $0.id == id }) { kept.append(k); continue }
                 do {
                     if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) }
@@ -331,19 +331,28 @@ struct Setter {
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: it has no source to start later in.") }
-            guard let t = TimeText.read(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? 0) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(v)).") }
-            let along = Edits.source(k, c).filter { !own.contains($0) }
-            Timeline.slip(Set(along + [k.id]), by: (t - k.sourceIn) / k.speed, comp: comp, in: &p)
-            let now = p.comp(comp)?.clip(k.id)?.sourceIn ?? t
-            if abs(now - t) > c.frame { call.warn("\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
-            return abs(now - k.sourceIn) < 1e-6 ? "" : "source from \(Show.time(k.sourceIn)) → \(Show.time(now))\(Edits.with(along))"
+            if let first = v["time"], let l = v.object?.first(where: { $0.key != "time" }) { return try part(k, name, from: first, l.key, shifted(k, Easing.key(l.key), l.value, c), c, in: &p) }
+            guard let t = Finder.second(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? 0) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(v)).") }
+            let along = Edits.source(k, c).filter { !own.contains($0) }, was = Edits.shown(k)
+            Timeline.slip(Set(along + [k.id]), by: (t - was.from) / k.speed, comp: comp, in: &p)
+            let now = p.comp(comp)?.clip(k.id).map { Edits.shown($0).from } ?? t
+            if abs(now - t) > c.frame { call.limited = true; call.warn(was.isStill ? "\(k.id) can only show \(Show.time(now)) of its source: that is where it ends." : "\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
+            return abs(now - was.from) < 1e-6 ? "" : Edits.begins(was, now) + Edits.with(along)
         case "duration", "length", "end", "out", "sourceout", "outpoint",
              "trimend" where k.spec("trimEnd") == nil:
             let f = Finder(project: p, comp: c, open: call.open, call: call)
-            var t = try f.time(v, name)
+            let isOut = ["out", "sourceout", "outpoint"].contains(key)
+            var t = try isOut ? Finder.second(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? k.duration) ?? f.time(v, name) : f.time(v, name)
             if key == "duration" || key == "length" { guard t > 0 else { throw CommandError("“\(name)” has to be more than 0 seconds.") }; t += k.start }
-            if key == "out" || key == "sourceout" || key == "outpoint" { t = k.start + (t - k.sourceIn) / k.speed }
             var along: Set<ID> = []
+            if isOut {
+                let was = Edits.shown(k)
+                if was.isStill { throw Edits.noPart(k, t) }
+                if k.hasTimeCurve, t > was.to + c.frame { call.limited = true; call.warn("\(Edits.ramp(k)).") }
+                // (Backwards its last second comes first.)
+                if k.playsBackwards { return try Setter.trim(k, atStart: true, to: k.reversed ? k.end - (t - k.sourceIn) / k.speed : Edits.moment(of: t, in: k), except: own, along: &along, call, comp, in: &p).map { $0 + Edits.with(along) } ?? "" }
+                t = Edits.moment(of: t, in: k)
+            }
             return try Setter.trim(k, atStart: false, to: t, except: own, along: &along, call, comp, in: &p).map { $0 + Edits.with(along) } ?? ""
         case "start", "at", "starttime":
             let f = Finder(project: p, comp: c, open: call.open, call: call), t = try f.time(v["time"] ?? v, name), row = try v["lane"].map(lane)
@@ -641,21 +650,58 @@ struct Setter {
         return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)\(Edits.with(along))\(tip)"
     }
 
+    /// “in” and a length are one part of the file, so they are set together.
+    private static func parted(_ list: [(name: String, value: JSON)]) -> [(name: String, value: JSON)] {
+        func time(_ names: [String]) -> Int? { list.lastIndex { names.contains(Easing.key($0.name)) && $0.value.object == nil } }
+        guard let i = time(["in", "sourcein", "inpoint", "sourcestart"]), let l = time(["out", "sourceout", "outpoint"]) ?? time(["duration", "length"]) ?? time(["end"]) else { return list }
+        var list = list
+        list[i].value = .object(["time": list[i].value, list[l].name: list[l].value])
+        list.remove(at: l)
+        return list
+    }
+    /// The length comes before the start where the clip gets shorter: all of a file has nothing to begin later in.
+    private func part(_ k: Clip, _ name: String, from a: JSON, _ what: String, _ b: JSON, _ c: Comp, in p: inout Project) throws -> String {
+        if Setter.goes(k, with: own, c) { return "" }
+        let f = Finder(project: p, comp: c, open: call.open, call: call), full = Timeline.sourceLength(k, in: p) ?? 0, key = Easing.key(what), isOut = key.contains("out")
+        guard let s = Finder.second(a, rate: c.rate, length: full) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(a)).") }
+        let t = try isOut ? Finder.second(b, rate: c.rate, length: full) ?? f.time(b, what) : f.time(b, what), was = Edits.shown(k)
+        if isOut, was.isStill { throw Edits.noPart(k, s) }
+        let long = isOut ? (t - s) / k.speed : key == "end" ? t - k.start : t, more = max(0, long - k.duration), along = Edits.source(k, c).filter { i in !own.contains(i) || c.clip(i).map { Setter.goes($0, with: own, c) } ?? false }
+        guard long > c.frame / 2 else { throw CommandError(!isOut && key != "end" ? "“\(what)” has to be more than 0 seconds." : "“\(what)” (\(Show.time(t))) has to be after \(key == "end" ? "the start of \(k.id) (\(Show.time(k.start)))" : "“\(name)” (\(Show.time(s)))").") }
+        func begin(at s: Double) { if let n = p.comp(comp)?.clip(k.id) { Timeline.slip(Set(along + [k.id]), by: (s - Edits.shown(n).from) / n.speed, comp: comp, in: &p) } }
+        // (Backwards the end that gets longer goes to what is earlier in the file.)
+        if more > 0 { begin(at: k.reversed ? s + more * k.speed : s) }
+        let length = try set(k.id, "duration", .number(long), in: &p)
+        begin(at: s)
+        let now = p.comp(comp)?.clip(k.id).map { Edits.shown($0).from } ?? s
+        if abs(now - s) > c.frame { call.limited = true; call.warn("\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
+        return ([abs(now - was.from) < 1e-6 ? nil : Edits.begins(was, now), length].compactMap { $0 }.joined(separator: ", ")) + (length == nil && abs(now - was.from) > 1e-6 ? Edits.with(along) : "")
+    }
+
+    /// A sound that is named beside its picture, from the same start to the same end: it goes along with that one.
+    private static func goes(_ k: Clip, with own: Set<ID>, _ c: Comp) -> Bool {
+        k.kind == .audio && k.link != nil && own.contains(k.id) && c.clips.contains { own.contains($0.id) && $0.kind != .audio && $0.link == k.link && $0.media == k.media && abs($0.start - k.start) < c.frame / 2 && abs($0.end - k.end) < c.frame / 2 }
+    }
+
     /// Moves one edge of a clip as far as its source and neighbors let it. nil when nothing changed. What is linked to it and has the same edge
     /// goes `along`, `except` for clips that are changed for themselves.
     static func trim(_ k: Clip, atStart: Bool, to t: Double, ripple: Bool = false, except own: Set<ID> = [], along: inout Set<ID>, _ call: Call, _ comp: ID, in p: inout Project) throws -> String? {
         guard let c = p.comp(comp) else { return nil }
         guard atStart ? t < k.end - c.frame * 0.5 : t > k.start + c.frame * 0.5 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(atStart ? "its start can't go to" : "its end can't go to") \(Show.time(t)). To remove it use delete_clips.") }
-        func edge(_ x: Clip) -> Double { atStart ? x.start : x.end }
-        let more = Edits.partners([k.id], c).filter { i in !own.contains(i) && c.clip(i).map { abs(edge($0) - edge(k)) < c.frame * 0.51 } ?? false }
+        func meets(_ x: Clip) -> Bool { abs(atStart ? x.start - k.start : x.end - k.end) < c.frame * 0.51 }
+        if goes(k, with: own, c) { return nil }
+        let more = Edits.partners([k.id], c).filter { i in c.clip(i).map { meets($0) && (!own.contains(i) || goes($0, with: own, c)) } ?? false }, before = p
         Timeline.trim(more.union([k.id]), atStart: atStart, to: t, ripple: ripple, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         along.formUnion(more)
         let want = abs(atStart ? k.end - t : t - k.start)
         if abs(n.duration - want) > c.frame * 0.6 {
             call.limited = true
-            let room = Timeline.handles(k, in: p), out = atStart ? want > k.duration + room.before + c.frame : want > k.duration + room.after + c.frame
-            call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): \(atStart && n.start < c.frame / 2 ? "nothing comes before the start of the timeline" : "the next clip on lane \(k.lane) is in the way").")
+            let room = Timeline.handles(k, in: before), all = k.duration + (atStart ? room.before : room.after), out = want > all + c.frame && n.duration > all - c.frame * 1.5
+            // (Its sound can be what was stopped.)
+            func far(_ x: Clip) -> Double { let l = Timeline.trimLimits(x, atStart: atStart, ripple: ripple || c.magnetic && k.lane == 0, comp: c, in: before); return atStart ? k.end - l.lowerBound : l.upperBound - k.start }
+            let other = far(k) < n.duration + c.frame / 2 ? nil : c.clips.first { more.contains($0.id) && far($0) < n.duration + c.frame / 2 }
+            call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): \(atStart && n.start < c.frame / 2 ? "nothing comes before the start of the timeline" : "the next clip on lane \(other?.lane ?? k.lane) is in the way\(other.map { " of \($0.id), which goes along" } ?? "")").")
         }
         if abs(n.duration - k.duration) < 1e-6 { return nil }
         // The words of a title design come and go by its length. (Any other movement went along with the edge it is at.)
