@@ -70,8 +70,8 @@ enum Library {
         // The best group comes first and gets the most room; what only mentions the word somewhere is left out when others are named after it.
         let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
         groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best || !grade.isEmpty && $0.name == grade }) }.filter { !$0.hits.isEmpty }
-        // Who asks for a look sees that first, but for something that is really called that: “Color Pop”, “old film look”, “old tv look”.
-        let names = [query, Words.styled(query) == nil ? nil : Words.known(query, [.filter])?.id].compactMap { $0.map(Easing.key) }
+        // Who asks for a look sees that first, but for something that is really called that: “Color Pop”, “old film look”, “old tv look”. (“Warm” is only a setting.)
+        let names = [query, Words.styled(query) == nil ? nil : Words.known(query, [.filter]).flatMap { Words.about(query, $0) == nil ? $0.id : nil }].compactMap { $0.map(Easing.key) }
         func order(_ hits: [Hit]) -> Int { grade.isEmpty ? hits[0].score : names.contains(Easing.key(hits[0].id)) || names.contains(Easing.key(hits[0].name)) ? 2000 : hits[0].name == grade ? 1000 : hits[0].score }
         groups = groups.enumerated().sorted { a, b in let x = order(a.element.hits), y = order(b.element.hits); return x == y ? a.offset < b.offset : x > y }.map(\.element)
         let byHand = hand(asked.list), follows = Track.isMeant(query)
