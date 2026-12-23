@@ -503,13 +503,13 @@ import VideoToolbox
             return (url, f.drawn)
         }
         let whole = try await read(try run("whole.mov", []).0)
-        // One, two close together, the first and the last, and one that is lost twice.
-        for (i, l) in [[12], [5, 7], [0, 29], [20, 20]].enumerated() {
+        // One, two close together, the first and the last, and one that is lost four times.
+        for (i, l) in [[12], [5, 7], [0, 29], [20, 20, 20, 20]].enumerated() {
             let (url, drawn) = try run("lost\(i).mov", l), m = try await read(url)
             #expect(drawn > 30 && m.times == whole.times && m.stills.count == 30 && m.sound.count == whole.sound.count, "\(l)")
             #expect(zip(m.stills, whole.stills).allSatisfy { $0.at(64, 36) == $1.at(64, 36) && $0.at(30, 36) == $1.at(30, 36) && $0.at(98, 36) == $1.at(98, 36) }, "\(l)")
         }
-        #expect(complaint { _ = try run("never.mov", [9, 9, 9]) }.contains("frame 10"))
+        #expect(complaint { _ = try run("never.mov", [9, 9, 9, 9, 9]) }.contains("frame 10"))
     }
 
     /// The Mac's encoder breaks off now and then. It gets a second try, and then the file is made without the video hardware.
