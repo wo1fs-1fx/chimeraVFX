@@ -442,7 +442,9 @@ enum Editing {
         if let c, let s = Tune.aside(all, every, now, c) { call.warn(s) }
         if done.isEmpty {
             // (Of all clips, those that can have it: a song has no opacity.)
-            let clips = all.compactMap { c?.clip($0) }, able = clips.filter { k in every.contains { Finder.slot($0.name, k, note: { _ in }) != nil } }, all = Titles.some(able.isEmpty ? clips : able, c ?? was, 14)
+            let clips = all.compactMap { c?.clip($0) }, able = clips.filter { k in every.contains { Finder.slot($0.name, k, note: { _ in }) != nil } }, now = c ?? was, some = able.isEmpty ? clips : able
+            // (A size for all lines of a title is that of the title.)
+            let isTitle = every.allSatisfy { s in some.allSatisfy { Titles.isSize(s.name, of: Titles.parts($0.id, now), all, isNamed: true, now) } }, all = Titles.some(isTitle ? Titles.whole(some, now) : some, now, 14)
             return CommandResult("\(call.limited ? "Nothing was changed:" : "Nothing to change:") \(all.text) \(call.limited ? all.count == 1 ? "stays as it is" : "stay as they are" : "\(all.count == 1 ? "is" : "are") like that already").", data: data(clips.map(\.id)))
         }
         if let c {

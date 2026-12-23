@@ -456,9 +456,20 @@ enum Check {
     }
 
     /// A logo or a frame from a file: it has clear parts.
-    static func isGlassy(_ k: Clip, _ p: Project) -> Bool {
+    private static func isGlassy(_ k: Clip, _ p: Project) -> Bool {
         guard k.kind == .image, let m = p.item(k.media), let u = Places.file(m, project: p.id), let s = CGImageSourceCreateWithURL(u as CFURL, nil) else { return false }
         return (CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any])?[kCGImagePropertyHasAlpha] as? Bool ?? false
+    }
+
+    /// Whether some of it can really be seen through. (A screenshot could have clear parts by its kind of file, and is solid.)
+    static func isClear(_ k: Clip, _ p: Project) -> Bool {
+        let n = 96
+        guard isGlassy(k, p), let u = p.item(k.media).flatMap({ Places.file($0, project: p.id) }), let s = CGImageSourceCreateWithURL(u as CFURL, nil),
+              let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: n * 2] as CFDictionary),
+              let g = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        g.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
+        guard let dots = g.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return (0..<n * n).contains { dots[$0 * 4 + 3] < 128 }
     }
 
     /// Music or a grade for all of it that ends before the picture does: the video got longer since, or the song is short.
