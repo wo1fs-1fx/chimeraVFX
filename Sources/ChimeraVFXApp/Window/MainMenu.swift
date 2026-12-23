@@ -16,6 +16,8 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     static var resting: @MainActor () -> Bool = { false }
     /// True while text is written somewhere.
     static var typing: @MainActor () -> Bool = { NSApp.keyWindow?.firstResponder is NSText }
+    /// True while the words of a title are written, and not only a number or a name in a field.
+    static var writing: @MainActor () -> Bool = { (NSApp.keyWindow?.firstResponder as? NSTextView).map { !$0.isFieldEditor } ?? false }
     /// Whether it works all the same.
     private let awake: @MainActor () -> Bool
 
@@ -49,7 +51,16 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
         // Menus get keys before text fields do: while something is typed, plain letters (M, I, O, U, G, K) belong to the text, and so does what
         // deletes: ⌘⌫ takes the line away up to the cursor.
         if !keyEquivalent.isEmpty, keyEquivalentModifierMask.isDisjoint(with: [.command, .control]) || keyEquivalent == MainMenu.key(NSBackspaceCharacter), ActionItem.typing() { return false }
+        // ⌘B is meant to make the words bold then, not to cut their clip in two.
+        if ActionItem.pressed != nil, ActionItem.writing(), !awake(), ["Edit", "Clip", "Animate", "Insert", "Effects", "Mark"].contains(area) { return false }
         return (!ActionItem.resting() || awake()) && can()
+    }
+
+    /// The menu of the menu bar it is in, also when it is in one that opens from that.
+    private var area: String? {
+        var m = menu
+        while let up = m?.supermenu, up.supermenu != nil { m = up }
+        return m?.title
     }
 
     /// Whether this key can't be meant for it. When in doubt it is: on some keyboards macOS puts signs like [ on other keys.

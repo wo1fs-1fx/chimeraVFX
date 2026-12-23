@@ -397,13 +397,23 @@ enum FrameEffects {
             EffectPreset("Bright", ["light": 100, "color": 130]), EffectPreset("Dark", ["light": 28]), EffectPreset("Gray", ["color": 0, "light": 45]),
             EffectPreset("Hardly Blurred", ["blur": 14, "zoom": 140, "light": 55]),
         ],
-        passes: [.run("copy", scale: 0.25), .blur(scale: 0.25) { $0["blur"] }, .run("effect")], margin: { _ in .infinity }, stage: .upright,
+        passes: [.run("copy", scale: 0.25), .blur(scale: 0.25) { $0["blur"] }, .run("spread", scale: 0.25), .run("effect")], margin: { _ in .infinity }, stage: .upright,
         shader: """
         // What is left of the picture by its crop, as large as it takes to cover the frame. Past its ends it is mirrored, so that the blur always has something to work with.
+        // What a mask leaves of it is in the middle, as far as there is enough on that side.
         float4 copy(FX fx, P p) {
-          float2 part = max(fx.part.zw - fx.part.xy, 1e-3), size = part * fx.size;
-          float2 at = 0.5 + (fx.uv - fx.middle) / (part * max(fx.whole.x / size.x, fx.whole.y / size.y) * p.zoom);
-          return fx.src(fx.part.xy + fx.wrap(at, 2) * part, 2);
+          float2 part = max(fx.part.zw - fx.part.xy, 1e-3), size = part * fx.size, large = part * max(fx.whole.x / size.x, fx.whole.y / size.y) * p.zoom;
+          float2 reach = 0.5 * fx.whole / fx.size / large, middle = max(reach, min((0.5 * (fx.shown.xy + fx.shown.zw) - fx.part.xy) / part, 1.0 - reach));
+          return fx.src(fx.part.xy + fx.wrap(middle + (fx.uv - fx.middle) / large, 2) * part, 2);
+        }
+        // Where a mask has cut away more than the blur reaches over, the colors of what is left go on, those nearby more than others.
+        float4 spread(FX fx, P p) {
+          float4 near = fx.prev(fx.uv), sum = 0.0; if (near.a > 0.999) return near;
+          for (int i = 0; i < 144; i++) {
+            float2 at = fx.middle + ((float2(i % 12, i / 12) + 0.5) / 12.0 - 0.5) * fx.whole / fx.size, d = (at - fx.uv) * fx.size / fx.whole.y;
+            float w = 1.0 / (dot(d, d) + 0.002); sum += fx.prev(at) * w * w;
+          }
+          return sum.a < 1e-4 ? near : near + sum / sum.a * (1.0 - near.a);
         }
         float4 effect(FX fx, P p) {
           float4 c = fx.src(), soft = fx.prev(fx.uv); if (!fx.margin || soft.a < 1e-4) return c; // it fills the frame, so there are no bars; or nothing of it shows

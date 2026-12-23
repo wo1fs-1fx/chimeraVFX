@@ -216,7 +216,7 @@ extension FrameContext {
         h.combine(colored); h.combine(covers)
         let view = !covers && effects.contains { $0.1.margin?($0.2) == .infinity } ? Geometry.placement(clip, size: content.size, e, time: clip.start + t).view(of: comp.size) : nil
         if let view { h.combine(view.middle); h.combine(view.size) }
-        let part = cropValues(clip, e, t).map(FrameContext.part)
+        let part = cropValues(clip, e, t).map(FrameContext.part) ?? SIMD4(0, 0, 1, 1), shown = FrameContext.shown(masks, content.size, in: part)
         if moves { h.combine(t); h.combine(fingerprint) }
         if hears { h.combine(e.loudness?(clip.start + t)) }
         // Sound that is still being worked out looks silent at first.
@@ -245,7 +245,8 @@ extension FrameContext {
         var shape: Picture?, started = false
         for (fx, def, v) in effects {
             var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start, view: view)
-            if let part { m.part = part }
+            m.part = part
+            m.shown = shown
             if carrier, def.kind == .generator {
                 // What its crop and masks leave of the solid is where they show, whatever color it has.
                 if !started { shape = try content.shape?(mask) }
@@ -466,6 +467,19 @@ extension FrameContext {
     private static func part(_ crop: ParamValues) -> SIMD4<Float> {
         let l = crop["cropLeft"] / 100, r = 1 - crop["cropRight"] / 100, t = crop["cropTop"] / 100, b = 1 - crop["cropBottom"] / 100
         return SIMD4(Float(l), Float(t), Float(max(l, r)), Float(max(t, b)))
+    }
+
+    /// The box around what masks leave of that. Those that only take something away count as nothing.
+    private static func shown(_ masks: [(mask: Mask, values: ParamValues)], _ size: Vec2, in part: SIMD4<Float>) -> SIMD4<Float> {
+        guard let first = masks.first, size.x > 0, size.y > 0 else { return part }
+        let all = CGRect(x: Double(part.x), y: Double(part.y), width: Double(part.z - part.x), height: Double(part.w - part.y))
+        var r = [.subtract, .intersect].contains(first.mask.mode) ? all : CGRect.null
+        for m in masks where m.mask.mode != .subtract {
+            let b = m.mask.inverted ? all : Drawing.path(m.mask, m.values, size.x, size.y).boundingBoxOfPath.applying(CGAffineTransform(scaleX: 1 / size.x, y: 1 / size.y))
+            r = m.mask.mode == .intersect ? r.intersection(b) : r.union(b)
+        }
+        r = r.intersection(all)
+        return r.isEmpty ? part : SIMD4(Float(r.minX), Float(r.minY), Float(r.maxX), Float(r.maxY))
     }
 
     /// Stands in for a file that isn't there.

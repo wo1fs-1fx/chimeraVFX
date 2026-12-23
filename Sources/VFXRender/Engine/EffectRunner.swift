@@ -25,6 +25,8 @@ struct EffectMoment {
     var frame: (middle: Vec2, size: Vec2) { view ?? (.zero, comp.size) }
     /// What the clip's crop leaves of its picture: left, top, right, bottom, from 0 to 1.
     var part = SIMD4<Float>(0, 0, 1, 1)
+    /// The box around what its masks leave of that.
+    var shown = SIMD4<Float>(0, 0, 1, 1)
     /// Seconds in the composition.
     var time: Double { zero + t }
 }
@@ -47,7 +49,7 @@ public typealias CustomEffect = @Sendable (CustomCall) throws -> Picture
 
 struct EngineUniforms {
     var size = SIMD4<Float>.zero, pad = SIMD4<Float>.zero, clock = SIMD4<Float>.zero, state = SIMD4<Float>.zero
-    var end = SIMD4<Float>.zero, extra = SIMD4<Float>.zero, room = SIMD4<Float>.zero, beat = SIMD4<Float>.zero, frame = SIMD4<Float>.zero, part = SIMD4<Float>.zero
+    var end = SIMD4<Float>.zero, extra = SIMD4<Float>.zero, room = SIMD4<Float>.zero, beat = SIMD4<Float>.zero, frame = SIMD4<Float>.zero, part = SIMD4<Float>.zero, shown = SIMD4<Float>.zero
 }
 
 extension FrameContext {
@@ -210,6 +212,7 @@ extension FrameContext {
         let f = moment.frame
         u.frame = SIMD4(Float(f.size.x * pic.scale), Float(f.size.y * pic.scale), Float(0.5 + f.middle.x * pic.scale / Double(max(1, pic.width))), Float(0.5 + f.middle.y * pic.scale / Double(max(1, pic.height))))
         u.part = moment.part
+        u.shown = moment.shown
         var raw = EffectProgram.pack(values, def.allParams, px: px)
         let assets = try def.assets.map { try asset($0, values, pic, moment, at: on, source, px: px) }
         let aux = zip(assets, def.assets).map { t, a -> MTLTexture in

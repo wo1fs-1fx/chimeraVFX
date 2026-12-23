@@ -65,4 +65,27 @@ struct MenuTests {
         #expect(try press(bar, 51, .maskCommand) && m.comp.duration == 7)
         #expect(try press(bar, 51) && m.comp.duration == 6)
     }
+
+    /// ⌘B and ⌘D while a title is written are about its words, in a small field they are the timeline's. Saving and undoing work everywhere.
+    @Test func wordsAreNoClips() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4)] }, bar = MainMenu.build(m, AppDelegate()), before = (ActionItem.typing, ActionItem.writing)
+        defer { (ActionItem.typing, ActionItem.writing) = before }
+        m.select("a"); m.player.seek(1)
+        (ActionItem.typing, ActionItem.writing) = ({ true }, { true })
+        for (code, f) in [(11, []), (11, .maskShift), (2, []), (17, []), (17, .maskAlternate), (15, .maskShift), (16, [])] as [(CGKeyCode, CGEventFlags)] { #expect(try !press(bar, code, [.maskCommand, f]), "key \(code)") }
+        #expect(m.done.isEmpty)
+        #expect(try press(bar, 1, .maskCommand))
+        ActionItem.writing = { false }
+        #expect(try press(bar, 11, .maskCommand) && m.comp.clips.count == 2)
+    }
+
+    /// Undo says what was done: what was cut wasn't deleted.
+    @Test func whatIsCutIsCut() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)] }
+        m.select("a"); m.cut()
+        #expect(m.done.last?.name == "Cut Clip" && m.comp.clips.count == 1)
+        m.undo(); m.select(["a", "b"]); m.cut()
+        #expect(m.done.last?.name == "Cut Clips" && m.comp.clips.isEmpty)
+    }
 }

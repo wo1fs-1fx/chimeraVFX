@@ -432,7 +432,7 @@ extension AppModel {
         guard !keys.isEmpty || !clips.isEmpty else { return }
         copy()
         if keys.isEmpty { select(selection, lead: lead) }
-        deleteSelection()
+        deleteSelection(named: keys.isEmpty ? clips.count == 1 ? "Cut Clip" : "Cut Clips" : "Cut Keyframes")
     }
 
     private var clippings: Clippings? { AppModel.clipboard.data(forType: AppModel.clipType).flatMap { try? JSONDecoder().decode(Clippings.self, from: $0) } }
