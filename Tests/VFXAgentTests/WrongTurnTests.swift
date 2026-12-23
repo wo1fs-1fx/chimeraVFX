@@ -396,22 +396,22 @@ import VFXRender
         #expect(!u.call("cut_to_beat", cuts).text.contains("done twice"))
     }
 
-    /// The person took it back and asked for it once more. “Done twice: take this one back with undo” took it away again.
-    @Test func takenBackBySomebodyElse() throws {
-        let b = try Bench.colors(), t = Talk(b), hi: JSON = ["project": "trip", "text": "Hi", "at": 5, "duration": 1], end: JSON = ["project": "trip", "clip": "c5", "start_offset": 0.5, "end_offset": 0.5]
-        // (The log has whole seconds.)
+    /// The person took it back, deleted it or changed it by hand, and asked for it once more. “Done twice: take this one back with undo” took it away again.
+    @Test func whatSomebodyElseChangedIsDoneAnew() throws {
+        let hi: JSON = ["project": "trip", "text": "Hi", "at": 5, "duration": 1], half: JSON = ["project": "trip", "clip": "c1", "opacity": 50], end: JSON = ["project": "trip", "clip": "c5", "start_offset": 0.5, "end_offset": 0.5]
+        let all: [(name: String, args: JSON, other: JSON)] = [("trim", end, ["op": "undo"]), ("add_text", hi, ["op": "delete_clips", "clip": "c7"]), ("set", half, ["op": "set", "clip": "c1", "opacity": 80])]
+        let b = try all.map { _ in try Bench.colors() }, t = b.map { Talk($0) }
+        // (In the file there are whole seconds.)
         func wait() { Thread.sleep(forTimeInterval: 1.1) }
-        for (name, args) in [("add_text", hi), ("trim", end)] {
-            wait(); _ = t.call(name, args); b.ok(["op": "undo"])
-            let r = t.call(name, args).text
-            #expect(r.contains("You did exactly this before, and it was taken back since.") && !r.contains("twice"), "\(r)")
-        }
-        #expect(t.call("trim", end).text.hasPrefix("That is done: the same call did it before."))
+        wait(); for (i, c) in all.enumerated() { _ = t[i].call(c.name, c.args) }
+        wait(); for (i, c) in all.enumerated() { b[i].ok(c.other) }
+        for (i, c) in all.enumerated() { let r = t[i].call(c.name, c.args); #expect(!r.bad && !r.text.contains("You ") && !r.text.contains("undo."), "\(r.text)") }
+        #expect(t[0].call("trim", end).text.hasPrefix("That is done: the same call did it before."))
         // With the clip itself gone it isn't done, and undo doesn't bring it back.
-        b.ok(["op": "undo", "steps": 4])
-        #expect(t.call("trim", end).text.hasPrefix("Error: There is no clip “c5”"))
-        b.ok(["op": "redo"]); wait(); _ = t.call("delete_clips", ["project": "trip", "clip": "c5"]); b.ok(["op": "undo", "steps": 2])
-        #expect(t.call("flip", ["project": "trip", "clip": "c5"]).text.contains("You deleted c5 before. What is added new has a new id."))
+        b[0].ok(["op": "undo", "steps": 3])
+        #expect(t[0].call("trim", end).text.hasPrefix("Error: There is no clip “c5”"))
+        b[0].ok(["op": "redo"]); wait(); _ = t[0].call("delete_clips", ["project": "trip", "clip": "c5"]); b[0].ok(["op": "undo", "steps": 2])
+        #expect(t[0].call("flip", ["project": "trip", "clip": "c5"]).text.contains("You deleted c5 before. What is added new has a new id."))
     }
 
     /// A command by the name another program has for it was as if nothing had happened: the undo after it was for the call before.
