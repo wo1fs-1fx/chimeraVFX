@@ -266,6 +266,15 @@ enum Read {
 
     /// "+=10", "-=5%", "*=1.5", and "+20%" or "-10" of what is never below zero, where a sign can only mean more or less than now.
     private static func relative(_ j: JSON, _ s: ParamSpec, old: Value, name: String, _ scene: Scene, more: Bool, note: (String) -> Void) throws -> Value? {
+        if let was = old.components, was.count == 2, let two = signed(j) {
+            if two[0] == two[1] { return try relative(.string(two[0]), s, old: old, name: name, scene, more: more, note: note) }
+            let one = ParamSpec(id: s.id, name: s.name, kind: .number, def: .number(s.def.point.x), range: s.range, unit: s.unit)
+            var notes: [String] = [], new: [Double] = []
+            for (i, t) in two.enumerated() { if let v = try relative(.string(t), one, old: .number(was[i]), name: name + (i == 0 ? ".x" : ".y"), scene, more: more, note: { notes.append($0) }) { new.append(v.number) } }
+            guard new.count == 2 else { return nil }
+            notes.forEach(note)
+            return old.with(components: new)
+        }
         guard let t = j.text?.trimmingCharacters(in: .whitespaces), let was = old.components, s.kind != .color else { return nil }
         if s.id != "position", s.id == "scale" || s.range?.lowerBound ?? -1 >= 0, was.contains(where: { $0 != 0 }), let k = change(t) {
             let new = old.with(components: was.map { let v = $0 * k; return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }), v = s.coerce(new) ?? new
@@ -308,6 +317,15 @@ enum Read {
         }
         if v != new, let b = bounds(s) { note("“\(name)” goes \(b), so it is \(Show.value(v, s)).") }
         return v
+    }
+
+    /// "+20%, +20%", ["+20%", "-10%"]: both sides, when each has a sign. (Plain numbers below zero in a list are a mirrored picture, as it is stored.)
+    private static func signed(_ j: JSON) -> [String]? {
+        let u = Call.unpacked(j), list = u.array ?? u["x"].flatMap { x in u["y"].map { [x, $0] } }
+        let t = list?.compactMap { v -> String? in if case .string(let t) = v { return t } else { return nil } }
+            ?? j.text?.replacingOccurrences(of: #"\s*[,;]\s*|\s+(?=[+*/-])"#, with: "\n", options: .regularExpression).components(separatedBy: "\n") ?? []
+        let two = t.map { $0.trimmingCharacters(in: .whitespaces) }
+        return two.count == 2 && two.allSatisfy { $0.first.map { "+-*/".contains($0) } ?? false } ? two : nil
     }
 
     /// "large" and "subtle": so many times what is usual, or so much of the most where nothing is usual.
