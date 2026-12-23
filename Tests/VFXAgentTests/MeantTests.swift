@@ -386,6 +386,11 @@ import VFXCore
         // What is there already is told, and nothing about a clip that isn't.
         b.ok(["op": "add_generator", "generator": "starfield", "at": 0])
         #expect(b.ok(["op": "add_generator", "generator": "starfield", "at": 0]).warnings.isEmpty)
+        // In a batch it is there already as well, but two of them in one are meant.
+        let sky: JSON = ["op": "add_generator", "generator": "starfield", "at": 0], count = try b.comp.clips.count
+        #expect(try b.ok(["op": "batch", "ops": [sky]]).message.contains("Nothing was added") && b.comp.clips.count == count)
+        b.ok(["op": "batch", "ops": [["op": "add_generator", "generator": "rain", "at": 0, "duration": 2], ["op": "add_generator", "generator": "rain", "at": 0, "duration": 2]]])
+        #expect(try b.comp.clips.count == count + 2)
         #expect(a != c)
     }
 
@@ -591,6 +596,6 @@ import VFXCore
         let r = b.ok(["op": "reverse", "clip": "all"])
         #expect(try b.clip(song).playsBackwards && r.warnings.contains { $0.contains("are text clips") }, "\(r.all)")
         #expect(b.ok(["op": "set", "clip": "all", "set": ["speed": 2]]).warnings.contains { $0.contains("Change their “duration” instead") })
-        #expect(b.ok(["op": "set", "clip": "beach", "set": ["color": "blue"]]).warnings.contains { $0.contains("nobody sees it in the video") })
+        #expect(b.ok(["op": "set", "clip": "beach", "set": ["color": "blue"]]).warnings.contains { $0.contains("the picture looks as before") })
     }
 }

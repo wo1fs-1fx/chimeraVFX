@@ -382,6 +382,9 @@ final class Finder {
 
     private func number(_ id: ID) -> Int { Int(id.drop { !$0.isNumber }) ?? -1 }
 
+    /// "c5", "c5, c6", ["c5", "c6"]: clips by their ids, and nothing else.
+    static func ids(_ j: JSON?) -> [ID]? { (j.map(Call.unpacked)?.strings).flatMap { l in !l.isEmpty && l.allSatisfy { $0.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil } ? l : nil } }
+
     /// Whether an argument that a command doesn't have names a clip, for what is put over it.
     static func isClip(_ arg: String) -> Bool { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key(arg)) }
 
@@ -429,7 +432,10 @@ final class Finder {
     }
 
     func roster() -> String {
-        comp.clips.isEmpty ? "The timeline is empty: add something with add_clip or add_text." : "Clips: \(Finder.some(comp.clips.sorted { $0.start < $1.start })). Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
+        // (What the steps of a batch made is gone when one of them fails.)
+        let all = comp.clips.sorted { $0.start < $1.start }, lasting = call.draft?.lasting(project.id), old = all.filter { lasting?.contains($0.id) ?? true }, new = all.filter { !(lasting?.contains($0.id) ?? true) }
+        if all.isEmpty { return "The timeline is empty: add something with add_clip or add_text." }
+        return "\(old.isEmpty ? "" : "Clips: \(Finder.some(old)). ")\(new.isEmpty ? "" : "\(Finder.some(new)) \(new.count == 1 ? "is" : "are") only there once the whole batch works. ")Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
     }
 
     /// What lies where: "On the main lane: c1 “beach”, c2 “walk”; on lane 1: c5 “Hello”."
@@ -709,7 +715,7 @@ final class Finder {
         return nil
     }
 
-    private static func isColor(_ v: JSON?) -> Bool { v.map { Read.number($0) == nil && Read.color($0) != nil } ?? false }
+    private static func isColor(_ v: JSON?) -> Bool { v.map(Settings.isColor) ?? false }
 
     /// An effect of a clip by its id, by what it is called there, or by its type.
     static func effect(_ s: String, _ c: Clip) -> Effect? {
@@ -724,8 +730,16 @@ final class Finder {
         // A look is known by its own name, and by the word it was found with.
         if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
-        return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
+        if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        // A look has a name of its own, and another look isn't meant by it.
+        if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {
+            let on = Effects.lookName(e).map(Easing.key), l = Words.look(s)
+            if k == on || k == on.map({ $0 + "look" }) || l.map({ Easing.key($0.name) == on }) ?? (Effects.behind(s) == "" || ["lut", "filter", "colorgrading", "colorcorrection"].contains(k)) { return e }
+            if l != nil { return nil }
+        }
+        // Whole words of its name: “rain” isn't in Film Grain.
+        let w = Set(Op.words(s)).subtracting(["effect", "filter", "the"])
+        return w.isEmpty ? nil : c.effects.last { w.isSubset(of: Op.words(EffectRegistry.shared[$0.type]?.name ?? $0.type)) }
     }
 
     static func of(_ e: Effect, _ name: String, note: (String) -> Void) -> Slot? {

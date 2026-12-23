@@ -75,6 +75,13 @@ final class Call {
                 if more != .array([]), more != [:] { given[a] = given[a].map { .array(($0.array ?? [$0]) + (more.array ?? [more])) } ?? more }
             }
         }
+        // {"text_id": "c5"}, {"layer": "c2"}: what has the id of a clip is one. (The example that asked for “clip” had another one in it.)
+        let own = op.arg("clip").flatMap { [.clip, .clips].contains($0.kind) && given[$0.name] == nil ? $0.name : nil }
+        let named = own == nil ? [] : rest.keys.sorted().filter { k in
+            let w = Op.words(k).filter { !["id", "ids", "the"].contains($0) }
+            return w.count == 1 && (Habits.things.contains(w[0]) || Habits.sounds.contains(w[0]) || ["element", "elements", "item", "items", "object", "objects", "segment", "segments"].contains(w[0])) && Finder.ids(rest[k]) != nil
+        }
+        if let own, named.count == 1, let v = rest.removeValue(forKey: named[0]) { given[own] = v; warn("“\(named[0])” was taken as “\(own)”.") }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
@@ -216,7 +223,8 @@ final class Call {
 
     func text(_ name: String) throws -> String? {
         guard let j = self[name] else { return nil }
-        guard let s = j.text else { throw CommandError("“\(name)” should be text. \(example(without: name))") }
+        // (["glow"] is "glow".)
+        guard let s = j.text ?? j.array.flatMap({ $0.count == 1 ? $0[0].text : nil }) else { throw CommandError("“\(name)” should be text. \(example(without: name))") }
         return s
     }
 
@@ -410,6 +418,7 @@ final class Call {
         let id = try projectID()
         var isOther = false
         defer { didChange = didChange || isOther }
+        undone = warnings.count
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
             if case let l = limits, !l.isEmpty {
@@ -422,8 +431,8 @@ final class Call {
                 let way = other.isEmpty ? "\(op.name == "delete_clips" && given["except"] == nil && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
                 throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. \(way)")
             }
-            // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
-            if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
+            // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out. What was cut away leaves the rest as it is.)
+            if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p, lines: false), in: &p) }
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
             isOther = !p.isSaved(as: old)
@@ -440,14 +449,36 @@ final class Call {
             }
             return r
         }
-        if let draft { return try draft.edit(id, engine.host, changed) }
+        if let draft { let r = try draft.edit(id, engine.host, changed); undone = nil; return r }
         _ = open
         let before = warnings
-        return try engine.host.edit(id, who: who) { p in
+        let r = try engine.host.edit(id, who: who) { p in
             warnings = before
             return try changed(&p)
         }
+        undone = nil
+        return r
     }
+
+    /// How many notes there were before a change that an error took back.
+    private var undone: Int?
+
+    /// The notes that still hold beside an error, with these things in the project. What was said on the way to it is about something that was taken
+    /// back. How the call was read can still help.
+    func notes(known: Set<ID>?) -> [String] {
+        warnings.enumerated().filter { i, s in
+            let isReading = !s.contains("undo") && !s.contains("{") && [" read as ", " taken as ", " fits ", " ignored", " left out"].contains(where: s.contains)
+            return (i < undone ?? .max || isReading) && known.map { Call.strange(s, to: $0).isEmpty } ?? true
+        }.map(\.element)
+    }
+
+    /// The ids of clips, files and effects in a text that are none of these. What stands in “ ” is a name, or what was asked for.
+    static func strange(_ s: String, to known: Set<ID>) -> Set<ID> {
+        let bare = s.replacingOccurrences(of: "“[^”]*”", with: "“”", options: .regularExpression)
+        return Set(bare.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { w in w.first.map { "cem".contains($0) } ?? false && w.count > 1 && w.dropFirst().allSatisfy(\.isNumber) }).subtracting(known)
+    }
+
+    static func ids(_ p: Project) -> Set<ID> { Set(p.media.map(\.id) + p.comps.flatMap(\.clips).flatMap { [$0.id] + $0.effects.map(\.id) } + p.comps.flatMap(\.markers).map(\.id)) }
 
     /// The project as the last change left it.
     private(set) var edited: Project?
@@ -497,6 +528,11 @@ final class Draft {
     let copies = Copies()
     /// A step failed, and the others were kept all the same.
     private(set) var isPart = false
+    /// Whether they are kept then.
+    var isLoose = false
+
+    /// The ids of all that is there whatever becomes of the batch. nil when nothing goes with a step that fails.
+    func lasting(_ id: ID?) -> Set<ID>? { isLoose ? nil : id.flatMap { entries[$0] }.map { $0.base.map(Call.ids) ?? [] } }
 
     func afterwards(_ work: @escaping () -> String?) { after.append(work) }
 
@@ -542,6 +578,8 @@ final class Draft {
     var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) + Check.buried(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
+    /// A project as it was before the first step.
+    func before(_ id: ID) -> Project? { entries[id]?.base }
     /// Projects the batch made itself, the newest last; nobody else can see them yet.
     var new: [Project] { made.compactMap { entries[$0]?.now } }
     func isNew(_ id: ID?) -> Bool { id.map(made.contains) ?? false }

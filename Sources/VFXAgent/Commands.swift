@@ -206,9 +206,12 @@ public final class CommandEngine: @unchecked Sendable {
             return r
         } catch {
             tidy(false)
+            // (A clip that this command made isn't there any more.)
+            let known = call.flatMap { c in c.found == nil ? nil : try? c.project() }.map(Call.ids), text = Show.error(error)
+            let said = (known.map { Call.strange(text, to: $0) } ?? []).reduce(text) { $0.replacingOccurrences(of: "\\b\($1) (?=“)", with: "", options: .regularExpression) }
             // (Who makes the same mistake again gets to see a call that works here.)
             let example = draft != nil || op.use == .none ? nil : call.flatMap { c in try? Missing.example(op, [:], try c.finder(try c.project())) }
-            return CommandResult(ok: false, Show.error(error), project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.warnings ?? []))
+            return CommandResult(ok: false, said, project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.notes(known: known) ?? []))
         }
     }
 
@@ -289,7 +292,7 @@ public final class CommandEngine: @unchecked Sendable {
             let r = try batch(Call(Op.batch, ["project": .string(try call.projectID()), "ops": .array(ops), "label": .string(label)], engine: self, who: call.who, progress: call.progress))
             // (The steps are nobody's concern.)
             r.warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) }.forEach(call.warn)
-            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: ", with: "", options: .regularExpression)) }
+            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: |\nNothing was changed\\. Correct that step and send the whole batch again\\.$", with: "", options: .regularExpression)) }
             call.didChange = call.didChange || r.changed == true
         }
     }
@@ -310,6 +313,7 @@ public final class CommandEngine: @unchecked Sendable {
             if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
             n += 1
             let draft = Draft()
+            draft.isLoose = !all
             tries.append(draft.copies)
             var r = try steps(list, call, draft, all: all)
             if !r.ok { return r }
@@ -325,7 +329,7 @@ public final class CommandEngine: @unchecked Sendable {
         var refs = References(), said: [(step: String, text: String)] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0, changes = false, changed = 0, undoable = 0
         var project = try call.text("project").map { try projectID($0, for: call.op, draft: draft) }
         for (i, j) in list.enumerated() {
-            let n = i + 1
+            let n = i + 1, told = warnings.count
             var name = "?", r: CommandResult, tag: String?, looks = false
             do {
                 var (op, args, note) = try CommandEngine.understand(j)
@@ -350,7 +354,8 @@ public final class CommandEngine: @unchecked Sendable {
             warnings += r.warnings.map { "step \(n): \($0)" }
             if !r.ok {
                 failed += 1
-                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: ["failed": .num(n)], warnings: warnings) }
+                // (The other steps are taken back, and with them all that was said of them.)
+                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: ["failed": .num(n)], warnings: warnings.dropFirst(told).filter { w in draft.lasting(project).map { Call.strange(w, to: $0).isEmpty } ?? true }) }
             }
             // (That a project was made is nothing undo takes back.)
             if r.changed == true { changed += 1; undoable += name != "create_project" || r.data["changed"] != nil ? 1 : 0 }

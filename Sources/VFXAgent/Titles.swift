@@ -63,14 +63,14 @@ enum Titles {
     /// What goes when clips are deleted. A second line of a title can go alone, and what belonged to it goes with it. Everything else takes the
     /// whole title along: without its window or its first line it would only be a ruin.
     static func gone(_ clips: [Clip], _ c: Comp) -> [Clip] {
-        let named = Set(clips.map(\.id))
-        return whole(clips.filter { k in
+        let named = Set(clips.map(\.id)), all = whole(clips.filter { k in
             // Without the clip that moves it a title only stands still.
             if Carrier.isOne(k) { return false }
             let t = parts(k.id, c)
             guard k.kind == .text, let main = main(t) else { return true }
             return named.contains(main.id) || t.contains { named.contains($0.id) && $0.kind != .text } || t.contains { !named.contains($0.id) && ($0.matte?.clip == k.id || $0.parent == k.id) }
-        }, c) + clips
+        }, c) + clips, ids = Set(all.map(\.id))
+        return all + each(all.filter { $0.kind == .text }, c).flatMap { t, own -> [Clip] in t.allSatisfy { ids.contains($0.id) } ? [] : (TitleUse.find(own[0].id, in: c)?.belongings(of: ids) ?? []).compactMap(c.clip) }
     }
 
     /// "c2–c5" when the numbers follow each other, else all of them.

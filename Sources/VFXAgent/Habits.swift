@@ -26,7 +26,11 @@ enum Habits {
         case "unhide", "unhideclip", "enable", "enableclip": return ("set", ["enabled": true])
         case "lock", "lockclip": return ("set", ["locked": true])
         case "unlock", "unlockclip": return ("set", ["locked": false])
-        case "flip", "flipclip", "mirror", "mirrorclip", "fliphorizontal": return ("set", ["flip": "horizontal"])
+        case "flip", "flipclip", "mirror", "mirrorclip", "fliphorizontal":
+            // {"direction": "vertical"}, {"vertical": true}
+            func take(_ names: String...) -> JSON? { given.keys.sorted().first { names.contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } }
+            let way = take("direction", "axis", "way", "orientation", "mode"), up = take("vertical", "vertically")?.bool ?? false, across = take("horizontal", "horizontally")?.bool ?? false
+            return ("set", ["flip": up ? across ? "both" : "vertical" : ["up", "down", "updown", "upsidedown"].contains(Easing.key(way?.text ?? "")) ? "vertical" : way ?? "horizontal"])
         case "flipvertical": return ("set", ["flip": "vertical"])
         case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo":
             // "factor": 2 is twice as slow for the one and twice as fast for the other.
@@ -42,7 +46,21 @@ enum Habits {
             guard two.count == 2 else { return nil }
             for n in names { given[n] = nil }
             return ("move", ["clip": .string(two[0]), "swap": .string(two[1])])
-        case "speed", "rotate", "rotateclip", "scale", "scaleclip", "resize", "resizeimage", "position", "reposition", "rename", "renameclip", "opacity", "volume", "styletext", "settextstyle", "transform": return ("set", [:])
+        case "speed", "opacity", "volume", "scale", "position": return valued(key, &given)
+        case "rotate", "rotateclip": return valued("rotation", &given)
+        case "scaleclip", "resize": return valued("scale", &given)
+        // (Its length is a size, too.)
+        case "resizeclip": return has("start", "end", "in", "out", "from", "to", "until", "duration", "length", "seconds", "newstart", "newend", "newduration") ? ("trim", [:]) : valued("scale", &given)
+        case "setduration", "changeduration", "adjustduration", "setlength", "changelength":
+            guard !has("duration", "length", "from", "start", "end", "in", "out"), let k = given.keys.sorted().first(where: { ["value", "seconds", "time", "amount", "to", "new", "newduration", "newlength"].contains(Easing.key($0)) }) else { return ("trim", [:]) }
+            return ("trim", ["duration": given.removeValue(forKey: k) ?? .null])
+        case "positionclip", "reposition", "repositionclip": return valued("position", &given)
+        case "rename", "renameclip": return valued("name", &given)
+        case "center", "centerclip": return ("set", ["position": "center"])
+        case "setportrait", "makeportrait", "setvertical", "makevertical", "converttovertical", "setsquare", "makesquare", "setlandscape", "makelandscape": return ("update_project", ["format": .string(["portrait", "vertical", "square"].first(where: key.hasSuffix) ?? "landscape")])
+        case "setframerate", "setvideoframerate", "changeframerate": return ("update_project", given.keys.first { ["value", "rate", "to"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.map { ["fps": $0] } ?? [:])
+        case "denoiseaudio", "cleanaudio", "cleanupaudio", "removebackgroundnoise", "reducebackgroundnoise": return ("add_effect", ["effect": "remove noise"])
+        case "styletext", "settextstyle", "transform", "transformclip": return ("set", [:])
         case "removeaudio", "removesound", "deleteaudio", "stripaudio": return ("delete_clips", [:])
         // Without a clip the whole video is meant.
         case _ where ["fadeout", "fadetoblack", "addfadeout", "endfade"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "end"])
@@ -57,9 +75,20 @@ enum Habits {
             for k in sides.keys { given[k] = nil }
             return ("set", ["crop": .object(Dictionary(sides.map { (Easing.key($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }))])
         case "zoom", "zoomin", "slowzoom", "addzoom", "zoomeffect", "addzoomeffect", "pushin", "zoomout", "pullout", "zoomto":
+            if !has("from", "to", "keyframes", "startscale", "endscale"), let k = given.keys.sorted().first(where: { ["scale", "zoom", "level", "zoomlevel", "factor", "zoomfactor", "percent", "percentage", "value"].contains(Easing.key($0)) }) { given["to"] = given.removeValue(forKey: k) }
             if has("from", "to", "keyframes", "start_scale", "end_scale", "startscale", "endscale") { return ("animate", ["property": "scale"]) }
             return ("apply_motion", ["motion": key == "zoomout" || key == "pullout" ? "Slow Pull Out" : "Slow Push In"])
-        case "order", "orderclip", "arrange", "zindex", "setzindex", "zorder", "setlayer", "changelayer", "layerorder", "setlayerorder", "reorderlayers", "changelane": return ("move", [:])
+        // (The whip pan is a transition.)
+        case "pan", "panclip": return has("value", "pan", "balance") ? valued("pan", &given) : ("apply_motion", ["motion": "pan"])
+        case "gettexts", "gettext", "listtexts", "readtexts", "readtext": return ("get_clip", ["clip": "texts"])
+        case "getcaptions", "getcaption", "listcaptions", "readcaptions", "getsubtitles", "listsubtitles", "readsubtitles": return ("get_clip", ["clip": "captions"])
+        // "move_to_top_right"
+        case _ where key.hasPrefix("moveto"):
+            let s = String(key.dropFirst(6)), spot = ["top", "bottom", "upper", "lower"].first(where: s.hasPrefix).map { ($0 + " " + s.dropFirst($0.count)).trimmingCharacters(in: .whitespaces) } ?? s
+            return s.isEmpty ? ("move", [:]) : ParamSpec.namedSpot(spot) == nil ? nil : ("move", ["to": .string(spot)])
+        case "order", "orderclip", "arrange", "zindex", "setzindex", "zorder", "setlayer", "changelayer", "layerorder", "setlayerorder", "reorderlayers", "changelane":
+            if let k = given.keys.first(where: { ["to", "position"].contains(Easing.key($0)) }), ["top", "bottom", "above", "below"].contains(Easing.key(given[k]?.text ?? "")) { given["lane"] = given.removeValue(forKey: k) }
+            return ("move", [:])
         case "bringtofront", "bringforward", "movetofront", "raise", "moveup": return ("move", ["lane": "front"])
         case "sendtoback", "sendbackward", "sendbackwards", "movetoback", "movedown": return ("move", ["lane": "back"])
         case "merge", "mergeclips", "join", "joinclips", "combine", "combineclips", "compoundclip", "nestclips": return has("files", "media", "paths", "videos") ? ("add_clip", [:]) : ("group", [:])
@@ -121,8 +150,8 @@ enum Habits {
     private static func several(_ word: String, _ given: inout [String: JSON]) -> (String, [String: JSON])? {
         var w = Op.words(word)
         let named = given.keys.contains { Op.find("get_clip")?.arg($0)?.name == "clip" }, timed = given.keys.contains { ["from", "start", "starttime"].contains(Easing.key($0)) }
-        guard w.count > 1, let last = w.popLast(), ["clip", "clips", "item", "items", "element", "elements"].contains(last)
-                || named && (["layer", "layers"].contains(last) || !timed && ["segment", "segments"].contains(last)) else { return nil }
+        guard w.count > 1, let last = w.popLast() else { return nil }
+        guard ["clip", "clips", "item", "items", "element", "elements"].contains(last) || named && (["layer", "layers"].contains(last) || !timed && ["segment", "segments"].contains(last)) else { return thing(last, w, named, &given) }
         let verb = w.joined()
         // "get_items" without one of them means the whole timeline.
         if ["get", "list", "read", "show", "describe", "inspect", "view"].contains(verb), !named { return built(w.joined(separator: "_") + "_clips", &given) }
@@ -130,7 +159,44 @@ enum Habits {
         if let r = known(verb + "clip", &given) ?? known(verb, &given) { return r }
         // What can be done without naming a clip is something else: "list", "extract".
         if let op = Op.find(verb), op.args.contains(where: { $0.name == "clip" && $0.required }) || op.name == "show" { return (op.name, [:]) }
-        return built(w.joined(separator: "_") + "_clip", &given)
+        return built(w.joined(separator: "_") + "_clip", &given) ?? (["color", "align"].contains(verb) ? valued(verb, &given) : nil)
+    }
+
+    /// What there is on a timeline, by what it shows or sounds like.
+    static let things: Set<String> = ["video", "videos", "footage", "shot", "shots", "scene", "scenes", "image", "images", "picture", "pictures", "photo", "photos", "text", "texts", "title", "titles", "caption", "captions", "subtitle", "subtitles", "shape", "shapes",
+                                      "overlay", "overlays", "logo", "watermark", "layer", "layers"], sounds: Set<String> = ["music", "song", "audio", "sound", "voiceover", "narration"]
+
+    /// "split_video", "rotate_image", "move_text": what is done to a clip is done to it, and no transition of that name is meant. (What makes it, shows it,
+    /// takes it away or puts another file in its place has words of its own.)
+    private static func thing(_ last: String, _ w: [String], _ named: Bool, _ given: inout [String: JSON]) -> (String, [String: JSON])? {
+        var g = given, same = given
+        let isSound = sounds.contains(last), word = w.joined(separator: "_") + "_clip"
+        guard isSound ? w != ["align"] : things.contains(last) else { return nil }
+        // "mute_layer" {"layer": 2} is about a lane, and "change_text" about a property.
+        if !named && ["layer", "layers"].contains(last) || last == "text", let r = built(w.joined(separator: "_") + "_" + last, &same), r.0 == "set_lane" || r.0 == "set" { return nil }
+        if let r = several(word, &g), ["split", "trim", "move", "duplicate", "set", "reverse", "animate", "apply_motion", "freeze_frame", "update_project"].contains(r.0) {
+            // "change_music" {"file": "…"} is another file, and "split_audio" can take the sound off its picture.
+            func isFile(_ k: String, _ v: JSON) -> Bool { ["media", "file", "path", "source", "src", "url", "replacement"].contains(Easing.key(k)) || v.text?.range(of: #"\.[A-Za-z0-9]{2,4}$"#, options: .regularExpression) != nil }
+            if r.0 == "set", !sorts[0].words.contains(last), given.contains(where: isFile) { return nil }
+            if r.0 == "split", isSound, Stretch(given) == nil, !given.keys.contains(where: { ["at", "time", "times", "position", "splittime", "splitat"].contains(Easing.key($0)) }) { return nil }
+            given = g
+            return r
+        }
+        return named && !isSound && library(w.joined(separator: "_") + "_" + last, given) == nil ? library(word, given) : nil
+    }
+
+    /// "rotate" {"degrees": 90}, "set_scale" {"value": 50}: the value of what the verb is about. With two of them it goes from one to the other.
+    private static func valued(_ name: String, _ given: inout [String: JSON]) -> (String, [String: JSON]) {
+        func key(_ names: String...) -> String? { given.keys.sorted().first { names.contains(Easing.key($0)) } }
+        guard key(Easing.key(name)) == nil else { return ("set", [:]) }
+        // "resize_video" {"width": 1280, "height": 720} without a clip is about all of it.
+        if name == "scale", key("width") != nil, key("height") != nil, !given.contains(where: { Op.find("get_clip")?.arg($0.key)?.name == "clip" || Finder.isClip($0.key) || Finder.ids($0.value) != nil }) { return ("update_project", [:]) }
+        if name != "name", key("from") != nil, key("to") != nil { return ("animate", ["property": .string(name)]) }
+        if name == "rotation", let k = key("by"), let v = given.removeValue(forKey: k)?.text { return ("set", [name: .string("+=" + v)]) }
+        if name == "scale", let k = key("factor", "multiplier", "ratio"), let n = given[k].flatMap(Read.number), n.unit != "%" { given[k] = nil; return ("set", [name: .string("\((n.value * 100).tidy.short)%")]) }
+        if name == "volume", let k = key("db", "decibel", "decibels"), let v = given.removeValue(forKey: k)?.text { return ("set", [name: .string(v + " dB")]) }
+        guard let k = key("value", "amount", "level", "percent", "percentage", "factor", "rate", "multiplier", "degrees", "degree", "deg", "to", "new", "newvalue", "place", "location") else { return ("set", [:]) }
+        return ("set", [name: given.removeValue(forKey: k) ?? .null])
     }
 
     /// A lower third has two lines: who somebody is and what they do. The second is a "title" for many.
@@ -267,14 +333,16 @@ enum Habits {
     analyze_media | detect find get analyze analyse scene beat silence music audio | scenes scene beats beat tempo bpm silence silences shots detection music song audio video | in changes cuts
     look_at_media | get read show inspect view probe ffprobe describe understand media video image file | info information metadata details media video image probe ffprobe file | the
     look_at_media | probe ffprobe metadata mediainfo | - | get read
-    list_media | get list show | media assets asset files footage sources bin | all imported
+    list_media | get list show | media assets asset files footage sources bin videos images photos pictures songs | all imported
+    list_media | list | video image photo picture music audio song | all imported
     apply_look | load import apply add use | lut cube | file color
     add_clip | import | add place insert | and to timeline clip media
     import_media | import upload load bring | media video videos audio image images photo photos clip clips asset assets file files song music footage folder | in
     import_media | add | asset assets footage | -
     add_captions | add | captions subtitles | to video
     add_clip | add insert append place put attach drop use | video videos image images photo photos picture pictures audio music song sound clip clips segment timeline sequence | to on the at file layer
-    trim | trim shorten lengthen extend change adjust | video clip duration length segment | clip of start end
+    trim | trim shorten lengthen extend | video clip duration length segment | clip of start end
+    trim | change adjust | duration length | video clip of start end
     delete_clips | remove delete clear erase | layer element item object overlay text title shape image picture photo caption captions subtitle subtitles texts titles overlays logo watermark sticker emoji shapes images pictures photos video videos footage shot scene track lane | clip clips the from timeline video all
     delete_clips | remove delete clear erase | music song songs audio sound sounds soundtrack voiceover narration | clip clips the from timeline video all background track file
     delete_clips | remove delete clear erase empty | all everything timeline | clip clips the from
@@ -283,7 +351,7 @@ enum Habits {
     move | change swap sort shuffle rearrange reorder nudge slide shift set drag | order clips clip start position sequence | time of
     move | nudge rearrange swap | - | -
     duplicate | loop repeat clone copy | clip video segment audio music clips | -
-    animate | set create add make insert animate value | keyframe keyframes | clip text layer property at time value position scale opacity rotation
+    animate | set create add make insert animate value | keyframe keyframes | clip text layer property at time value position scale opacity rotation video audio volume
     animate | animate | clip text title layer image photo video property position scale opacity rotation | value over time
     ease | ease smooth | keyframes keyframe animation | -
     add_effect | add apply put use insert | fx vfx effect effects filter filters | video image clip visual to audio
@@ -306,7 +374,11 @@ enum Habits {
     speed_ramp | ramp ramping | - | speed velocity create add apply
     reverse | reverse | video clip playback audio | -
     freeze_frame | freeze | - | add create insert make frame
-    group | create make | compound group nested | clip clips comp composition
+    group | create make | compound group nested | clip clips comp composition sequence
+    ungroup | unnest | - | clip clips sequence comp composition
+    check | verify validate review lint | - | video timeline project edit the
+    check | check | video timeline edit | the
+    check | check find get list show | errors problems issues mistakes | for the all in video timeline project
     set | set change adjust update modify edit transform increase decrease | property properties attribute attributes element transform params clip layer | values value of
     """.split(separator: "\n").map { line in
         let p = line.split(separator: "|").map { Set($0.split(separator: " ").map(String.init).filter { $0 != "-" }) }
@@ -318,8 +390,7 @@ enum Habits {
         func has(_ names: String...) -> Bool { given.keys.contains { names.contains(Easing.key($0)) } }
         // "set_rotation", "adjust_brightness": the rest is the property.
         if w.count > 1, ["set", "change", "adjust", "update", "modify", "edit"].contains(w[0]), case let name = w.dropFirst().filter({ !["clip", "video", "layer", "the"].contains($0) }).joined(separator: "_"), Setter.known.contains(Easing.key(name)) {
-            guard !has(Easing.key(name)), let v = given.keys.first(where: { ["value", "amount", "level", "percent", "percentage", "factor", "to", "new", "newvalue"].contains(Easing.key($0)) }) else { return ("set", [:]) }
-            return ("set", [name: given.removeValue(forKey: v) ?? .null])
+            return valued(name, &given)
         }
         guard !w.isEmpty, let l = lines.first(where: { l in
             // (Two different words, when both are needed.)
@@ -354,7 +425,7 @@ enum Habits {
         if kind != nil { w.removeLast() } else if given.keys.contains(where: { ["fromclip", "toclip", "between", "side"].contains(Easing.key($0)) }) { kind = "transition" }
         let name = w.joined(separator: " "), k = Easing.key(name)
         // (A sticker to add is a picture, not the effect that makes a sticker of one. A clip that is stretched gets slower, and no transition.)
-        guard k.count > 1, k != "sticker" || given.keys.contains(where: Finder.isClip), k != "stretch" || kind != nil || w.count == Op.words(word).count else { return nil }
+        guard k.count > 1, k != "sticker" || given.keys.contains(where: Finder.isClip), k != "stretch" || kind != nil || w.count == Op.words(word).count, k != "splitscreen" || kind != nil else { return nil }
         func want(_ s: String) -> Bool { kind == nil || kind == s }
         func same(_ id: String, _ n: String) -> Bool { Easing.key(id) == k || Easing.key(n) == k }
         // What is put on a clip, and what makes a new one.
@@ -395,6 +466,7 @@ enum Habits {
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
         case "swap", "swapclips": return "Two clips change places with move {\"clip\": \"c1\", \"swap\": \"c3\"}; another order is move {\"clip\": \"c3\", \"before\": \"c1\"}."
+        case "splitscreen", "sidebyside": return "Two clips side by side: move one of them to the start of the other with “lane”: 1. Then set both with \"cropLeft\": 25 and \"cropRight\": 25, one with \"x\": \"25%\" and the other with \"x\": \"75%\"."
         case "sticker", "addsticker", "addstickers", "addgif", "addsvg": return "Stickers are pictures: add_clip with the file, \"position\": \"top right\" and “scale”. add_text writes an emoji, add_shape draws a star, heart or bubble."
         case "closeproject", "close", "publish", "upload", "download", "install": return "Everything is saved already. export_video writes the finished file."
         default: return nil

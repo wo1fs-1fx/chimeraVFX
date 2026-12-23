@@ -159,7 +159,7 @@ struct Setter {
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
-        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
+        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old)
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
             // (The keyframes of a scale are for both of its sides.)
@@ -169,7 +169,8 @@ struct Setter {
         let was = prop
         prop.keys = []
         prop.value = new
-        if prop == was { return nil }
+        // (As they are saved: 80% of the height is 108.00000000000001 before that.)
+        if prop == was || JSON.from(prop) == JSON.from(was) { return nil }
         Edits.change(id, comp, in: &p) { x in
             slot.set(prop, in: &x)
             if slot.spec.id == "text", slot.owner == .clip { x.says(new.text, before: old.text) }
@@ -286,7 +287,7 @@ struct Setter {
             guard let s = v.text?.lowercased(), let n = Palette.names.first(where: { $0 == s }) ?? ["red": "brick", "purple": "violet", "blue": "ice", "yellow": "amber", "orange": "amber", "pink": "rose", "gray": "slate", "grey": "slate"][s] else {
                 throw CommandError("“\(name)” is the color of the clip on the timeline: \(Read.list(Palette.names, "or")). To color the picture use an effect or a look (apply_look).")
             }
-            if Easing.key(name) == "color" { call.warn("“label” is the color of the clip on the timeline; nobody sees it in the video. To color the picture use an effect or a look (apply_look).") }
+            if Easing.key(name) == "color" { call.warn("This is the color of the clip on the timeline, and the picture looks as before. To color the picture use an effect or a look (apply_look).") }
             return change("label", k.color ?? "none", n) { $0.color = n }
         case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
@@ -423,13 +424,20 @@ struct Setter {
             let known: Set<String> = ["color", "colour", "fill", "background", "opacity", "alpha", "padding", "margin", "radius", "round", "corner", "corners", "cornerradius", "borderradius", "enabled"]
             for n in o.keys.sorted() where !known.contains(Easing.key(n)) { call.warn("The box behind a text has no “\(n)”, so it was ignored. It has: color, opacity, padding, radius.") }
             return try each([("boxColor", .string(color.hex))] + [("boxPadding", part("padding", "margin")), ("boxRound", part("radius", "round", "corner", "corners", "cornerradius", "borderradius"))].compactMap { n, x in x.map { (n, $0) } })
-        case "flip", "mirror", "fliphorizontal", "flipvertical", "fliph", "flipv":
+        case "flip", "mirror", "mirrored", "fliphorizontal", "flipvertical", "fliph", "flipv":
             guard k.spec("scale") != nil else { return nil }
-            let s = k.prop("scale").value.point, word = Easing.key(v.text ?? "")
+            let q = k.prop("scale"), s = q.value.point, word = Easing.key(v.text ?? "")
             let up = key.hasSuffix("v") || key.hasSuffix("vertical") || word.hasPrefix("v") || word == "y", both = word == "both"
-            if !k.prop("scale").keys.isEmpty { return turned(k, v.bool == false ? nil : both ? [true, true] : [!up, up], in: &p) }
+            var sides = [!up, up || both]
+            // To flip is to turn round what is there. “Mirrored” says how it should be, so said twice it stays mirrored.
+            if key == "mirrored", v.bool != false {
+                let now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point)
+                sides = [sides[0] && now.reduce(0) { $0 + $1.x } >= 0, sides[1] && now.reduce(0) { $0 + $1.y } >= 0]
+                if !sides.contains(true) { return "" }
+            }
+            if !q.keys.isEmpty { return turned(k, v.bool == false ? nil : sides, in: &p) }
             if v.bool == false { return try each([("scale.x", .number(abs(s.x))), ("scale.y", .number(abs(s.y)))]) }
-            return try each((up ? [] : [("scale.x", .string("\(-s.x)%"))]) + (up || both ? [("scale.y", .string("\(-s.y)%"))] : []))
+            return try each((sides[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (sides[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
         case "width", "height", "w", "h":
             // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
             guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
@@ -546,7 +554,7 @@ struct Setter {
 
     /// Names that `set` has a use for, whatever kind of clip it is, in small letters.
     static let known = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.map { Easing.key($0.id) } + effects.keys + ["speed", "playbackspeed", "start", "starttime", "duration", "length", "name", "blend", "blendmode", "fit", "lane", "track", "muted", "locked", "enabled",
-                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
+                                   "visible", "parent", "crop", "flip", "mirrored", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
 
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
@@ -561,7 +569,9 @@ struct Setter {
         // "shadow": 1 only says that there should be one.
         let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
         if v.object == nil, !plain {
-            if number != nil { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            // (Also "low" and "strong".)
+            if number != nil || v.text.map({ Read.degrees[Easing.key($0)] != nil }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            else if let w = v.text, !w.isEmpty, v.bool == nil { call.warn("“\(key)” takes a number here, so “\(w)” was ignored.") }
         }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)

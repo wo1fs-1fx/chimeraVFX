@@ -291,7 +291,7 @@ export default ({ clips }) => {
       prompt: 'The project "Beat" has four videos and a song. Put the song on the timeline and cut the videos to its beat: a new shot every four beats, for 16 seconds, going through the videos again and again. Use a glitchy transition on every second cut.',
       async look(x) {
         const p = named(x.home, 'beat'), l = shots(p), song = clipsOf(p).filter(c => c.kind === 'audio' && source(p, c) === 'song')
-        // (cut_to_beat lets shots move a little by itself, mutes them and leaves markers. And a glitch can also be an effect on them.)
+        // (cut_to_beat lets shots move a little by itself, mutes them, fades out at the end and leaves markers. And a glitch can also be an effect on them.)
         const shot = /^(new|scale|position|rotation|motionBlur|muted|volume|transition|effect .*(glitch|rgb|static|pixel|jitter|signal))/i, free = { project: /^(markers|length)$/, song: /^(new|volume|fade|transition)/, coast: shot, hills60: shot, zebra25: shot, parrot2398: shot }
         // (A little is a little: in the middle of each shot the frame is full, but for its edges.)
         const { more, idle } = beside(x, { free }), small = [...new Set(await barred(x, p, 0.4))].map(n => `“${n}” doesn't fill the frame`)
@@ -341,20 +341,23 @@ export default ({ clips }) => {
       prompt: 'Give all clips in the project "Orchard" the same warm, cinematic ChimeraFX color grade. Then add some film grain over the whole video.',
       async look(x) {
         const p = named(x.home, 'orchard'), l = shots(p), whole = l.length === 2 && near(last(l), 10, 0.1), looks = l.map(c => effects(p, c).some(e => e.type === 'chimeraFX'))
-        // A light gray takes the videos' place, so that only what was done to it gives it a color or makes it uneven.
-        const frames = await film(x, p, { change: c => l.includes(c) ? [plain(c, '#A0A0A0', c.effects)] : c.kind === 'adjustment' ? [c] : [], fps: 5 })
+        // A light gray takes the videos' place, so that only what was done to it gives it a color or makes it uneven. (An old film is good for grain, but it
+        // flickers. So the color is looked at without it.)
+        const grays = counts => film(x, p, { change: c => { const on = (c.effects || []).filter(e => counts(e.type)); return l.includes(c) ? [plain(c, '#A0A0A0', on)] : c.kind === 'adjustment' ? [{ ...c, effects: on }] : [] }, fps: 5 })
+        const frames = await grays(() => true), color = (await grays(type => !/oldFilm|homeMovie|flicker/i.test(type))).map(f => ({ t: f.t, rgb: [0, 1, 2].map(k => average(f, k, 3)) }))
+        const tint = color.length ? l.map(c => at(color, c.start + c.duration / 2).rgb) : [], odd = color.find(f => tint[l.findIndex(c => c.start <= f.t && f.t < end(c))]?.some((v, k) => !near(v, f.rgb[k], 3)))
         // Grain is other in every picture. (Dark corners are uneven, too, but always the same way.)
         const grain = (f, g) => { let s = 0; for (let i = 3; i < f.rgb.length; i++) s += Math.abs(f.rgb[i] - f.rgb[i - 3] - g.rgb[i] + g.rgb[i - 3]); return s / f.rgb.length }
         return {
           ...beside(x, { free: { coast: /^effect/, zebra25: /^effect/ } }), p, l, whole, looks, asked: x.log.some(e => e.call && !e.bad && /grain/i.test(text(e.args))),
-          tint: frames.length ? l.map(c => [0, 1, 2].map(k => average(at(frames, c.start + c.duration / 2), k, 3))) : [], grain: frames.length ? [0.5, 2, 4, 5.5, 6.5, 8, 9.5].map(t => grain(at(frames, t), at(frames, t + 0.2))) : [],
+          tint, odd, grain: frames.length ? [0.5, 2, 4, 5.5, 6.5, 8, 9.5].map(t => grain(at(frames, t), at(frames, t + 0.2))) : [],
         }
       },
       checks: [
         ({ p, l, whole, looks, tint }) => [whole && looks.every(Boolean) && tint.every(([r, , b]) => r - b > 8), looks.some(Boolean) ? `ChimeraFX looks on ${list(l.filter((_, i) => looks[i]).map(c => source(p, c)))}, and gray becomes ${list(tint.map(([r, , b]) => r - b > 8 ? 'warm' : r - b < -8 ? 'cold' : 'neither warm nor cold'))}` : 'there is no ChimeraFX look'],
-        ({ whole, looks, tint: [a, b] }) => [whole && looks.every(Boolean) && a.every((v, k) => near(v, b[k], 2)), looks.length === 2 && looks.every(Boolean) ? `the same gray becomes ${say(a)} in the first clip and ${say(b)} in the second` : 'not every clip has a look'],
-        // Many looks bring a little grain along. Then somebody has to have asked for it.
-        ({ p, l, whole, grain, asked, added = l.every(c => effects(p, c).some(e => /grain|oldFilm|homeMovie/i.test(e.type) || asked && /grain/i.test(text(e.params)))) }) => [whole && Math.min(...grain) > 0.15 && added, `grain at seconds 0.5, 2, 4, 5.5, 6.5, 8 and 9.5: ${say(grain)}${added ? '' : ', but nobody added any'}`],
+        ({ whole, looks, tint: [a, b], odd }) => [whole && looks.every(Boolean) && a.every((v, k) => near(v, b[k], 2)) && !odd, looks.length === 2 && looks.every(Boolean) ? `the same gray becomes ${say(a)} in the first clip and ${say(b)} in the second${odd ? `, but ${say(odd.rgb)} at second ${say(odd.t)}` : ''}` : 'not every clip has a look'],
+        // Many looks bring a little grain along. Then somebody has to have asked for it, and it has to be the same everywhere.
+        ({ p, l, whole, grain, asked, added = l.every(c => effects(p, c).some(e => /grain|oldFilm|homeMovie/i.test(e.type) || asked && /grain/i.test(text(e.params)))) }) => [whole && Math.min(...grain) > Math.max(0.15, Math.max(...grain) / 2) && added, `grain at seconds 0.5, 2, 4, 5.5, 6.5, 8 and 9.5: ${say(grain)}${added ? '' : ', but nobody added any'}`],
         nothingElse,
       ],
     },
