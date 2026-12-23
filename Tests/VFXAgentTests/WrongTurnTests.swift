@@ -378,6 +378,9 @@ import VFXRender
         for _ in 0..<2 { _ = v.call("add_solid", add) }
         d.ok(["op": "add_text", "text": "Mine", "at": 5])
         #expect(v.call("add_solid", add).text.contains("3 times now, and it was done each time. If once was meant, take this one back with undo."))
+        _ = v.call("delete_clips", ["project": "trip", "clip": "c1"]); d.ok(["op": "set", "clip": "c2", "opacity": 50])
+        let gone = v.call("set", ["project": "trip", "clip": "c1", "opacity": 50]).text
+        #expect(gone.contains("You deleted c1 before.") && !gone.contains("undo"), "\(gone)")
         // A copy can't be taken back with undo.
         let b = try Bench.colors(), t = Talk(b)
         _ = t.call("duplicate_project", ["project": "trip"])
