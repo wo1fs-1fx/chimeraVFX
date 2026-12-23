@@ -45,7 +45,7 @@ extension TimeEffects {
                 let t = time + open * (Double(i) / 7 * 2 - 1), ago = warp(p, t) + t - time
                 return (ago * grid).rounded() / grid
             }
-        },
+        }, slows: true,
         margin: { p in 4 + 6 * p["punch"] }, poster: 0.95,
         shader: """
         float4 effect(FX fx, P p) {

@@ -27,8 +27,8 @@ enum SlowMotionWords {
 
     /// Whether some frames of the composition fall between two of the clip's own.
     static func isBetween(_ k: Clip, _ p: Project, _ c: Comp) -> Bool {
-        // (Velocity makes a clip drag that plays at its normal speed.)
-        if k.effects.contains(where: { $0.enabled && $0.type == "velocity" }) { return true }
+        // (Some effects make a clip drag that plays at its normal speed.)
+        if k.effects.contains(where: { $0.enabled && EffectRegistry.shared[$0.type]?.slows == true }) { return true }
         if k.kind == .comp { return k.speed < 1 || k.hasTimeCurve }
         guard k.kind == .video, !k.hasTimeCurve, let fps = p.item(k.media)?.fps, fps > 0 else { return k.kind == .video }
         // (At its own pace in a composition that is played slowly.)

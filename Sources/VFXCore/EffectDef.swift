@@ -176,6 +176,8 @@ public struct EffectDef: Sendable, Identifiable {
     public let memory: EffectMemory
     /// It moves by itself (noise, flicker), so it can't be drawn once and kept.
     public let animated: Bool
+    /// It plays the clip itself at another pace (`echo` asks for moments between two frames): with the clip's `slowMotion` those are between its pictures, too.
+    public let slows: Bool
     /// With these settings it stands still after all (a speed of 0), so its picture of a photo or title is drawn once.
     public let still: (@Sendable (ParamValues) -> Bool)?
     /// Room it needs around the picture, in reference pixels (glows, shadows). `.infinity` is as far as the frame's edges.
@@ -245,11 +247,11 @@ public struct EffectDef: Sendable, Identifiable {
     }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
-                passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
+                passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false, slows: Bool = false,
                 still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, length: Double = 0.5, curve: String = "easyEase", showcase: [String: Value] = [:],
                 follows: (@Sendable (ParamValues) -> Set<EffectNeed>)? = nil, foreign: Bool = false, shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.foreign = foreign; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
+        self.passes = passes; self.shader = shader; self.foreign = foreign; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.slows = slows; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
     }
 
     public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }
