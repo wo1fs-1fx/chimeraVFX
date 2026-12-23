@@ -201,7 +201,8 @@ enum Output {
     /// Where a file goes: a full path, or a name in the usual folder.
     private static func file(_ path: String, _ ending: String, _ call: Call) throws -> URL {
         // "file:///Users/me/trip.mp4"
-        let path = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path, s = (path as NSString).expandingTildeInPath
+        let path = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path, s = Tools.own(path)
+        if s != (path as NSString).expandingTildeInPath { call.warn("There is no “\((path as NSString).pathComponents[2])” on this Mac, so it went to the folder of its user, \(NSHomeDirectory()).") }
         guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { throw CommandError("“file” is empty.") }
         var u = s.hasPrefix("/") ? URL(fileURLWithPath: s).standardizedFileURL : Exports.folder.appendingPathComponent(s).standardizedFileURL
         var folder: ObjCBool = false

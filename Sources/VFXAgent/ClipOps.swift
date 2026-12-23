@@ -117,7 +117,11 @@ struct Spot {
         var how = try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
         var lane = try call.lane(c)
         let t = try f.moment("at")
-        let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }
+        var next: Clip?
+        if let j = call["after"] ?? call["before"] {
+            // The first clip has nothing beside it, whatever was expected there. (A clip by its number was somewhere, so that is told.)
+            if c.clips.isEmpty, j.text?.range(of: #"^\s*c\d+\s*$"#, options: .regularExpression) == nil { call.warn("The timeline was empty, so there was no \(Read.quoted(j)) to go \(call.has("after") ? "after" : "before").") } else { next = try f.clip(j) }
+        }
         // On the main lane there would be no picture for as long as it plays.
         if usual == .sound, how == nil, lane == 0 || (lane == nil && next.map { $0.lane >= 0 } == true) {
             if lane == 0 { call.warn("Sound goes below the pictures, so it is on lane -1. On the main lane the picture would be black while it plays.") }
@@ -164,6 +168,18 @@ public enum Adding {
     /// "position": 5 or "end" can only be a time: places have two numbers. "from": 1, "to": 3 is a start and an end. And "clip": "c2" is what it
     /// lies over: from the start of that clip, for as long as it lasts.
     @Sendable static func timed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        // "after": "end" is the end of the timeline, "after": "end of c2" is after c2.
+        for (n, sides) in [("after", ["end", "finish"]), ("before", ["start", "beginning", "begin"])] {
+            let own = rest.keys.first { Easing.key($0) == n }
+            guard let s = (given[n] ?? own.flatMap { rest[$0] })?.text?.trimmingCharacters(in: .whitespaces) else { continue }
+            let whole = "(video|timeline|project|sequence|composition|comp|main lane|everything|all|all clips)", side = "(" + sides.joined(separator: "|") + ")"
+            func fits(_ p: String) -> Range<String.Index>? { s.range(of: "^" + p, options: [.regularExpression, .caseInsensitive]) }
+            var at: String?, name = s
+            if fits("(the )?\(side)( of (the )?\(whole))?$") != nil || fits("(the )?\(whole)$") != nil { at = sides[0] } else if let r = fits("(the )?\(side) of (the )?") { name = String(s[r.upperBound...]) }
+            // What lies over the others isn't put between them: it begins where that clip ends.
+            if at == nil, given[n] == nil, n == "after" { at = "end of \(name)" }
+            if let at { given[n] = nil; if let own { rest[own] = nil }; if given["at"] == nil { given["at"] = .string(at) } } else if given[n] != nil { given[n] = .string(name) }
+        }
         guard given["at"] == nil, given["after"] == nil, given["before"] == nil else { return }
         func time(_ v: JSON) -> Bool { Read.number(v) != nil || ["start", "end", "beginning"].contains(Easing.key(v.text ?? "")) || v.text?.range(of: #"^\d+(:\d+)+(\.\d+)?$"#, options: .regularExpression) != nil }
         if let v = given["from"], time(v), let z = given["to"], time(z) { (given["at"], given["end"], given["from"], given["to"]) = (v, z, nil, nil) }
