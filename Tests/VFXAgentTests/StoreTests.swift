@@ -426,6 +426,19 @@ import VFXCore
         }
     }
 
+    /// The version in the example was what is there now, and the undo that was promised after it took back real work.
+    @Test func goingBackLeadsSomewhere() throws {
+        let b = try Bench.trip()
+        for w in ["One", "Two"] { b.ok(["op": "add_text", "text": .string(w), "duration": 2]) }
+        let list = b.ok(["op": "versions"]).message
+        #expect(list.contains(#"3 is how it is now. To go back to one: {"op": "versions", "project": "trip", "restore": 2}."#), "\(list)")
+        #expect(b.ok(["op": "versions", "restore": 3]).message == "Nothing was changed: the project is like version 3 now.")
+        b.ok(["op": "versions", "restore": 2])
+        #expect(try b.comp.clips.count == 1)
+        b.ok(["op": "undo"])
+        #expect(try b.comp.clips.count == 2)
+    }
+
     /// A file that a newer version of the app wrote in the meantime: it is neither written over nor taken for a damaged one.
     @Test func newerFilesAreLeftAlone() throws {
         let s = store(), h = FileHost(store: s)

@@ -89,8 +89,8 @@ enum Read {
             // "is a text clip" → "are text clips"
             var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
             if s != g.form { s = s.replacingOccurrences(of: " and has ", with: " and have ") }
-            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
-            s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another")
+            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("appears", "appear"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
+            s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another").replacingOccurrences(of: "\u{1} arrives, in its first", with: "\u{1} arrive, in their first")
             // Named once; a command further on takes all of them, or the first where it works on one clip.
             if let r = s.range(of: "\u{1}") { s = s.replacingCharacters(in: r, with: who) }
             let ids = g.names.map { String($0.prefix { $0 != " " }) }
@@ -112,6 +112,8 @@ enum Read {
         var size: Vec2 = .zero
         /// Where the middle of what can be seen of it is, from the clip's own middle.
         var off = Vec2.zero
+        /// Its picture at 100 %.
+        var own = Vec2.zero
         var rate = FrameRate(30)
         /// The clip's length.
         var length = 0.0
@@ -139,6 +141,32 @@ enum Read {
         guard let a = u.array ?? (u.object != nil ? [u] : nil), !a.isEmpty else { return nil }
         let l = a.compactMap(line)
         return l.count == a.count ? l : nil
+    }
+
+    /// Words as they are meant: the two characters \ and n are a new line, and <br> as well. Shells send that, and models that write everything twice.
+    static func plain(_ text: String) -> String {
+        guard text.contains("\\") || text.contains("<") else { return text }
+        var t = text.replacingOccurrences(of: "\\r\\n", with: "\n").replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: #"[ \t]*<br\s*/?>[ \t]*"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+        for q in ["\"", "'"] { t = t.replacingOccurrences(of: "\\" + q, with: q) }
+        return letters(t)
+    }
+
+    /// M\u00fcnchen is München, in names and paths as well.
+    static func letters(_ text: String) -> String {
+        var t = text
+        while t.contains("\\u"), let r = t.range(of: #"(\\u[0-9a-fA-F]{4})+"#, options: .regularExpression) {
+            t.replaceSubrange(r, with: String(decoding: t[r].components(separatedBy: "\\u").compactMap { UInt16($0, radix: 16) }, as: UTF16.self))
+        }
+        return t
+    }
+    /// (A text that is JSON itself has its codes read with it.)
+    static func letters(_ j: JSON) -> JSON {
+        switch j {
+        case .string(let s): return s.contains("\\u") && !s.hasPrefix("{") && !s.hasPrefix("[") ? .string(letters(s)) : j
+        case .array(let a): return .array(a.map(letters))
+        case .object(let o): return .object(o.mapValues(letters))
+        default: return j
+        }
     }
 
     static func value(_ j: JSON, _ s: ParamSpec, old: Value, name: String? = nil, _ scene: Scene, note: (String) -> Void) throws -> Value {
@@ -187,8 +215,7 @@ enum Read {
             throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(Words.meant(j.text ?? "", s.options.map(\.id)))")
         case .text:
             guard let t = lines(j)?.joined(separator: "\n") ?? j.text else { throw fail("is text") }
-            // Shells and some models send the two characters \ and n for a new line.
-            return .text(t.replacingOccurrences(of: "\\n", with: "\n"))
+            return .text(plain(t))
         case .font:
             guard let t = j.text, t.utf8.count < 400 else { throw fail("is the name of a font") }
             return .text(font(t, note: note))
@@ -216,6 +243,11 @@ enum Read {
     /// "+=10", "-=5%", "*=1.5", and "+20%" or "-10" of what is never below zero, where a sign can only mean more or less than now.
     private static func relative(_ j: JSON, _ s: ParamSpec, old: Value, name: String, _ scene: Scene, note: (String) -> Void) throws -> Value? {
         guard let t = j.text?.trimmingCharacters(in: .whitespaces), let was = old.components, s.kind != .color else { return nil }
+        if s.id != "position", s.id == "scale" || s.range?.lowerBound ?? -1 >= 0, was.contains(where: { $0 != 0 }), let k = change(t) {
+            let new = old.with(components: was.map { let v = $0 * k; return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }), v = s.coerce(new) ?? new
+            note("“\(name)”: \(quoted(j)) was read as \(((k * 100).rounded() / 100).short) times what it was, \(Show.value(old, s)) → \(Show.value(v, s)).")
+            return v
+        }
         let own = ["+=", "-=", "*=", "/="].first { t.hasPrefix($0) }, bare = own == nil && s.id != "position" && (s.id == "scale" || s.range?.lowerBound ?? -1 >= 0)
         guard let sign = own ?? (bare ? ["+": "+=", "-": "-="][String(t.prefix(1))] : nil) else { return nil }
         guard let by = numbers(.string(String(t.dropFirst(own == nil ? 1 : 2)))) else {
@@ -251,8 +283,27 @@ enum Read {
         (["extreme", "huge", "max", "maximum", "extralarge", "giant", "massive"], (2.2, 1)),
     ].flatMap { words, v in words.map { ($0, v) } }) { a, _ in a }
 
+    /// The same with small words around it: "just a little", "a lot", "quite strong".
+    static func degree(_ text: String) -> (times: Double, part: Double)? {
+        if let d = degrees[Easing.key(text)] { return d }
+        let w = Op.words(text).filter { !["a", "an", "of", "it", "just", "only", "quite", "rather", "pretty", "really", "be", "should"].contains($0) }.joined()
+        let also = ["little": "low", "verylittle": "verylow", "bit": "low", "littlebit": "low", "touch": "low", "hint": "verylow", "slightly": "low", "faint": "verylow", "subtly": "low", "gently": "low", "lot": "strong", "lots": "strong", "strongly": "strong", "heavily": "heavy", "veryheavy": "extreme", "veryintense": "heavy"]
+        return degrees[also[w] ?? w]
+    }
+
+    /// "stronger", "a bit less", "much more": so many times what it is now.
+    static func change(_ text: String) -> Double? {
+        let up: Set = ["more", "stronger", "larger", "bigger", "higher", "heavier", "louder", "increase", "increased"], down: Set = ["less", "weaker", "smaller", "lower", "lighter", "softer", "quieter", "subtler", "gentler", "reduce", "reduced", "decrease", "decreased"]
+        let bit: Set = ["bit", "little", "slightly", "touch", "somewhat"], much: Set = ["much", "lot", "far", "way"], strong: Set = ["strong", "intense", "heavy", "visible"], soft: Set = ["subtle", "gentle", "soft", "weak"]
+        let w = Set(Op.words(text)).subtracting(["a", "an", "of", "it", "just", "only", "make", "should", "be", "the"]), way = w.intersection(up.union(down))
+        guard way.count == 1, w.subtracting(way).isSubset(of: bit.union(much).union(strong).union(soft)) else { return nil }
+        let k = !w.isDisjoint(with: bit) ? 1.25 : w.isDisjoint(with: much) ? 1.5 : 2
+        // (“More subtle” is less of it.)
+        return way.isSubset(of: up) == w.isDisjoint(with: soft) ? k : 1 / k
+    }
+
     private static func much(_ j: JSON, _ s: ParamSpec, _ scene: Scene) -> Double? {
-        guard let t = j.text, let d = degrees[Easing.key(t)], let top = (s.slider ?? s.range)?.upperBound else { return nil }
+        guard let t = j.text, let d = degree(t), let top = (s.slider ?? s.range)?.upperBound else { return nil }
         // Low is quiet, not a little less than full.
         if s.id == "volume" { return min(100, 125 * d.part).rounded() }
         // The letters of a text count in the frame's own pixels.
@@ -269,6 +320,7 @@ enum Read {
         if n.unit == "%", s.unit == .px {
             // One side of a place, measured from the left or the top as people do.
             if s.id == "position" { return (v / 100 - 0.5) * (name.hasSuffix(".y") ? scene.frame.y : scene.frame.x) }
+            if s.id == "anchor" { return ((v / 100 - 0.5) * (name.hasSuffix(".y") ? scene.own.y : scene.own.x) * 100).rounded() / 100 }
             return v / 100 * (s.id == "wrap" ? scene.frame.x : min(scene.frame.x, scene.frame.y))
         }
         if s.unit == .degrees, let k = ["rad": 180 / Double.pi, "turn": 360, "turns": 360][n.unit] { return v * k }
@@ -334,8 +386,7 @@ enum Read {
         if let t = j.text ?? j.array?.compactMap(\.text).joined(separator: " "), let spot = ParamSpec.namedSpot(t) {
             if s.isPosition { return .point(place(spot, scene)) }
             if s.unit == .percent, !s.isLinked { return .point(spot) }
-            // (An anchor counts from the middle of the clip.)
-            if s.id == "anchor", spot == Vec2(50, 50) { return s.def }
+            if let a = anchor([(spot.x, "%"), (spot.y, "%")], s, scene) { return .point(a) }
         }
         // {"x": "center", "y": 200}: a word for one side or both.
         let sides = j.array ?? [j.first("x"), j.first("y")].compactMap { $0 }
@@ -361,11 +412,19 @@ enum Read {
             }
             return .point(Vec2(v[0], v[1]))
         }
+        if let a = anchor(n, s, scene) { return .point(a) }
         let v = s.unit == .percent && !s.isLinked ? shares(n, name, scene, note: note) : n.map { scaled($0, s, name, scene, note: note) }
         let p = v.count == 2 ? Vec2(v[0], v[1]) : Vec2(v[0], v[0])
         guard case .point(let q)? = s.coerce(.point(p)) else { return .point(p) }
         if (q - p).length > 1e-6, let b = bounds(s) { note("“\(name)” goes \(b), so \(p.x.short), \(p.y.short) became \(q.x.short), \(q.y.short).") }
         return .point(q)
+    }
+
+    /// An anchor counts from the middle of its clip, in the clip's own pixels. Percent of it count from the top left corner, as in all other places.
+    private static func anchor(_ n: [(value: Double, unit: String)], _ s: ParamSpec, _ scene: Scene) -> Vec2? {
+        guard s.id == "anchor", s.unit == .px, n.count == 2, n.contains(where: { $0.unit == "%" }) else { return nil }
+        let own = [scene.own.x, scene.own.y], v = n.enumerated().map { i, e in e.unit == "%" ? ((e.value / 100 - 0.5) * own[i] * 100).rounded() / 100 : e.value }
+        return Vec2(v[0], v[1])
     }
 
     /// Places and sizes in percent of a picture. Many send pixels or parts of 1 instead, which can't be mistaken: nothing lies at 960 % or is 0.5 % large.

@@ -147,6 +147,9 @@ import VFXRender
         #expect(!r.bad && r.text.contains("taken back first"), "\(r.text)")
         #expect(try b.comp.duration == 9)
         _ = t.call("undo", ["project": "trip"]); #expect(try b.comp.duration == 10)
+        // Also when the project is called by its name.
+        _ = t.call("trim", ["project": "Trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        #expect(t.call("delete_range", ["project_id": "Trip", "from": 2.5, "to": 3.5]).text.contains("taken back first")); _ = t.call("undo", ["project": "trip"])
         _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
         _ = t.call("set", ["project": "trip", "clip": "c1", "opacity": 50])
         #expect(!t.call("delete_range", range).text.contains("taken back"))
@@ -345,6 +348,94 @@ import VFXRender
         #expect(once.text.contains("its last 1 s") && !once.text.contains("settings") && more.text.hasPrefix("The same again changed nothing more."), "\(once.text) \(more.text)")
     }
 
+    /// Each of two changes that take turns is answered in the same words every time, and does something every time.
+    @Test func changesThatTakeTurns() throws {
+        let b = try Bench.colors(), t = Talk(b)
+        for i in 0..<8 {
+            let k = i % 2 == 0 ? 50.0 : 80, r = t.call("set", ["project": "trip", "clip": "c1", "opacity": .number(k)]).text
+            #expect(try r.hasPrefix("c1 “Solid”: opacity ") && b.clip("c1").prop("opacity").value.number == k, "\(r)")
+        }
+        // What is set once more changes nothing.
+        #expect(t.call("set", ["project": "trip", "clip": "c1", "opacity": 80]).text.hasPrefix("Nothing to change"))
+    }
+
+    /// What goes on with every call is counted, and the undo that is offered leads back to where it was done once.
+    @Test func doneOnceMoreEachTime() throws {
+        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
+        for (name, more) in calls {
+            let b = try Bench.colors(), t = Talk(b), args = JSON.object(more.merging(["project": "trip"]) { a, _ in a })
+            // (The text was made last, and “last” to delete is only certain without it.)
+            if name == "delete_clips" { b.ok(["op": "delete_clips", "clip": "c6"]) }
+            #expect(!t.call(name, args).text.contains("You sent"))
+            let once = try b.comp, two = t.call(name, args).text, three = t.call(name, args).text
+            #expect(two.contains("You sent exactly this just before, so it was done twice.") && !two.contains("twice now"), "\(two)")
+            #expect(three.contains(#"You sent exactly this 3 times now, and it was done each time. If once was meant: undo {"project": "trip", "steps": 2}."#), "\(three)")
+            _ = t.call("undo", ["project": "trip", "steps": 2])
+            #expect(try b.comp == once, "\(name)")
+        }
+        // What somebody else did in between isn't to go with it.
+        let d = try Bench.colors(), v = Talk(d), add: JSON = ["project": "trip", "color": "teal", "duration": 1]
+        for _ in 0..<2 { _ = v.call("add_solid", add) }
+        d.ok(["op": "add_text", "text": "Mine", "at": 5])
+        #expect(v.call("add_solid", add).text.contains("3 times now, and it was done each time. If once was meant, take this one back with undo."))
+        // A copy can't be taken back with undo.
+        let b = try Bench.colors(), t = Talk(b)
+        _ = t.call("duplicate_project", ["project": "trip"])
+        let r = t.call("duplicate_project", ["project": "trip"]).text
+        #expect(r.contains("one copy more now. One is enough: go on with trip-copy-2.") && !r.contains("undo"), "\(r)")
+        // A montage that takes the place of the one before is there once.
+        let c = try Bench.trip(), u = Talk(c), cuts: JSON = ["project": "trip", "beats": 4, "duration": 4]
+        c.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
+        _ = u.call("cut_to_beat", cuts)
+        #expect(!u.call("cut_to_beat", cuts).text.contains("done twice"))
+    }
+
+    /// A command by the name another program has for it was as if nothing had happened: the undo after it was for the call before.
+    @Test func otherNamesAreRememberedToo() throws {
+        let b = try Bench.colors(), t = Talk(b), c3: JSON = ["project": "trip", "clip": "c3"], cut: JSON = ["project": "trip", "clip": "c5", "start": 8.5]
+        _ = t.call("trim", cut); _ = t.call("flip", c3); _ = t.call("undo", ["project": "trip"])
+        #expect(!t.call("trim", cut).text.contains("took it back"))
+        #expect(t.call("flip", c3).text.contains("You did exactly this before and took it back."))
+        // Both are done with set, and are two things all the same.
+        #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: scale.x is -100%"))
+        // The second half of "undo, then delete_range".
+        _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        #expect(t.call("ripple_delete", ["project": "trip", "from": 2.5, "to": 3.5]).text.contains("taken back first"))
+        // What is seen after it is new, although it looks the same.
+        let look: JSON = ["project": "trip", "at": 0.5]
+        _ = t.call("render_frame", look); _ = t.call("flip", ["project": "trip", "clip": "c4"])
+        #expect(!t.call("render_frame", look).text.contains("Nothing was changed"))
+    }
+
+    /// "You are finished", before anything was made or while something was wrong, was the end of the work.
+    @Test func nothingIsFinishedYet() throws {
+        let t = Talk(Bench()), end = "You are finished"
+        for name in ["guide", "list_projects"] {
+            for i in 0..<3 { let r = t.call(name, [:]).text; #expect(!r.contains(end) && (i == 0 || r.contains("Nothing is made yet. Next: create_project")), "\(r.prefix(300))") }
+        }
+        let b = try Bench.trip(), u = Talk(b)
+        #expect(!u.call("list_titles", [:]).bad && u.call("list_projects", [:]).text.contains("trip") && u.call("list_projects", [:]).text.contains(#"Go on with a project: read_project {"project": "trip"}"#))
+        // A file was looked at, and lies there unused.
+        b.ok(["op": "import_media", "files": [.string(Material.sunset.path), .string(Material.song.path)]])
+        for i in 0..<3 { let r = u.call("look_at_media", ["project": "trip", "media": "m2"]).text; #expect(!r.contains(end) && !r.contains("export_video") && !r.contains("The picture is the one") && (i == 0 || r.contains(#"Next: add_clip {"project": "trip", "media": "m1, m2""#)), "\(r)") }
+        // Something is wrong. The call that puts it right stays in the answer.
+        b.ok(["op": "add_clip", "media": "m1"]); b.ok(["op": "add_clip", "media": "m2", "at": 0, "duration": 9])
+        let problem = b.ok(["op": "check", "quick": true]).message, call = try #require(problem.range(of: "→ ").map { String(problem[$0.upperBound...].prefix { $0 != "\n" }) })
+        for i in 0..<3 { let r = u.call("check", ["project": "trip", "quick": true]).text; #expect(!r.contains(end) && (i == 0 || r.contains("There is still a problem: The picture ends at") && r.contains("Next: \(call).")), "\(r)") }
+        for _ in 0..<2 { _ = u.call("update_project", ["project": "trip", "format": "vertical"]) }
+        let again = u.call("update_project", ["project": "trip", "format": "vertical"]).text
+        #expect(again.contains("There is still a problem: ") && !again.contains("export_video"), "\(again)")
+    }
+
+    /// The third time it was a mistake again, with the advice to change the call.
+    @Test func deletedAgainAndAgain() throws {
+        let b = try Bench.colors(), t = Talk(b, tools: .all)
+        for (name, args) in [("delete_clips", ["project": "trip", "clip": "main lane"]), ("delete_project", ["project": "trip"])] as [(String, JSON)] {
+            #expect(!t.call(name, args).bad)
+            for _ in 0..<3 { let r = t.call(name, args); #expect(!r.bad && r.text.hasPrefix("That is done: the same call took it away before.") && !r.text.contains("Next:"), "\(r.text)") }
+        }
+    }
+
     /// "You are finished" was the answer to a file that was imported again and again, and lay there unused all the time.
     @Test func theSameImportAgain() throws {
         let b = try Bench.trip(), t = Talk(b), files: JSON = ["project": "trip", "files": [.string(Material.beach.path), .string(Material.street.path)]]
@@ -366,8 +457,13 @@ import VFXRender
         let fresh = t.call("create_project", new), again = t.call("create_project", new)
         #expect(fresh.text.contains("A new project") && again.text == "The project is finished. Next: import_media {\"project\": \"city-night-2\", \"files\": [\"\(path)\"]}.", "\(fresh.text)\n\(again.text)")
         #expect(!t.call("import_media", ["project": "city-night-2", "files": [.string(path)]]).bad)
-        // Another one has other files.
+        // Another one has other files. A path with a comma in it stays one.
         for _ in 0..<3 { #expect(!t.call("create_project", ["name": "Beach"]).text.contains(path)) }
+        let comma = Material.folder.appendingPathComponent("Rome, Italy.mov"), rome: JSON = ["name": "Rome"]
+        try? FileManager.default.copyItem(at: Material.beach, to: comma)
+        _ = t.call("create_project", rome); _ = t.call("import_media", ["project": "rome", "files": .string(comma.path)]); _ = t.call("add_clip", ["project": "rome", "media": "m1"])
+        let last = (0..<3).map { _ in t.call("create_project", rome).text }.last ?? ""
+        #expect(last.contains("\"files\": [\"\(comma.path)\"]"), "\(last)")
     }
 
     /// Several conversations can share one server: the next one hasn't seen the picture that the one before it got.
@@ -391,6 +487,60 @@ import VFXRender
         #expect(!one.bad && one.text.contains("goes on with “trip”") && !two.bad && !two.text.contains("goes on"), "\(one.text) \(two.text)")
         #expect(!t.call("batch", ["ops": [["op": "set", "clip": "c1", "opacity": 70]]]).bad)
         #expect(try b.clip("c1").prop("opacity").value.number == 70)
+        // The one it worked on is gone, and only another is left.
+        b.ok(["op": "delete_project", "project": "later"]); _ = t.call("duplicate_project", ["project": "trip", "name": "Rest"]); _ = t.call("delete_project", ["project": "trip"])
+        #expect(t.call("add_text", ["text": "New", "at": 5]).text.contains("goes on with “rest”"))
+    }
+
+    /// The ids are the same ones in every project. What was done in one of them says nothing about another.
+    @Test func twoProjectsByTurns() throws {
+        let b = try Bench.colors(), t = Talk(b)
+        func trip(_ name: String, _ args: [String: JSON] = [:]) -> String { t.call(name, .object(args.merging(["project": "trip"]) { a, _ in a })).text }
+        func other(_ name: String, _ args: [String: JSON] = [:]) -> String { t.call(name, .object(args.merging(["project": "other"]) { a, _ in a })).text }
+        _ = trip("duplicate_project", ["name": "Other"])
+        // The trim that is taken back is one in the same project.
+        _ = trip("trim", ["clip": "c5", "duration": 1]); _ = other("trim", ["clip": "c2", "start": 2.5, "end": 3.5])
+        #expect(try !trip("delete_range", ["from": 2.5, "to": 3.5]).contains("taken back") && b.clip("c5").duration == 1)
+        // So is the clip that was deleted.
+        b.ok(["op": "delete_clips", "clip": "c6"]); _ = other("delete_clips", ["clip": "c6"])
+        let gone = trip("set", ["clip": "c6", "opacity": 50])
+        #expect(gone.contains("There is no clip “c6”") && !gone.contains("You deleted"), "\(gone)")
+        // And what comes after an undo.
+        let next = #"add_transition {"project": "trip", "transition": "crossfade", "clip": "all"}"#
+        #expect(trip("add_transition", ["transition": "crossfade", "at": "end"]).contains("undo, then \(next)"))
+        #expect(!other("undo").contains("Next:") && trip("undo").hasSuffix("\nNext: \(next)"))
+        // Two empty ones: a text that was added and deleted, and the way back to one.
+        let c = Bench(), u = Talk(c), hi: [String: JSON] = ["text": "Hi", "at": 0]
+        for n in ["One", "Two"] { _ = u.call("create_project", ["name": .string(n)]); _ = u.call("add_text", .object(hi.merging(["project": .string(n.lowercased())]) { a, _ in a })) }
+        _ = u.call("delete_clips", ["project": "two", "clip": "c1"]); _ = u.call("set", ["project": "one", "clip": "c1", "set": ["text": "Hallo"]])
+        let more = u.call("add_text", .object(hi.merging(["project": "one"]) { a, _ in a })).text
+        #expect(more.hasPrefix("Added c2") && !more.contains("deleted"), "\(more)")
+        _ = u.call("undo", ["project": "one", "steps": 3]); _ = u.call("add_text", ["project": "two", "text": "Bye"])
+        #expect(u.call("read_project", ["project": "one"]).text.hasPrefix(#"The timeline is empty, and 3 steps were taken back with undo. To have them back: redo {"project": "one", "steps": 3}."#))
+    }
+
+    /// The name of two projects means the one that was worked on last. Deleting goes by the id alone: sent twice, the call took the other one as well.
+    @Test func twoProjectsOfOneName() throws {
+        let b = Bench(), t = Talk(b, tools: .all), new: JSON = ["name": "Trip"]
+        func add(_ project: JSON, _ text: String) -> String { t.call("add_text", ["project": project, "text": .string(text), "at": 0]).text }
+        func texts(_ id: ID) throws -> [String] { try b.store.load(id).mainComp.clips.compactMap { $0.prop("text").value.text } }
+        _ = t.call("create_project", new); _ = add("trip", "Old")
+        for _ in 0..<2 { _ = t.call("create_project", new) }
+        let r = add("Trip", "New")
+        #expect(try texts("trip") == ["Old"] && texts("trip-2") == ["New"] && r.contains("“Trip” was taken as trip-2, the one you worked on last. trip is called that too."), "\(r)")
+        // It is said once, and the id is the id.
+        #expect(try !add("Trip", "More").contains("was taken as") && add("trip", "Very old").hasPrefix("Added") && texts("trip") == ["Old", "Very old"])
+        // Whoever didn't work on either is asked.
+        #expect(!b.engine.run(["op": "add_text", "project": "Trip", "text": "?"], who: "x").ok)
+        b.ok(["op": "duplicate_project", "project": "trip-2", "name": "Trip"])
+        let which = t.call("delete_project", ["project": "Trip"])
+        #expect(which.bad && which.text.contains("“Trip” fits 3 projects: ") && which.text.contains("If one of them is to go, name it by its id.") && b.store.list().count == 3, "\(which.text)")
+        #expect(!t.call("delete_project", ["project": "trip"]).bad && t.call("delete_project", ["project": "trip"]).text.hasPrefix("That is done"))
+        #expect(b.store.list().map(\.id).sorted() == ["trip-2", "trip-3"])
+        // One that got another name isn't meant by its old one, as long as there is one that has it.
+        let c = Bench(), u = Talk(c)
+        _ = u.call("create_project", new); _ = u.call("add_text", ["project": "trip", "text": "Old"]); _ = u.call("update_project", ["project": "trip", "name": "Holiday"]); _ = u.call("create_project", new)
+        #expect(u.call("add_text", ["project": "Trip", "text": "New"]).text.hasPrefix("Added c1"))
     }
 
     // MARK: What two small models sent, again and again
@@ -453,8 +603,38 @@ import VFXRender
         _ = t.call("redo", ["project": "dreams"]); _ = t.call("undo", ["project": "dreams"])
         #expect(t.call("create_project", dreams).text.hasPrefix(back))
         // With another frame it is changed, so there is nothing to bring back any more; and one that was made anew by somebody else is another story.
-        #expect(!t.call("create_project", ["name": "Dreams", "format": "vertical"]).text.contains("redo"))
+        let other = t.call("create_project", ["name": "Dreams", "format": "vertical"]).text, all = other.range(of: #"(?<="restore": )\d+"#, options: .regularExpression).flatMap { Double(other[$0]) } ?? 0
+        #expect(!other.contains("redo") && other.contains("is kept as an earlier version. To have it back: versions {"), "\(other)")
         #expect(!Talk(b).call("create_project", ["name": "Dreams", "format": "vertical"]).text.contains("redo"))
+        #expect(try !t.call("versions", ["project": "dreams", "restore": .number(all)]).bad && clips() == 2)
+    }
+
+    /// Redo is offered as long as it works and brings clips back.
+    @Test func whatUndoTook() throws {
+        let b = try Bench.trip(), t = Talk(b), beach: JSON = ["project": "trip", "files": [.string(Material.beach.path)]], trip: JSON = ["project": "trip"]
+        func read() -> String { t.call("read_project", trip).text }
+        // A setting of an empty project is missed by nobody.
+        let navy: JSON = ["project": "trip", "background": "navy"]
+        _ = t.call("update_project", navy)
+        #expect(!t.call("undo", trip).text.contains("redo") && !read().contains("redo"))
+        // The file goes with the clip it came with. Its id is unknown then, and its path is not.
+        _ = t.call("add_clip", ["project": "trip", "media": .string(Material.beach.path)])
+        let r = t.call("undo", trip).text, m = try #require(r.range(of: #"m\d+(?= “beach” is no longer in the project; its file is /)"#, options: .regularExpression).map { String(r[$0]) }, "\(r)")
+        #expect(r.contains("/beach.mov. To bring it back: redo {") && t.call("add_clip", ["project": "trip", "media": .string(m)]).text.contains("redo {"))
+        // Another change ends the way back, also one that was made before in the same words.
+        #expect(!t.call("import_media", beach).text.contains("redo") && !read().contains("redo"))
+        _ = t.call("add_text", ["project": "trip", "text": "Hi"]); _ = t.call("undo", trip)
+        #expect(read().contains("redo"))
+        _ = t.call("update_project", navy)
+        #expect(!read().contains("redo"))
+        // The frame that create_project gives it is a step as well, and the one that is taken back.
+        _ = t.call("create_project", ["name": "Trip", "format": "vertical"]); _ = t.call("undo", trip)
+        #expect(!t.call("import_media", beach).text.contains("took it back"))
+        // After two steps back, what was to follow the last one is gone, too.
+        for f in [Material.beach, Material.street] { _ = t.call("add_clip", ["project": "trip", "media": .string(f.path)]) }
+        #expect(t.call("add_transition", ["project": "trip", "transition": "crossfade", "at": "end"]).text.contains("undo, then add_transition {"))
+        let two = t.call("undo", ["project": "trip", "steps": 2]).text
+        #expect(two.hasPrefix("Undid: ") && !two.contains("Next:"), "\(two)")
     }
 
     /// Oil Paint five times on one clip, each time with the same settings: "this is a second one" was no reason to stop.
@@ -736,7 +916,8 @@ import VFXRender
         let r = title(["title": "Clean Title", "motion": "bounce", "fade": 0, "opacity": 100])
         #expect(r.message.contains("It arrives with Bounce Drop") && r.warnings.contains { $0.contains("doesn't take “fade” or “opacity”, so they were") }, "\(r.all)")
         #expect(try b.clip(r.clip).props["position"]?.isAnimated ?? false || b.clip(r.clip).props["scale"]?.isAnimated ?? false)
-        #expect(title(["title": "Clean Title", "texts": [["text": "Hello", "motion": "fade in, fade out"]]]).message.contains("Fade In (its first 0.5 s) and leaves with Fade Out"))
+        let fades = title(["title": "Clean Title", "texts": [["text": "Hello", "motion": "fade in, fade out"]]]).message
+        #expect(fades.contains("arrives with Fade In (its first 0.5 s)") && fades.contains(" and leaves with Fade Out"), "\(fades)")
         // Made of several clips, it moves as one.
         let y = title(["title": "chrome", "motion": "bounce"])
         #expect(try y.message.contains("moves all of it") && b.comp.clips.filter { $0.props["position"]?.isAnimated ?? false && $0.start == 0 && $0.duration == 3 }.count <= 3, "\(y.message)")
@@ -773,6 +954,11 @@ import VFXRender
         let again = t.call("add_text", add).text
         #expect(again.hasPrefix("You added exactly this before and deleted it (\(first.id)). You are finished when") && again.contains("\nAdded "), "\(again)")
         #expect(!t.call("add_text", ["project": "Trip", "text": "Bye", "at": 1]).text.contains("before"))
+        // Nothing is finished while it is black behind the song.
+        let c = try Bench.colors(), u = Talk(c), song: JSON = ["project": "trip", "media": .string(Material.song.path)]
+        _ = u.call("add_clip", song); _ = u.call("delete_clips", ["project": "trip", "clip": "song"])
+        let black = u.call("add_clip", song).text
+        #expect(black.contains("deleted it (c8). There is still a problem: The picture ends at 0:10.00") && !black.contains("You are finished"), "\(black)")
     }
 
     /// "m1, m2, m3, m4" with a song among them: it came after the pictures, on the main lane, and was heard over a black frame. With "duration": 3
@@ -944,9 +1130,9 @@ import VFXRender
         #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("only a plain area of one color now") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
         // The words of a text don't grow from 100 to 130, and don't appear from 0 to 100.
         let t = b.ok(["op": "add_text", "text": "Good morning", "at": 1, "duration": 3]).clip
-        for (from, to, what) in [("100", "130", "scale"), ("0", "100", "reveal")] {
+        for (from, to, what) in [("100", "130", #""property": "scale", "from": "100", "to": "130""#), ("0", "100", #""property": "reveal", "from": 0, "to": 100"#)] {
             let r = b.no(["op": "animate", "project": "trip", "clip": .string(t), "property": "text", "from": .string(from), "to": .string(to)], "instead of “Good morning”")
-            #expect(r.message.contains(#"animate {"clip": "\#(t)", "property": "\#(what)", "from": "\#(from)", "to": "\#(to)"}"#), "\(r.message)")
+            #expect(r.message.contains(#""clip": "\#(t)", \#(what)}"#), "\(r.message)")
         }
         b.ok(["op": "animate", "clip": .string(t), "property": "text", "keyframes": [["time": 0, "value": "3"], ["time": 1, "value": "2"]]])
         b.ok(["op": "undo"])

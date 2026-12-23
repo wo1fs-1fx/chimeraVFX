@@ -1,6 +1,7 @@
 import Foundation
 import os
 import VFXCore
+import VFXRender
 
 /// Files that a command puts into a project's own folder. When nothing comes of the command they go again: nobody would know about them, and a
 /// new project by that name would have to be called something else.
@@ -57,4 +58,27 @@ final class Copies {
     }
 
     deinit { for u in Array(mine.keys) { settle(u, stays: true) } }
+}
+
+extension ProjectStore {
+    /// Of a project's file only what it says about the files it uses: all the rest takes long to read.
+    private struct Uses: Decodable {
+        struct File: Decodable { var path: String?, bookmark: String? }
+        var name: String?, media: [File]?
+    }
+
+    /// The project that would lose a file if something were written here.
+    /// - Parameter now: a project as it is at this moment; the others are read from their files.
+    public func user(of u: URL, now: Project? = nil) -> (id: ID, name: String)? {
+        let lost = Replaced(u)
+        guard !lost.isEmpty else { return nil }
+        if let now, now.media.contains(where: { lost.contains($0, of: now.id) }) { return (now.id, now.name) }
+        for n in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where n.hasSuffix(".json") && !n.hasPrefix(".") {
+            let id = String(n.dropLast(5))
+            guard id != now?.id, let d = try? Data(contentsOf: file(id)), let p = try? JSONDecoder().decode(Uses.self, from: d) else { continue }
+            let all = (p.media ?? []).compactMap { f in f.path.map { path in var m = MediaItem(id: "", name: "", kind: .video, path: path); m.bookmark = f.bookmark.flatMap { Data(base64Encoded: $0) }; return m } }
+            if all.contains(where: { lost.contains($0, of: id) }) { return (id, p.name ?? id) }
+        }
+        return nil
+    }
 }

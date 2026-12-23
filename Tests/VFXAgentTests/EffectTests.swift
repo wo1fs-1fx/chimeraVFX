@@ -168,13 +168,33 @@ import VFXRender
         b.no(["op": "add_effect", "clip": "c1"], "effect")
     }
 
+    /// “It is like that already” was read as done. And another effect than the named one was gone.
+    @Test func settingsAndNamesNobodyKnows() throws {
+        let b = try Bench.full(), before = try b.clip("c1").effects
+        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["sparkle": 80]], "Nothing was changed: “Glow” has no setting “sparkle”. It has: amount")
+        let one = b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["sparkle": 80, "amount": 20]])
+        #expect(one.message.contains("20%") && one.warnings.contains { $0.contains("“sparkle”, so it was ignored") }, "\(one.all)")
+        b.ok(["op": "undo"])
+        for word in ["filter", "filter_name", "fx"] {
+            b.no(["op": "remove_effect", "clip": "c1", .init(word): "vhs"], "no effect “vhs”")
+            b.no(["op": "set_effect", "clip": "c1", .init(word): "crt", "enabled": false], "no effect “crt”")
+            #expect(try b.clip("c1").effects == before)
+        }
+        b.ok(["op": "remove_filter", "clip": "c1", "filter": "vignette"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["glow"])
+        // What a look has no setting for is changed in the look.
+        b.ok(["op": "apply_look", "clip": "c2", "look": "Honey Hour"])
+        let look = b.ok(["op": "set_effect", "clip": "c2", "effect": "chimeraFX", "settings": ["exposure": 15, "strength": 40]])
+        #expect(look.message.contains("keeps the look “Honey Hour” at 40% with your changes") && look.message.contains("Exposure"), "\(look.all)")
+    }
+
     @Test func presetsAndSeveralAtOnce() throws {
         let b = try Bench.full()
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "preset": "Tracking Trouble"])
         #expect(r.warnings.isEmpty && b.k("c6").effects.isEmpty, "\(r.warnings)")
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
         // The effect was wanted in any case; on one that is there already a preset is all that was asked for.
-        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"]).warnings.contains { $0.contains("has no preset “Blue Moon”, so none is on. It has: ") && $0.contains(#"To put one on: set_effect {"#) })
+        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"]).warnings.contains { $0.contains("has no preset “Blue Moon”, so none is on. It has: ") && $0.contains(#"To put the first one on: set_effect {"#) })
         b.ok(["op": "undo"])
         b.no(["op": "set_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
         b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")
@@ -184,12 +204,40 @@ import VFXRender
         #expect(try b.clip("c2").effects.map(\.type) == ["vhs", "filmGrain", "vignette"])
         b.ok(["op": "reorder_effects", "clip": "c2", "effect": "vignette", "to": "first"])
         #expect(try b.clip("c2").effects.map(\.type) == ["vignette", "vhs", "filmGrain"])
-        b.ok(["op": "copy_effects", "from": "c2", "to": "c3, c5"])
-        #expect(try b.clip("c3").effects.map(\.type) == ["vhs", "vignette", "vhs", "filmGrain"])
+        // The tape is there already, with the same settings.
+        #expect(b.ok(["op": "copy_effects", "from": "c2", "to": "c3, c5"]).message.contains("Copied Vignette, Film Grain from c2"))
+        #expect(try b.clip("c3").effects.map(\.type) == ["vhs", "vignette", "filmGrain"])
         b.ok(["op": "copy_effects", "from": "c2", "to": "c3", "replace": true])
         #expect(try b.clip("c3").effects.map(\.type) == ["vignette", "vhs", "filmGrain"])
         let ids = try b.comp.clips.flatMap { $0.effects.map(\.id) }
         #expect(Set(ids).count == ids.count)
+    }
+
+    /// Sent once more, a stack or a copy would show twice, and of two Steadys one does nothing.
+    @Test func whatIsThereIsNotAddedAgain() throws {
+        let b = try Bench.colors()
+        func on(_ id: ID) -> [String] { b.k(id).effects.map(\.type) }
+        // How strong it is is how smooth it gets. Its amount is only the zoom that hides the edges.
+        let s = b.ok(["op": "stabilize_clip", "clip": "c1", "strength": 40]), e = s.data["effect"]?.text ?? ""
+        #expect(s.message.contains("smoothness 40%") && s.message.contains("zoom Automatic"), "\(s.all)")
+        #expect(b.ok(["op": "stabilize_clip", "clip": "c1"]).message.contains("Nothing was added: c1 “Solid” has Steady (\(e)) already, and a second one would do nothing."))
+        #expect(b.ok(["op": "stabilize_clip", "clip": "c1", "smoothness": 70]).message.contains("smoothness 40% → 70%") && on("c1") == ["steady"])
+        let two = b.ok(["op": "stabilize_clip", "clip": "c1, c2", "smoothness": 90])
+        #expect(two.warnings.contains { $0.hasPrefix("c1 “Solid” had Steady (\(e)) already, so that one has these settings now.") } && on("c1") == ["steady"] && on("c2") == ["steady"], "\(two.all)")
+        #expect(b.k("c1").effects[0].params == b.k("c2").effects[0].params)
+        // A stack
+        let stack: JSON = ["op": "apply_stack", "clip": "c3", "stack": "Basement Tape"], had = b.ok(stack), n = on("c3").count, more = b.ok(stack)
+        #expect(had.message.hasPrefix("Added “Basement Tape”") && more.message.hasPrefix("Nothing was added: c3 “Solid” has “Basement Tape” already") && on("c3").count == n, "\(more.all)")
+        let next = b.ok(["op": "apply_stack", "clip": "c3, c4", "stack": "Basement Tape"])
+        #expect(next.message.contains("to c4") && next.warnings.contains { $0.hasPrefix("c3 “Solid” had it already") } && on("c4") == on("c3") && on("c3").count == n, "\(next.all)")
+        // Copies. What was there with other settings is told, with the call that takes it out.
+        b.ok(["op": "add_effect", "clip": "c5", "effect": "glow", "settings": ["amount": 40]])
+        let copy: JSON = ["op": "copy_effects", "from": "c5", "to": "c4"]
+        b.ok(copy)
+        #expect(b.ok(copy).message.hasPrefix("Nothing was copied: ") && on("c4").filter { $0 == "glow" }.count == 1)
+        b.ok(["op": "set_effect", "clip": "c5", "effect": "glow", "settings": ["amount": 90]])
+        let old = b.k("c4").effects.last?.id ?? "", r = b.ok(copy)
+        #expect(r.warnings.contains { $0.contains("had Glow (\(old)) already, and that one shows as well. To keep only the new one: remove_effect {\"project\": \"trip\", \"clip\": \"c4\", \"effect\": \"\(old)\"}") }, "\(r.all)")
     }
 
     @Test func shortcutsPutEffectsOn() throws {

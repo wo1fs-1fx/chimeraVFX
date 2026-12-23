@@ -18,7 +18,7 @@ public final class FileHost: CommandHost, @unchecked Sendable {
             var p = FileHost.fresh(old.project, versions)
             let (r, what) = try change(&p)
             // A command that changes nothing leaves no undo step.
-            guard !p.same(as: old.project) else { return r }
+            guard !p.isSaved(as: old.project) else { return r }
             p.modified = Date()
             p.note(who, what)
             let new = try ProjectFile.encode(p)
@@ -72,5 +72,21 @@ public final class FileHost: CommandHost, @unchecked Sendable {
 
     public func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws {
         throw CommandError("The chimeraVFX app isn't open, so there is no screen to show it on. Open it with: open -a chimeraVFX. To see a frame without the app use render_frame.")
+    }
+}
+
+extension Project {
+    /// The same once it is saved. (Times and values are rounded then, so what is set once more isn't quite what was read.)
+    func isSaved(as o: Project) -> Bool {
+        func like<T: Encodable & Equatable>(_ new: [T], _ old: [T], _ same: (T, T) -> Bool = { JSON.from($0) == JSON.from($1) }) -> Bool { new.count == old.count && zip(new, old).allSatisfy { $0 == $1 || same($0, $1) } }
+        guard comps.count == o.comps.count, like(media, o.media) else { return false }
+        var x = self
+        x.media = o.media
+        for (i, c) in o.comps.enumerated() {
+            // (Beats that are looked for once more are the same ones, with other ids.)
+            guard like(comps[i].clips, c.clips), like(comps[i].markers, c.markers, { $0.kind == .beat && $1.kind == .beat && $0.bar == $1.bar && abs($0.t - $1.t) < 1e-6 }) else { return false }
+            x.comps[i].clips = c.clips; x.comps[i].markers = c.markers
+        }
+        return x.same(as: o)
     }
 }

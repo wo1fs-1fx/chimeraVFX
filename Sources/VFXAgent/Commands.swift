@@ -13,6 +13,8 @@ public struct CommandResult: Sendable {
     public var warnings: [String]
     /// A picture that goes with it (PNG or JPEG): rendered frames, contact sheets.
     public var picture: Data?
+    /// Whether a project is another way now than before the command. nil from an app that is too old to tell.
+    public var changed: Bool?
     public init(ok: Bool = true, _ message: String, project: ID? = nil, data: JSON = .null, warnings: [String] = [], picture: Data? = nil) {
         self.ok = ok; self.message = message; self.project = project; self.data = data; self.warnings = warnings; self.picture = picture
     }
@@ -22,9 +24,10 @@ public struct CommandResult: Sendable {
     /// The picture for a file of this name: what ends in .png is to be a PNG.
     public func picture(for name: String) -> Data? { picture.map { Tools.recoded($0, for: name) } }
 
-    /// `{"ok", "message", "project", "data", "warnings"}`, with the picture as base64 when asked for.
+    /// `{"ok", "message", "project", "data", "warnings", "changed"}`, with the picture as base64 when asked for.
     public func json(picture withPicture: Bool = false) -> JSON {
         var o: [String: JSON] = ["ok": .bool(ok), "message": .string(message), "project": .str(project), "data": data, "warnings": .list(warnings)]
+        if let changed { o["changed"] = .bool(changed) }
         if withPicture, let p = picture { o["picture"] = ["type": .str(pictureType), "base64": .string(p.base64EncodedString())] }
         return .object(o)
     }
@@ -34,6 +37,7 @@ public struct CommandResult: Sendable {
         let b64 = j["picture"]?["base64"]?.text
         self.init(ok: j["ok"]?.bool ?? false, j["message"]?.text ?? "The answer could not be read.", project: j["project"]?.text, data: j["data"] ?? .null,
                   warnings: j["warnings"]?.array?.compactMap(\.text) ?? [], picture: b64.flatMap { Data(base64Encoded: $0) })
+        changed = j["changed"]?.bool
     }
 }
 
@@ -97,6 +101,7 @@ public final class CommandEngine: @unchecked Sendable {
             r = perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
             if let note { r.warnings.insert(note, at: 0) }
         } catch { r = CommandResult(ok: false, Show.error(error)) }
+        if !r.ok { r.changed = false }
         r.message = Show.brief(r.message)
         r.warnings = r.warnings.map(Show.brief)
         return r
@@ -147,7 +152,7 @@ public final class CommandEngine: @unchecked Sendable {
             o[k] = nil
             // "list_stacks" is list_effects with a kind. (Its own name says nothing: it looks everywhere.)
             if op.name == "list_effects", !o.keys.contains(where: { op.arg($0)?.name == "kind" }), let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
-            return (op.name == "delete_clips" ? Habits.taking(&o, op) : op, o, nil)
+            return (op.name == "delete_clips" ? Habits.taking(o, op) : op, o, nil)
         }
         // {"add_text": {…}}
         let bare = o.filter { Easing.key($0.key) != "project" }
@@ -192,6 +197,7 @@ public final class CommandEngine: @unchecked Sendable {
             if draft == nil, let id = c.found { for m in host.remarks(id).prefix(5) { c.warn("In the project file: \(m).") } }
             r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
+            r.changed = r.changed ?? c.didChange
             return r
         } catch let d as Detour where detours > 0 {
             tidy(false)
@@ -202,11 +208,14 @@ public final class CommandEngine: @unchecked Sendable {
             tidy(false)
             // (Who makes the same mistake again gets to see a call that works here.)
             let example = draft != nil || op.use == .none ? nil : call.flatMap { c in try? Missing.example(op, [:], try c.finder(try c.project())) }
-            return CommandResult(ok: false, Show.error(error), project: call?.found, data: example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.warnings ?? []))
+            return CommandResult(ok: false, Show.error(error), project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.warnings ?? []))
         }
     }
 
     // MARK: Which project
+
+    /// Several projects have the name that was said. Who worked on one of them a moment ago means that one.
+    struct SameName: Error, CustomStringConvertible { let projects: [ID], description: String }
 
     /// The project a word stands for.
     func projectID(_ ref: String?, for op: Op, draft: Draft?) throws -> ID {
@@ -224,9 +233,12 @@ public final class CommandEngine: @unchecked Sendable {
         if let p = draft?.new.first(where: { Easing.key($0.name) == k || Easing.key($0.id) == k }) { return p.id }
         let all = try host.projects()
         if let p = all.first(where: { $0.id == r }) { return p.id }
-        let same = all.filter { Easing.key($0.id) == k || Easing.key($0.name) == k }
-        if same.count == 1 || same.count > 1 && same.contains(where: { Easing.key($0.id) == k }) { return (same.first { Easing.key($0.id) == k } ?? same[0]).id }
-        if same.count > 1 { throw CommandError("\(same.count) projects are called “\(r)”: \(same.map { "\($0.id) (changed \(Show.ago($0.modified)))" }.joined(separator: ", ")). Use the id.") }
+        if op.name == "delete_project" { return try deleted(r, all) }
+        let same = all.filter { Easing.key($0.id) == k || Easing.key($0.name) == k }, named = same.filter { $0.name.lowercased() == r.lowercased() }
+        // (One that is called exactly that goes before one whose id is like it: that may have got another name since.)
+        if same.count == 1 || named.count == 1 { return (named.first ?? same[0]).id }
+        if named.isEmpty, let p = same.first(where: { Easing.key($0.id) == k }) { return p.id }
+        if same.count > 1 { throw SameName(projects: same.map(\.id), description: "\(same.count) projects are called “\(r)”: \(same.map { "\($0.id) (changed \(Show.ago($0.modified)))" }.joined(separator: ", ")). Use the id.") }
         if ["open", "current", "this", "active"].contains(k) {
             if let open { return open }
             throw CommandError("No project is open in the app. \(try listing())")
@@ -237,12 +249,22 @@ public final class CommandEngine: @unchecked Sendable {
         if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
         // Its file is there and can't be read. What brings it back can be asked for all the same.
         if let p = host.store.problems().first(where: { [k, bare].contains(Easing.key($0.id)) || Easing.key($0.name) == k }) {
-            if ["undo", "versions", "delete_project"].contains(op.name) { return p.id }
+            if ["undo", "versions"].contains(op.name) { return p.id }
             throw CommandError(p.text)
         }
         let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
         if part.count == 1 { return part[0].id }
         throw CommandError("There is no project “\(r)”.\(Words.meant(r, all.map(\.name) + all.map(\.id))) \(try listing())")
+    }
+
+    /// The one to delete. Only its id will do: by its name the same call, sent twice, took the next one that is called like that.
+    private func deleted(_ r: String, _ all: [ProjectInfo]) throws -> ID {
+        let words = [Easing.key(r), Easing.key((r as NSString).lastPathComponent.replacingOccurrences(of: ".json", with: ""))]
+        let fits = all.filter { words.contains(Easing.key($0.id)) || words.contains(Easing.key($0.name)) }
+        if fits.count == 1, words.contains(Easing.key(fits[0].id)) { return fits[0].id }
+        if fits.isEmpty, let p = host.store.problems().first(where: { words.contains(Easing.key($0.id)) }) { return p.id }
+        let what = fits.contains { words.contains(Easing.key($0.id)) } ? "“\(r)” fits \(fits.count) projects:" : "There is no project with the id “\(r)”."
+        throw CommandError("\(what) " + (fits.isEmpty ? try listing() : "\(Read.list(fits.map { "\($0.id) is called “\($0.name)”" })). If \(fits.count == 1 ? "that one" : "one of them") is to go, name it by its id."))
     }
 
     func listing() throws -> String {
@@ -261,12 +283,14 @@ public final class CommandEngine: @unchecked Sendable {
                 let r = perform(op, args.merging(["project": .string(try call.projectID())]) { a, _ in a }, who: call.who, draft: draft, progress: call.progress)
                 r.warnings.forEach(call.warn)
                 if !r.ok { throw CommandError(r.message) }
+                call.didChange = call.didChange || r.changed == true
             }
         } else {
             let r = try batch(Call(Op.batch, ["project": .string(try call.projectID()), "ops": .array(ops), "label": .string(label)], engine: self, who: call.who, progress: call.progress))
             // (The steps are nobody's concern.)
             r.warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) }.forEach(call.warn)
             if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: |\nNothing was changed\\. Correct that step and send the whole batch again\\.$", with: "", options: .regularExpression)) }
+            call.didChange = call.didChange || r.changed == true
         }
     }
 
@@ -298,14 +322,14 @@ public final class CommandEngine: @unchecked Sendable {
     }
 
     private func steps(_ list: [JSON], _ call: Call, _ draft: Draft, all: Bool) throws -> CommandResult {
-        var refs = References(), lines: [String] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0, changes = false
+        var refs = References(), said: [(step: String, text: String)] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0, changes = false, changed = 0, undoable = 0
         var project = try call.text("project").map { try projectID($0, for: call.op, draft: draft) }
         for (i, j) in list.enumerated() {
             let n = i + 1
-            var name = "?", r: CommandResult, tag: String?
+            var name = "?", r: CommandResult, tag: String?, looks = false
             do {
                 var (op, args, note) = try CommandEngine.understand(j)
-                name = op.name
+                (name, looks) = (op.name, op.onlyLooks)
                 changes = changes || op.use == .changes || op.name == "create_project"
                 if let note { warnings.append("step \(n): \(note)") }
                 if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
@@ -315,22 +339,77 @@ public final class CommandEngine: @unchecked Sendable {
                 r = draft.trying { perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") } }
                 if op.name == "create_project" || project == nil, let id = r.project { project = id }
             } catch { r = CommandResult(ok: false, Show.error(error)) }
+            // (What a note before said comes next is done now.)
+            if r.ok { warnings.removeAll { $0.contains("Next: \(name) {") } }
+            // Undo takes back all steps. What this one added goes alone when it is deleted.
+            if list.count > 1, Echo.making.contains(name), let made = r.data["clips"]?.strings, !made.isEmpty {
+                let away = Show.call("delete_clips", ["clip": .string(made.joined(separator: ", "))])
+                func alone(_ s: String) -> String { ["undo, then ", "undo, and ", "undo keeps "].reduce(s) { $0.replacingOccurrences(of: $1, with: $1.replacingOccurrences(of: "undo", with: away)) } }
+                r.message = alone(r.message); r.warnings = r.warnings.map(alone)
+            }
             warnings += r.warnings.map { "step \(n): \($0)" }
             if !r.ok {
                 failed += 1
                 if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: ["failed": .num(n)], warnings: warnings) }
             }
+            // (That a project was made is nothing undo takes back.)
+            if r.changed == true { changed += 1; undoable += name != "create_project" || r.data["changed"] != nil ? 1 : 0 }
             refs.add(r, step: n, tag: tag)
             picture = r.picture ?? picture
-            lines.append("\(n). \(r.ok ? "" : "FAILED ")\(name): \(r.message.count > 420 ? String(r.message.prefix(417)) + "…" : r.message)")
+            // (What comes next is in the batch already, and what was looked for is why it was sent.)
+            let text = n < list.count ? CommandEngine.withoutNext(r.message) : r.message
+            said.append(("\(n). \(r.ok ? "" : "FAILED ")\(name): ", looks ? text : CommandEngine.short(text)))
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
         warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.left + draft.loneLeft(project)
         let done = list.count - failed
+        // Undo takes back all of it, so what one step alone could be put right with isn't said.
+        if undoable > 1 {
+            said = said.map { ($0.step, CommandEngine.withoutUndo($0.text)) }
+            warnings = warnings.map(CommandEngine.withoutUndo).filter { $0.range(of: "^(step \\d+:)?$", options: .regularExpression) == nil }
+        }
+        let saved = call.draft == nil ? draft.isUndoable : changed > 0
         // (The person watching reads the first line of it.)
-        let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed == 0 ? "\(Read.count(list.count, "step")) done\(changes ? ", saved as one change" : ""):" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:")
-        return CommandResult(ok: done > 0, head + "\n" + lines.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
+        let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed > 0 ? "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
+            : changes && changed == 0 ? "Nothing was changed by \(list.count == 1 ? "this step" : "these \(list.count) steps"):" : "\(Read.count(list.count, "step")) done\(saved ? ", saved as one change" : ""):")
+        var r = CommandResult(ok: done > 0, head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
+        r.changed = call.draft == nil ? draft.isChanged : changed > 0
+        return r
+    }
+
+    /// A text in its sentences and lines. Names and calls stay whole, whatever is in them.
+    static func sentences(_ s: String) -> [String] {
+        var out = [""], named = false, depth = 0, quoted = false, last: Character = " "
+        for c in s {
+            out[out.count - 1].append(c)
+            if quoted { quoted = c != "\"" || last == "\\" } else if named { named = c != "”" } else if depth > 0 {
+                if c == "\"" { quoted = true } else if c == "{" { depth += 1 } else if c == "}" { depth -= 1 }
+            } else if c == "“" { named = true } else if c == "{" { depth = 1 } else if c.isNewline || c == " " && last == "." { out.append("") }
+            last = c == "\\" && last == "\\" ? " " : c
+        }
+        return out
+    }
+
+    /// A long answer up to where a sentence or a line ends. (Cut anywhere, the calls in it ended in the middle.)
+    static func short(_ s: String) -> String {
+        guard s.count > 420 else { return s }
+        var out = ""
+        for x in sentences(s) { if !out.isEmpty, out.count + x.count > 417 { break }; out += x }
+        return out.count < s.count ? out.trimmingCharacters(in: .whitespacesAndNewlines) + " …" : s
+    }
+
+    /// Without what comes next.
+    static func withoutNext(_ s: String) -> String {
+        let all = sentences(s)
+        guard let i = all.firstIndex(where: { x in ["Next: ", "Not on the timeline yet: ", "Put something on its timeline now: "].contains(where: x.hasPrefix) }), i > 0 else { return s }
+        return all[..<i].joined().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Without “If only c3 was meant: undo, then set {…}.”
+    private static func withoutUndo(_ s: String) -> String {
+        guard s.contains("undo") else { return s }
+        return sentences(s).filter { x in !["undo, then", "undo, and"].contains(where: x.contains) }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

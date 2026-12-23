@@ -161,11 +161,11 @@ enum Structure {
                 let usual: Double = from + 1 + Double(t.count) / 15, long: Double? = try c.field("duration", "length").map { try f.time($0, "duration") }
                 let end: Double = try e.map { try f.time($0, "end") } ?? long.map { from + $0 } ?? min(next ?? usual, usual)
                 guard end > from else { throw CommandError("Caption \(i + 1) (“\(t.prefix(30))”) ends before it starts.") }
-                return Captions.Cue(start: from, end: end, text: t.replacingOccurrences(of: "\\n", with: "\n"))
+                return Captions.Cue(start: from, end: end, text: Read.plain(t))
             }.sorted { $0.start < $1.start }
         }
         guard let s = j.text else { throw CommandError("“captions” is a path, the text of an SRT or VTT file, or a list.") }
-        if s.contains("-->") { return try Captions(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")).cues }
+        if s.contains("-->") { return try Captions(s.contains("\n") ? s : Read.plain(s)).cues }
         // Several lines are what the captions say. When, only who wrote them can tell.
         let lines = s.replacingOccurrences(of: "\\n", with: "\n").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if lines.count > 1, !s.contains("{") { throw CommandError("These are \(lines.count) lines without their times. Send a list with an entry for each of them and the seconds it is shown from and to, like {\"start\": 0, \"end\": 2, \"text\": \"\(lines[0])\"}.") }
@@ -211,6 +211,16 @@ enum Structure {
         list = list.filter { $0.end > 0 }
         if list.count < count { call.warn("\(Read.count(count - list.count, "caption")) would end before the start of the video and \(count - list.count == 1 ? "was" : "were") left out.") }
         for i in list.indices { list[i].start = max(0, list[i].start); if i + 1 < list.count { list[i].end = min(list[i].end, max(list[i].start + 0.05, list[i + 1].start)) } }
+        // Sent once more, or with some more at the end: each of them is on screen once.
+        let shown = replace ? [] : before.comp.clips.filter { $0.kind == .text && $0.notes == note && $0.enabled && !before.comp.lane($0.lane).hidden }, frame = before.comp.frame
+        func there(_ t: Captions.Cue) -> Clip? { shown.first { abs($0.start - t.start) < frame && abs($0.end - max(t.end, t.start + frame)) < frame * 1.5 && Easing.key($0.prop("text").value.text) == Easing.key(t.text) } }
+        let twice = list.compactMap(there)
+        if !twice.isEmpty {
+            let restyle = " To change how they look, send this call again with \"replace\": true."
+            if twice.count == list.count { return CommandResult("Nothing was added: \(twice.count == 1 ? "this caption is" : "these captions are") there already, \(Show.ids(twice.map(\.id))).\(style != nil || !call.rest.isEmpty ? restyle : "")", data: ["clip": .str(twice.first?.id), "clips": .list(twice.map(\.id)), "captions": 0]) }
+            list = list.filter { there($0) == nil }
+            call.warn("\(Show.ids(twice.map(\.id))) \(twice.count == 1 ? "is" : "are") there already, with the same words at the same time, so only the rest was added.")
+        }
         let all = PresetRegistry.shared.titles
         let plain = style.map { ["plain", "none", "box", "simple", "default"].contains(Easing.key($0)) } ?? true
         let title: TitlePreset? = try plain ? nil : style.map { s in
@@ -261,7 +271,7 @@ enum Structure {
         if let c, let k = ids.first.flatMap({ c.clip($0) }) { Check.place(k, new, c).forEach(call.warn) }
         guard let a = list.first, let z = list.last else { return CommandResult("There was nothing to add.") }
         let lane = c?.clip(ids.first ?? "").map { Show.lane($0.lane) } ?? ""
-        if gone == 0, let c, ids.count < c.clips.filter({ $0.notes == note }).count { call.warn("There were captions before, and they are still there. \"replace\": true takes them out.") }
+        if gone == 0, twice.isEmpty, let c, ids.count < c.clips.filter({ $0.notes == note }).count { call.warn("There were captions before, and they are still there. \"replace\": true takes them out.") }
         return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane): \(Show.ids(ids)). Restyle all of them at once with set (\"clip\": \"captions\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
     }
 

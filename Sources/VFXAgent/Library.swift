@@ -45,7 +45,7 @@ enum Library {
                                              (.generator, "Generators", "add_generator", "generators"), (.audio, "Sound effects", "add_effect", "sounds")] {
             var hits: [Hit] = EffectRegistry.shared.ranked(query, kinds: [kind]).map { ($0.def.id, $0.def.name, $0.def.about, $0.score) }
             // What the word usually means comes first.
-            if let d = Words.effect(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
+            if let d = Words.known(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
             groups.append((title, command, list, hits))
         }
         func rank<T>(_ all: [T], _ words: (T) -> (name: String, about: String, text: SearchText)) -> [Hit] {
@@ -58,15 +58,20 @@ enum Library {
         var graded = rank(LookStore.shared.all) { ($0.name, $0.about.isEmpty ? ChimeraFX.describe($0) : $0.about, SearchText($0.name, id: $0.id, groups: [$0.category])) }
         // What a word means for a look stands in no description: "cinematic", "warm cinematic color grade". Two of three searches for one showed none.
         let colors: Set<String> = ["color", "colors", "colour", "colours", "grade", "grading", "look", "looks", "lut", "tone", "tones"], isColor = Op.words(query).contains(where: colors.contains)
+        var grade = ""
         if let l = Words.look(query) ?? (isColor ? Library.looks(fitting: Op.words(query).filter { !colors.contains($0) }.joined(separator: " ")).first ?? Op.words(query).lazy.compactMap { Words.look($0) }.first : nil) {
-            graded = [("", l.name, l.about.isEmpty ? ChimeraFX.describe(l) : l.about, max(isColor ? 1000 : 14, graded.first?.score ?? 0))] + graded.filter { $0.name != l.name }
+            graded = [("", l.name, l.about.isEmpty ? ChimeraFX.describe(l) : l.about, max(14, graded.first?.score ?? 0))] + graded.filter { $0.name != l.name }
+            if isColor { grade = l.name }
         }
         groups.append(("Looks, color grades", "apply_look", "looks", graded))
 
         // The best group comes first and gets the most room; what only mentions the word somewhere is left out when others are named after it.
-        let best = groups.flatMap(\.hits).map { min($0.score, 999) }.max() ?? 0
-        groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best }) }.filter { !$0.hits.isEmpty }
-        groups = groups.enumerated().sorted { a, b in let x = a.element.hits[0].score, y = b.element.hits[0].score; return x == y ? a.offset < b.offset : x > y }.map(\.element)
+        let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
+        groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best || !grade.isEmpty && $0.name == grade }) }.filter { !$0.hits.isEmpty }
+        // Who asks for a look sees that first, but for something that is really called that: “Color Pop”, “old film look”.
+        let names = [Easing.key(query), Words.styled(query).map(Easing.key)].compactMap { $0 }
+        func order(_ hits: [Hit]) -> Int { grade.isEmpty ? hits[0].score : names.contains(Easing.key(hits[0].id)) || names.contains(Easing.key(hits[0].name)) ? 2000 : hits[0].name == grade ? 1000 : hits[0].score }
+        groups = groups.enumerated().sorted { a, b in let x = order(a.element.hits), y = order(b.element.hits); return x == y ? a.offset < b.offset : x > y }.map(\.element)
         let byHand = hand(asked.list), follows = Track.isMeant(query)
         if groups.isEmpty, byHand == nil, !follows {
             let all = EffectRegistry.shared.all
@@ -98,7 +103,7 @@ enum Library {
     /// A video that fades out is no effect, though it is looked for among them again and again: it is a transition at its end.
     private static func fade(_ query: String) -> String? {
         guard Op.words(query).contains(where: { ["fade", "fades", "fadeout", "fadein", "fading"].contains($0) }) else { return nil }
-        return "To fade the whole video to black at its end: \(Show.call("add_transition", .object(fadeOut))). To let one clip fade out, set its “fadeOut” to a time like 0.5."
+        return "To fade the whole video to black at its end: \(Show.call("add_transition", .object(fadeOut))). To let one clip fade out: \(Show.call("apply_motion", ["clip": "<the clip>", "motion": "fade out"]))."
     }
     private static let fadeOut: [String: JSON] = ["transition": "fade to black", "at": "end"]
 
@@ -141,7 +146,7 @@ enum Library {
         let ranked = EffectRegistry.shared.ranked(query, kinds: of, category: category)
         var hits = ranked.map(\.def), fits = Dictionary(ranked.map { ($0.def.id, $0.score) }, uniquingKeysWith: max)
         // What the word usually means comes first.
-        if let d = named ?? (category == nil ? Words.effect(query, of) : nil) { hits = [d] + hits.filter { $0.id != d.id }; fits[d.id] = max(14, fits[d.id] ?? 0) }
+        if let d = named ?? (category == nil ? Words.known(query, of) : nil) { hits = [d] + hits.filter { $0.id != d.id }; fits[d.id] = max(14, fits[d.id] ?? 0) }
         // A category that is too narrow doesn't hide what there is.
         var elsewhere: [EffectDef] = []
         if let category, !query.isEmpty {

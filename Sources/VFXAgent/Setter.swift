@@ -47,7 +47,13 @@ struct Setter {
                     if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) }
                     took.insert(s.name)
                 } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
-                    if ids.count == 1 { throw error }
+                    if ids.count == 1 {
+                        // The line and the box of a title have no words: these are in the clips beside them.
+                        if error is UnknownProperty, ["text", "title", "words", "content", "caption", "headline"].contains(Easing.key(s.name)), let c = p.comp(comp), let k = c.clip(id), case let lines = Titles.parts(id, c).filter({ $0.kind == .text }), let main = Titles.main(lines) ?? lines.first {
+                            throw CommandError("\(k.label) is a part of a title and has no words. They are in \(Finder.some(lines)): \(Show.call("set", ["clip": .string(main.id), "text": s.value])).")
+                        }
+                        throw error
+                    }
                     // (What moves a title has nothing else, and nobody meant it when all clips are named.)
                     if let k = p.comp(comp)?.clip(id), Carrier.isOne(k) { continue }
                     if vague, error is UnknownProperty || error is NotFor { if !unfit.contains(where: { $0.name == s.name }) { unfit.append((s.name, error)) }; continue }
@@ -130,6 +136,7 @@ struct Setter {
     /// One setting of one clip. nil when it was like that already.
     func set(_ id: ID, _ name: String, _ value: JSON, in p: inout Project) throws -> String? {
         guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
+        if let r = switched(k, name, value, in: &p) { return r.isEmpty ? nil : r }
         if let r = try flag(k, name, value, c, in: &p) { return r.isEmpty ? nil : r }
         let f = Finder(project: p, comp: c, open: call.open, call: call)
         if let r = try shortcut(k, Easing.key(name), value, f, in: &p) { return r.isEmpty ? nil : r }
@@ -166,6 +173,18 @@ struct Setter {
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”"
             // (An arrow stands for a movement: “scale 100% → 120%” was taken for the zoom that had been asked for.)
             : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time (it was \(slot.show(old)))" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+    }
+
+    /// "glow.enabled": an effect of the clip goes off and on, and stays on it.
+    private func switched(_ k: Clip, _ name: String, _ v: JSON, in p: inout Project) -> String? {
+        var parts = name.split(separator: ".").map(String.init)
+        guard parts.count > 1, let last = parts.popLast().map(Easing.key), ["enabled", "on", "active", "visible", "disabled", "off", "hidden", "bypass"].contains(last), let b = v.bool else { return nil }
+        if parts.count > 1, ["effects", "effect", "fx", "filters"].contains(Easing.key(parts[0])) { parts.removeFirst() }
+        guard let e = Finder.effect(parts.joined(separator: " "), k), EffectRegistry.shared[e.type]?.param(last) == nil else { return nil }
+        let on = ["disabled", "off", "hidden", "bypass"].contains(last) ? !b : b
+        if e.enabled == on { return "" }
+        Edits.change(k.id, comp, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].enabled = on } }
+        return "\(Show.named(e, k)) \(on ? "off → on" : "on → off")"
     }
 
     /// "volume": 100 for a title. Some fill in all there is beside the one thing they want, and for the rest this says: as usual. The whole call was refused.
@@ -213,7 +232,7 @@ struct Setter {
     private func shifted(_ k: Clip, _ key: String, _ v: JSON, _ c: Comp) -> JSON {
         guard let now = ["duration": k.duration, "length": k.duration, "start": k.start, "at": k.start, "starttime": k.start, "end": k.end][key] else { return v }
         if let o = v.object { return .object(o.merging(["time": o["time"].map { shifted(k, "start", $0, c) }, "end": o["end"].map { shifted(k, "end", $0, c) }].compactMapValues { $0 }) { $1 }) }
-        guard let t = (v.text ?? v.double.map(\.short))?.trimmingCharacters(in: .whitespaces), let sign = t.first, "+-−".contains(sign), let d = TimeText.read(.string(String(t.dropFirst())), rate: c.rate, length: k.duration) else { return v }
+        guard let t = v.text?.trimmingCharacters(in: .whitespaces), let sign = t.first, "+-−".contains(sign), let d = TimeText.read(.string(String(t.dropFirst())), rate: c.rate, length: k.duration) else { return v }
         return .number(now + (sign == "+" ? d : -d))
     }
 
@@ -242,7 +261,7 @@ struct Setter {
         }
         switch key {
         case "name",
-             "title" where k.kind != .text:
+             "title" where k.kind != .text && Titles.parts(k.id, c).allSatisfy { $0.kind != .text }:
             guard let n = v.text else { throw CommandError("“name” is text.") }
             return change("name", "“\(k.name)”", "“\(n)”") { $0.name = String(n.prefix(120)) }
         case "blend", "blendmode", "blending", "mode":
@@ -450,7 +469,7 @@ struct Setter {
                 let into = key == "fadein"
                 if k.kind == .video || k.kind == .comp {
                     let silent = p.item(k.media).map { !$0.hasAudio } ?? false
-                    call.warn("“\(into ? "fadeIn" : "fadeOut")” \(silent ? "is for sound, and \(k.label) is a video without any" : "fades the sound of \(k.id)"). For its picture use add_transition at its \(into ? "start" : "end").")
+                    call.warn("“\(into ? "fadeIn" : "fadeOut")” \(silent ? "is for sound, and \(k.label) is a video without any" : "fades the sound of \(k.id)"). For its picture: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(into ? "fade in" : "fade out")])).")
                 }
                 return nil
             }
