@@ -87,8 +87,13 @@ final class Call {
         if let own, given[own] == nil, Finder.ids(given["lane"]) != nil, let v = given.removeValue(forKey: "lane") { given[own] = v; warn("“\(v.text ?? "")” is no lane, so it was taken as “\(own)”.") }
         if op.name != "apply_motion", op.arg("motion") != nil {
             pace = Motion.paced(&given, &rest)
+            if let twice = pace.list.enumerated().first(where: { i, x in pace.list[..<i].contains { Easing.key($0.name) == Easing.key(x.name) && $0.own != x.own } })?.element.name {
+                given["motion"] = .list(pace.list.map(\.name).reduce(into: []) { l, n in if !l.contains(where: { Easing.key($0) == Easing.key(n) }) { l.append(n) } })
+                warn("A new clip gets “\(twice)” once, where it was named first. Another one is put on with apply_motion.")
+            }
             for x in pace.list {
-                let odd = x.own.keys.filter { !["at", "amount"].contains($0) }.sorted()
+                if let long = x.own["duration"] { warn("“duration” of “\(x.name)” is a time, and \(Read.quoted(long)) isn't one, so it takes as long as usual.") }
+                let odd = x.own.keys.filter { !["at", "amount", "duration"].contains($0) }.sorted()
                 if !odd.isEmpty { warn("A movement takes “duration”, “at” and “amount”, so \(Read.list(odd.map { "“\($0)”" })) of “\(x.name)” \(odd.count == 1 ? "was" : "were") left out.") }
             }
         }

@@ -331,6 +331,15 @@ import VFXCore
         #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": odd]).warnings.contains { $0.contains("doesn't take “direction” or “easing”, so they were ignored") })
         #expect(b.ok(["op": "add_text", "text": "Odd", "at": 4, "duration": 2, "motion": odd]).warnings.contains("A movement takes “duration”, “at” and “amount”, so “direction” and “easing” of “pop” were left out."))
         #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "zoom", "from": 100, "to": 120]]).message.contains("scale 100% → 120%"))
+        // Said twice, that of the movement itself counts.
+        let twice = b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "pulse", "at": 1, "duration": 0.4], "at": 0.2, "duration": 2])
+        #expect(twice.message.contains("Pulse (0.4 s at 0:01.00)") && twice.warnings == ["“duration” and “at” were said twice, so what was said of the movement itself was used."], "\(twice)")
+        let each = b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in 0.4s, fade out 0.6s", "duration": 1])
+        #expect(each.message.contains("Fade In (its first 0.4 s)") && each.message.contains("Fade Out (its last 0.6 s)") && each.warnings.contains { $0.contains("“duration” beside them was left out") }, "\(each)")
+        #expect(b.ok(["op": "add_text", "text": "Short", "at": 4, "duration": 2, "motion": ["name": "pop", "duration": "short"]]).warnings.contains("“duration” of “pop” is a time, and “short” isn't one, so it takes as long as usual."))
+        let both = b.ok(["op": "apply_motion", "clip": "c6", "motion": [["name": "zoom", "from": 100, "to": 130], ["name": "fade in", "duration": 0.4]]])
+        #expect(both.message.contains("→ 130%") && both.message.contains("Fade In (its first 0.4 s)"), "\(both)")
+        #expect(b.ok(["op": "add_text", "text": "Twice", "at": 4, "duration": 2, "motion": [["name": "pulse", "at": 1], ["name": "pulse", "at": 0.2]]]).warnings.contains("A new clip gets “pulse” once, where it was named first. Another one is put on with apply_motion."))
     }
 
     /// The name of a fade says at which end of a clip it is.
