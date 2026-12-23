@@ -155,7 +155,7 @@ struct Setter {
             if !Missing.says(v, s.name) { continue }
             // {"text": {"content": "Hello", "color": "gold"}}
             if ["text", "caption", "title"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { (["content", "value", "string"].contains(Easing.key($0.key)) ? "text" : $0.key, $0.value) }); continue }
-            if let all = Spoken.several(s.name, v) { flat += ordered(all) } else { flat.append((Spoken.property(s.name), v)) }
+            if let all = Spoken.several(s.name, v) { flat += ordered(all) } else { let t = Call.time(s.name, v) ?? (s.name, v); flat.append((Spoken.property(t.name), t.value)) }
         }
         // Width and height together are one size: each alone would undo the other.
         if let w = flat.firstIndex(where: { ["width", "w"].contains(Easing.key($0.name)) }), let h = flat.firstIndex(where: { ["height", "h"].contains(Easing.key($0.name)) }) {
@@ -241,7 +241,7 @@ struct Setter {
         do { slot = try f.slot(name, k, value: value) } catch let e as UnknownProperty {
             if isUsual(name, value, k, f) { return nil }
             // "volume_db": -12, "new_text", "clip_name"
-            if let u = Call.unit(name, value) { return try set(id, u.name, u.value, in: &p) }
+            if let u = Call.unit(name, value) { return try set(id, Spoken.property(u.name), u.value, in: &p) }
             if Settings.blend(value) != nil || !Easing.key(name).contains("gradient"), let r = try picture(k, name, value, in: &p) { return r.isEmpty ? nil : r }
             let w = Op.words(name)
             guard w.count > 1, ["new", "clip", "the", "target", "value"].contains(w[0]) else { throw e }

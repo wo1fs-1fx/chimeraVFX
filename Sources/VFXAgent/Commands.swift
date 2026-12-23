@@ -485,7 +485,12 @@ struct References {
         for (k, v) in args where k != "as" {
             let a = op.arg(k)
             if References.plain.contains(a?.name ?? k) { out[k] = v; continue }
-            if let a, [.clip, .clips, .media].contains(a.kind), let s = v.text, let m = made[s], Int(s) == nil { out[k] = main(m) ?? v; continue }
+            // (“last” is the clip that was made last, as it is outside of a batch. What the step before was about is "$last".)
+            if let a, [.clip, .clips, .media].contains(a.kind), let s = v.text, let m = made[s], Int(s) == nil {
+                let its: JSON? = s != "last" ? main(m) : a.kind == .media ? m.first("media", "file") : Optional<JSON>.none
+                out[k] = its ?? v
+                continue
+            }
             out[k] = try fill(v)
         }
         return out

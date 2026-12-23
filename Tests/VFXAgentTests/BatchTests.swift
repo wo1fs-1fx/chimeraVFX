@@ -26,6 +26,23 @@ import VFXRender
         #expect(try b.comp.clips.count == 7)
     }
 
+    /// “last” is the clip that was made last, in a batch as well. There it was what the step before had to do with, and that one was deleted.
+    @Test func lastIsTheSameClipInABatch() throws {
+        for before in [["op": "set", "clip": "c1", "opacity": 50], ["op": "add_markers", "at": 1], ["op": "add_transition", "clip": "c2"], ["op": "update_project", "name": "Other"], ["op": "get_clip", "clip": "c2"]] as [JSON] {
+            let b = try Bench.colors(), r = b.ok(["op": "batch", "ops": [before, ["op": "set", "clip": "last", "set": ["name": "New"]]]])
+            #expect(try b.comp.clips.filter { $0.name == "New" }.map(\.id) == ["c6"], "\(r.message)")
+            b.no(["op": "batch", "ops": [before, ["op": "delete_clips", "clip": "last"]]], "“last” can be c6 “Hello”, which was made last, or c5")
+            b.ok(["op": "delete_clips", "clip": "c6"])
+            b.ok(["op": "batch", "ops": [before, ["op": "delete_clips", "clip": "last"]]])
+            #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-8")
+        }
+        // Of several that were made at once it is the last one, too. A file is the one of the step before.
+        let b = try Bench.colors(), files: JSON = [.string(Material.sunset.path), .string(Material.tower.path)]
+        let two = b.ok(["op": "batch", "ops": [["op": "add_clip", "media": files], ["op": "set", "clip": "last", "set": ["name": "New"]]]])
+        #expect(try b.comp.clips.filter { $0.name == "New" }.map(\.id) == two.data["steps"]?.array?.first?["clips"]?.strings?.suffix(1).map { $0 }, "\(two.message)")
+        #expect(b.ok(["op": "batch", "ops": [["op": "import_media", "path": .string(Material.sunset.path)], ["op": "add_clip", "media": "last"]]]).message.contains("“sunset"))
+    }
+
     /// Whoever took back more than one step reads how to get them again.
     @Test func undoNamesTheWayForward() throws {
         let b = try Bench.trip()

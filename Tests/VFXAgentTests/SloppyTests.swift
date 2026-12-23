@@ -31,6 +31,28 @@ import VFXCore
         #expect(c.name == "Greeting" && c.prop("text").value.text == "Later" && c.prop("opacity").value.number == 40)
     }
 
+    /// With a unit a name means what it means without one. The “in” of "fade_in_ms" was taken for the one of "duration in ms", and “fade” and “source” are something else.
+    @Test func aUnitChangesNothingAboutTheName() throws {
+        let b = try Bench.full()
+        #expect(b.ok(["op": "set", "clip": "c6", "fade_in_ms": 1000, "fade_out_ms": 2000]).message == "c6 “song”: fadeIn 0 s → 1 s, fadeOut 0 s → 2 s.")
+        let words = try b.clip(b.ok(["op": "add_text", "text": "Bye", "at": 5, "fade_in_ms": 500]).clip).prop("opacity"), film = try b.clip(b.ok(["op": "add_clip", "media": "beach", "source_in_seconds": 1, "source_out_seconds": 3]).clip)
+        #expect(words.keys.map(\.t) == [0, 0.5] && film.sourceIn == 1 && film.duration == 2)
+        #expect(b.ok(["op": "trim", "clip": "c1", "source_in_ms": 1000, "source_out_ms": 3000]).message.contains("plays 0:01.00–0:03.00 of the file"))
+        for (op, args, times) in [
+            ("add_clip", ["media": "beach"], ["in": 1, "duration": 2]), ("add_clip", ["media": "beach"], ["clip_in": 1, "clip_out": 3]), ("add_clip", ["media": "song"], ["audio_fade_in": 1, "fade_out": 2]), ("add_text", ["text": "Hi"], ["start": 1, "end": 3]),
+            ("set", ["clip": "c1"], ["source_in": 1, "source_out": 3]), ("set", ["clip": "c4"], ["start": 6, "end": 9]), ("set", ["clip": "c4"], ["fade_in_duration": 1]), ("trim", ["clip": "c6"], ["end": 7, "fade_out": 2]), ("trim", ["clip": "c1"], ["video_in": 1]), ("slip", ["clip": "c1"], ["trim_in": 1]),
+            ("replace_media", ["clip": "c1", "media": "street"], ["source_in": 1]), ("fade", ["clip": "c1"], ["in": 1, "out": 2]), ("fade", [:], ["fade_in": 1, "fade_out": 2]), ("fade_audio", ["clip": "c6"], ["out": 2]), ("fade_audio", ["clip": "c6"], ["duration": 3]), ("fade_out_audio", ["clip": "c6"], ["start": 17, "end": 19]),
+            ("mute", ["clip": "c1"], ["start": 1, "end": 3]), ("speed_up", ["clip": "c2"], ["duration": 2]), ("remove_text", [:], ["from": 2, "to": 3]), ("delete_clips", ["clip": "c4"], ["from": 0, "to": 5]), ("animate", ["clip": "c1", "property": "scale", "to": 120], ["start": 1, "end": 2]),
+        ] as [(String, [String: JSON], [String: Double])] {
+            func after(_ unit: String, _ f: Double) throws -> (ok: Bool, comp: Comp) {
+                let b = try Bench.full(), r = b.run(.object(args.merging(["op": .string(op)]) { $1 }.merging(times.map { ($0.key + (unit == "InFrames" && $0.key.hasSuffix("in") ? "_frames" : unit), .number($0.value * f)) }) { $1 }))
+                return (r.ok, try b.comp)
+            }
+            let plain = try after("", 1)
+            for (unit, f) in [("_seconds", 1), ("_ms", 1000), ("InFrames", 30)] as [(String, Double)] { let x = try after(unit, f); #expect(x.ok == plain.ok && x.comp == plain.comp, "\(op) \(times) with \(unit)") }
+        }
+    }
+
     @Test func framesAreMoments() throws {
         let b = try bench(), r = b.ok(["op": "render_frame", "frame": 45, "width": 160])
         #expect(r.message.contains("0:01.50"), "\(r.message)")
