@@ -182,10 +182,12 @@ enum Edits {
         guard let c = p.comp(comp), case let row = ids.compactMap({ c.clip($0) }), let high = row.map(\.lane).max(), row.allSatisfy({ $0.lane > 0 }) else { return [] }
         let e = c.frame / 2, there = c.clips.filter { o in !ids.contains(o.id) && o.enabled && o.lane >= lane && o.lane < high && row.contains { o.start < $0.end - e && o.end > $0.start + e } }
         func isWord(_ k: Clip) -> Bool { [.text, .shape, .null].contains(k.kind) || Output.isClear(k) }
-        let taken = there.filter { !isWord($0) }.map(\.lane), first = max(1, lane), under = way == .over ? there.filter { $0.lane == first }.flatMap { Titles.parts($0.id, c) + [$0] } : []
+        // An adjustment clip changes what is below it. So it goes under the pictures there as well, and over others of its kind, like one effect after another.
+        let isLayer = row.allSatisfy { $0.kind == .adjustment }
+        let taken = there.filter { k in isLayer ? !there.contains { $0.lane == k.lane && $0.kind != .adjustment } : !isWord(k) }.map(\.lane), first = max(1, lane), under = way == .over ? there.filter { $0.lane == first }.flatMap { Titles.parts($0.id, c) + [$0] } : []
         let low = switch way {
         case .front: max(first, (taken.max() ?? 0) + 1)
-        case .on: taken.contains(first) ? first + 1 : first
+        case .on: isLayer ? (first...).first { !taken.contains($0) } ?? first : taken.contains(first) ? first + 1 : first
         case .over: 1 + (under.map(\.lane).max() ?? first)
         }
         // (Words can share a lane with a picture that stays below, and a title begin below. All of it goes up, but not what another picture covers already.)

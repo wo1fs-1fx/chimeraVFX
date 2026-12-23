@@ -500,25 +500,24 @@ public enum Effects {
         let a = try time("at") ?? 0, b = min(k.duration, try time("duration").map { a + $0 } ?? time("end") ?? k.duration)
         guard b > a, a > f.comp.frame || b < k.duration - f.comp.frame else { return nil }
         // Right over the clip, so that titles above it stay as they are.
-        let lane = Timeline.isFree(k.lane + 1, k.start + a, k.start + b, in: f.comp) ? k.lane + 1 : nil
-        return over(list[0], settings, preset, k.start + a, k.start + b, lane: lane, call, "An effect lasts as long as its clip. For \(Show.span(k.start + a, k.start + b)) it is an adjustment clip over \(k.id).")
+        return over(list[0], settings, preset, k.start + a, k.start + b, above: k.lane < 0 ? nil : k.id, call, "An effect lasts as long as its clip. For \(Show.span(k.start + a, k.start + b)) it is an adjustment clip over \(k.id).")
     }
 
     /// Bars and the display of a camera belong to the whole picture: on every clip they would move along with it, and cut off its texts.
     private static func whole(_ list: [Wanted], _ settings: [String: JSON], _ preset: String?, _ call: Call) throws -> Detour? {
         guard list.count == 1, let d = Words.known(list[0].name, [.filter]), ["cinemaBars", "viewfinder"].contains(d.id), !call.has("mask"), case let f = try call.finder(try call.project()), case let on = try f.editable().filter(\.kind.isVisual), on.count > 1 else { return nil }
         let a = on.map(\.start).min() ?? 0, b = on.map(\.end).max() ?? 0
-        return over(list[0], settings, preset, a, b, lane: nil, call, "“\(d.name)” belongs to the whole picture, so it lies over these \(on.count) clips once, as an adjustment clip.")
+        return over(list[0], settings, preset, a, b, above: nil, call, "“\(d.name)” belongs to the whole picture, so it lies over these \(on.count) clips once, as an adjustment clip.")
     }
 
     /// The same effect as an adjustment clip over a stretch of the timeline.
-    private static func over(_ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ a: Double, _ b: Double, lane: Int?, _ call: Call, _ note: String) -> Detour? {
+    private static func over(_ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ a: Double, _ b: Double, above: ID?, _ call: Call, _ note: String) -> Detour? {
         var one: [String: JSON] = ["type": .string(w.name), "settings": .object(w.settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a })]
         if let n = w.preset ?? preset { one["preset"] = .string(n) }
         for n in call.rest.keys { _ = call.takeRest { $0 == n } }
         for n in ["settings", "preset", "effect", "except"] { call.forget(n) }
         var more: [String: JSON] = ["effect": .object(one), "at": .number(a.tidy), "duration": .number((b - a).tidy)]
-        if let lane { more["lane"] = .num(lane) }
+        if let above { more["lane"] = .string("above \(above)") }
         return call.handed(to: "add_adjustment", without: "clip", more, note)
     }
 
