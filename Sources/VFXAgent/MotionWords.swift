@@ -82,7 +82,7 @@ enum MotionWords {
     private static let sides: [String: String] = ["left": "Left", "right": "Right", "up": "Top", "down": "Bottom", "top": "Top", "bottom": "Bottom", "above": "Top", "below": "Bottom"]
     private static let slow: Set<String> = ["slow", "slowly", "gradual", "gradually", "gentle", "gently", "subtle", "slight", "slightly", "steady", "camera", "continuous", "long"]
     private static let away: Set<String> = ["out", "exit", "leave", "off", "away", "disappear", "vanish", "hide", "close"]
-    private static let filler: Set<String> = ["in", "on", "from", "to", "the", "by", "with", "and", "a", "an", "of", "it", "into", "simple", "smooth", "smoothly", "soft", "softly", "quick", "quickly", "fast", "small", "big", "text", "title",
+    private static let filler: Set<String> = ["in", "on", "from", "to", "the", "by", "with", "and", "then", "a", "an", "of", "it", "into", "simple", "smooth", "smoothly", "soft", "softly", "quick", "quickly", "fast", "small", "big", "text", "title",
                                               "clip", "animation", "animated", "animate", "effect", "motion", "movement", "entrance", "intro", "outro", "start", "end", "screen", "side", "frame", "style", "preset"]
 
     private static let known = ways.reduce(into: Set(others.keys)) { $0.formUnion($1.words) }
@@ -145,6 +145,21 @@ enum MotionWords {
     /// What the phrases lead to, for a test that all of it exists.
     static var all: [(word: String, name: String)] { byPhrase.map { ($0.key, $0.value) } }
 
+    /// “Slide in from the right and fade out” are two ways, each with its own words. Nothing in it for “fade in and out”, which is one for both ends.
+    private static func apart(_ w: [String]) -> [String]? {
+        func isWay(_ x: String) -> Bool { ways.contains { $0.words.contains(x) } }
+        func isLink(_ x: String) -> Bool { x == "and" || x == "then" }
+        func leaves(_ x: ArraySlice<String>) -> Bool { !away.isDisjoint(with: x) }
+        let i = w.firstIndex(of: "in"), o = w.firstIndex(of: "out"), between = i.flatMap { i in o.map { w[(min(i, $0) + 1)..<max(i, $0)] } }
+        if between?.allSatisfy(isLink) ?? false { return [] }
+        let link = w.indices.last { isLink(w[$0]) && w[..<$0].contains(where: isWay) && w[$0...].contains(where: isWay) && leaves(w[..<$0]) != leaves(w[$0...]) }
+        guard let cut = link ?? between.map({ $0.contains(where: isWay) ? $0.lastIndex(where: isLink) ?? $0.lastIndex(where: isWay) ?? $0.endIndex : $0.endIndex }) else { return nil }
+        let first = w[..<cut].filter { !isLink($0) }, second = w[cut...].filter { !isLink($0) }
+        // (“In from the left and out to the right” moves the same way at both ends.)
+        let both = [first, second.contains(where: isWay) ? second : [first.last(where: isWay)].compactMap { $0 } + second].compactMap { meant($0.joined(separator: " ")).first }
+        return both.count == 2 ? both : between == nil ? nil : []
+    }
+
     /// The names of the movements that are meant; two for "fade in and out", none when there is a word that says something else.
     static func meant(_ s: String) -> [String] {
         if let n = sure(s) { return [n] }
@@ -160,12 +175,7 @@ enum MotionWords {
         if set.contains("pan") { return ["Pan " + (side.map { ["Top": "Up", "Bottom": "Down"][$0] ?? $0 } ?? "Right")] }
         // A word at a time says more than how each of them comes.
         guard let way = known.first(where: { $0.arrive.hasPrefix("Words") || $0.arrive.hasPrefix("Letters") || $0.arrive.hasPrefix("Lines") }) ?? known.first else { return extra.first.map { [$0 == "Slow Push In" && leaving ? "Slow Pull Out" : $0] } ?? [] }
-        if set.contains("in"), set.contains("out") {
-            // “Slide in and fade out” are two ways, each before its word.
-            func before(_ side: String) -> String? { w.prefix { $0 != side }.last { x in ways.contains { $0.words.contains(x) } } }
-            guard !["Words", "Letters", "Lines"].contains(where: way.arrive.hasPrefix), let a = before("in"), let b = before("out") else { return [way.arrive, way.leave] }
-            return [ways.first { $0.words.contains(a) }?.arrive ?? way.arrive, ways.first { $0.words.contains(b) }?.leave ?? way.leave]
-        }
+        if let two = apart(w) { return two.isEmpty ? [way.arrive, way.leave] : two }
         if way.arrive == "Zoom In", !set.isDisjoint(with: slow) { return [leaving ? "Slow Pull Out" : "Slow Push In"] }
         guard let side else { return [leaving ? way.leave : way.arrive] }
         switch way.arrive {

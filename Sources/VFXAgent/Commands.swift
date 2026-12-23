@@ -389,7 +389,9 @@ public final class CommandEngine: @unchecked Sendable {
         // (The person watching reads the first line of it.)
         let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed > 0 ? "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
             : changes && changed == 0 ? "Nothing was changed by \(list.count == 1 ? "this step" : "these \(list.count) steps"):" : "\(Read.count(list.count, "step")) done\(saved ? ", saved as one change\(places.count > 1 ? " in each project (\(places.joined(separator: ", ")))" : "")" : ""):")
-        var r = CommandResult(ok: done > 0, head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: call.draft == nil ? draft.about(project) : project, data: .object(["steps": .array(data)].merging(places.count > 1 ? ["undo": .list(places)] : [:]) { a, _ in a }), warnings: warnings, picture: picture)
+        // (A step that turned out to be several is still one.)
+        if call.draft != nil { warnings = warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) } }
+        var r = CommandResult(ok: done > 0, call.draft != nil ? said.map(\.text).joined(separator: " ") : head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: call.draft == nil ? draft.about(project) : project, data: .object(["steps": .array(data)].merging(places.count > 1 ? ["undo": .list(places)] : [:]) { a, _ in a }), warnings: warnings, picture: picture)
         r.changed = changed > 0 && (call.draft != nil || draft.isChanged)
         return r
     }
