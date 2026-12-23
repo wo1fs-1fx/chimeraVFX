@@ -75,7 +75,7 @@ extension FrameContext {
     /// the next one and how far on the way to it the moment is.
     func moment(of clip: Clip, _ item: MediaItem, _ comp: Comp, at t: Double) -> (now: Double, next: Double?, part: Double) {
         let e = evaluator(comp), now = e.pictureTime(clip, at: t)
-        guard clip.slowMotion != .repeatFrames, let way = engine.media?.way(item, project: project.id, at: now) else { return (now, nil, 0) }
+        guard slowMotion(of: clip) != .repeatFrames, let way = engine.media?.way(item, project: project.id, at: now) else { return (now, nil, 0) }
         let steps = strides(of: clip, comp, at: t)
         // Where it stands still it is one picture as it was taken.
         if !steps.contains(where: { $0 > 1e-6 }) || steps.contains(where: { $0 < 1e-6 }) { return (way.part > 0.499 ? way.next : now, nil, 0) }
@@ -84,6 +84,9 @@ extension FrameContext {
         if way.part < 0.02 || way.part > 0.98 { return (way.part > 0.5 ? way.next : now, nil, 0) }
         return (now, way.next, way.part)
     }
+
+    /// What a clip shows between its pictures: what was chosen for it, or for the composition it is in where that is played slowly.
+    func slowMotion(of clip: Clip) -> SlowMotion { clip.slowMotion == .repeatFrames ? filling : clip.slowMotion }
 
     /// How far a clip gets in what it plays from frame to frame: with the one before and the one after.
     func strides(of clip: Clip, _ comp: Comp, at t: Double) -> [Double] {

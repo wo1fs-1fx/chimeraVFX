@@ -525,6 +525,7 @@ extension AppModel {
         var ids = Set(unlocked(clips).map(\.id))
         // With everything selected, the one it comes from is among them: it has all that already.
         if copied.project == project?.id, ids.count > 1 { ids.remove(from.id) }
+        let moving = playsVideo(from)
         edit(motion ? "Paste Effects and Motion" : "Paste Effects") { p in
             for id in ids {
                 // An effect that works inside a mask brings that one along.
@@ -535,7 +536,7 @@ extension AppModel {
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].add(fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false }) }
                     if c.clips[i].kind.isVisual { c.clips[i].masks += masks }
-                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend; if from.kind == .video, c.clips[i].kind == .video { c.clips[i].slowMotion = from.slowMotion } }
+                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend; if moving, playsVideo(c.clips[i]) { c.clips[i].slowMotion = from.slowMotion } }
                 }
             }
         }

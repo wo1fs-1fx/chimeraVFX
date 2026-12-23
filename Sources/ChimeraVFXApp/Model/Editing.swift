@@ -601,14 +601,14 @@ extension AppModel {
             }
             return
         }
-        let a = Value.number(k.sourceTime(at: 0)), b = Value.number(k.sourceTime(at: k.duration))
+        let a = Value.number(k.sourceTime(at: 0)), b = Value.number(k.sourceTime(at: k.duration)), moving = playsVideo(k)
         editClip(id, "Time Remap") { k in
             // (An expression stays on top.)
             var q = k.prop("timeRemap")
             q.value = a; q.keys = [Keyframe(0, a), Keyframe(k.duration, b)]
             k.props["timeRemap"] = q
             // Most ramps get slow somewhere, and are to look smooth there.
-            if k.kind == .video { k.slowMotion = .opticalFlow }
+            if moving { k.slowMotion = .opticalFlow }
         }
         timeline.opened.insert(id)
         timeline.curves = [PropRef(id, "timeRemap")]

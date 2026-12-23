@@ -90,9 +90,9 @@ struct ExtraBody: View, Equatable {
                 NumberField(k.duration, range: comp.frame...86400, step: comp.frame, width: Columns.value, mixed: differ(k, others, \.duration), words: Times.words(comp.rate)) { v, done in desk.move("stretch", done) { desk.model.stretch(to: v, gesture: $0) } }
             }
         case .slowMotion:
-            let set = { (w: SlowMotion) in desk.model.setSlowMotion(w) }
-            Row("Slow Motion", columns, help: "What shows between two frames of the video: the first one for longer, both on top of each other, or a new one in which everything has moved on", changed: k.slowMotion != .repeatFrames, reset: { set(.repeatFrames) }) {
-                ChoiceField(options: ExtraRow.between, value: differ(k, others.filter { $0.kind == .video }, \.slowMotion) ? "" : k.slowMotion.rawValue, room: columns.wide, tryOut: { v in desk.tryOut(v.flatMap(SlowMotion.init).map { w in { if $0.kind == .video { $0.slowMotion = w } } }) }) { v in if let w = SlowMotion(rawValue: v) { set(w) } }
+            let set = { (w: SlowMotion) in desk.model.setSlowMotion(w) }, moves = desk.model.playsVideo
+            Row("Slow Motion", columns, help: "What shows between two frames of \(k.kind == .comp ? "a video in it" : "the video"): the first one for longer, both on top of each other, or a new one in which everything has moved on", changed: k.slowMotion != .repeatFrames, reset: { set(.repeatFrames) }) {
+                ChoiceField(options: ExtraRow.between, value: differ(k, others.filter(moves), \.slowMotion) ? "" : k.slowMotion.rawValue, room: columns.wide, tryOut: { v in desk.tryOut(v.flatMap(SlowMotion.init).map { w in { if moves($0) { $0.slowMotion = w } } }) }) { v in if let w = SlowMotion(rawValue: v) { set(w) } }
             }
         case .reverse:
             Row("Reverse", columns, help: "Plays it backwards", changed: k.playsBackwards, reset: { desk.model.reverse(false) }) { Switch(k.playsBackwards) { desk.model.reverse($0) } }

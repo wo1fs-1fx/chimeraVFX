@@ -66,8 +66,10 @@ extension AppModel {
         drag("Change Speed", gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
     }
 
-    /// What the selected videos show between two of their frames.
-    func setSlowMotion(_ way: SlowMotion) { editClips("Slow Motion") { if $0.kind == .video { $0.slowMotion = way } } }
+    /// What the selected videos show between two of their frames, and those in nested clips.
+    func setSlowMotion(_ way: SlowMotion) { editClips("Slow Motion") { if self.playsVideo($0) { $0.slowMotion = way } } }
+    /// A video, or a nested clip with one in it.
+    func playsVideo(_ k: Clip) -> Bool { project.map { k.playsVideo(in: $0) } ?? false }
 
     /// Plays the same part of the source in another length. A picture and its sound get the same speed, by the one that shows.
     func stretch(to length: Double, gesture: String) {

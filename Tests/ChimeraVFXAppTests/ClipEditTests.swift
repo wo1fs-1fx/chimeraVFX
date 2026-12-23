@@ -169,6 +169,16 @@ struct ClipEditTests {
         #expect(ways()[2] == .blendFrames && !m.comp.clips[2].hasTimeCurve)
         desk.reset(.time, try #require(m.clip))
         #expect(ways() == [.blendFrames, .repeatFrames, .repeatFrames])
+        // Nested it is set on the whole, and what is in there stays as it is. One without videos has nothing to set.
+        m.select("w"); m.nest()
+        let nest = try #require(m.clip), inner = try #require(nest.comp)
+        #expect(try lines().contains(row))
+        m.remapTime(nest.id)
+        #expect(m.clip?.slowMotion == .opticalFlow && m.project?.comp(inner)?.clips.map(\.slowMotion) == [.repeatFrames])
+        m.select("s"); m.nest()
+        #expect(try m.clip?.kind == .comp && !lines().contains(row))
+        m.remapTime(try #require(m.clip).id)
+        #expect(m.clip?.slowMotion == .repeatFrames)
     }
 
     @Test func framesByKeys() throws {

@@ -296,7 +296,7 @@ enum Editing {
         for s in own { if let q = k.props[s.id] { out.append("\(s.id): \(Show.prop(q, s, full: true))") } }
         let rest = own.filter { k.props[$0.id] == nil }.map { s in "\(s.id) \(s.kind == .color && s.def.color.a == 0 ? "none" : (s.describe(s.def).isEmpty ? "none" : s.describe(s.def)))" }
         if !rest.isEmpty { out.append("not changed: \(rest.joined(separator: ", "))") }
-        let flags = ["blend \(k.blend.rawValue)", [.video, .image, .comp].contains(k.kind) ? "fit \(k.fit.rawValue)" : "", k.kind == .video ? "slowMotion \(k.slowMotion.rawValue)" : "", k.motionBlur ? "motion blur" : "", k.muted ? "muted" : "", k.enabled ? "" : "switched off", k.locked ? "locked" : "", k.solo ? "solo" : "",
+        let flags = ["blend \(k.blend.rawValue)", [.video, .image, .comp].contains(k.kind) ? "fit \(k.fit.rawValue)" : "", k.playsVideo(in: p) ? "slowMotion \(k.slowMotion.rawValue)" : "", k.motionBlur ? "motion blur" : "", k.muted ? "muted" : "", k.enabled ? "" : "switched off", k.locked ? "locked" : "", k.solo ? "solo" : "",
                      k.parent.map { "follows \($0)" } ?? "", k.matte.map { "shows \($0.inverted ? "outside" : "inside") \($0.clip)" } ?? "", k.color.map { "label \($0)" } ?? ""].filter { !$0.isEmpty }
         out.append(flags.joined(separator: ", "))
         for e in k.effects {
@@ -877,7 +877,7 @@ enum Editing {
                 q.keys.append(n)
             }
             // Sound that was taken off needs the same ramp. That works when it plays the same part.
-            let twins = Edits.twins(k, c).map(\.id), rest = Edits.source(k, c).filter { !twins.contains($0) }
+            let moving = Set(c.clips.filter { $0.playsVideo(in: p) }.map(\.id)), twins = Edits.twins(k, c).map(\.id), rest = Edits.source(k, c).filter { !twins.contains($0) }
             for i in [k.id] + twins {
                 Timeline.setSpeed(i, 1, keepLength: true, comp: c.id, in: &p)
                 Edits.change(i, c.id, in: &p) { x in
@@ -886,7 +886,7 @@ enum Editing {
                     x.speed = 1
                     x.reversed = false
                     // Measured on moving shots, new frames in between are much nearer to what a faster camera takes than anything else.
-                    if x.kind == .video, way != nil || x.slowMotion == .repeatFrames { x.slowMotion = way ?? .opticalFlow }
+                    if moving.contains(i), way != nil || x.slowMotion == .repeatFrames { x.slowMotion = way ?? .opticalFlow }
                 }
                 // Its new length pushes or pulls what follows.
                 Timeline.setLength(i, end, comp: c.id, in: &p)

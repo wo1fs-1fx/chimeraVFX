@@ -241,7 +241,7 @@ public struct Clip: Hashable, Sendable, Identifiable {
     public static let speeds = 0.01...100.0
     /// Keeps voices at their pitch when the speed changes.
     public var keepPitch: Bool
-    /// Videos only.
+    /// Of a video. Of a nested composition it is for the videos in it that have none of their own, where it plays slowly.
     public var slowMotion: SlowMotion
     public var enabled: Bool
     public var locked: Bool
@@ -358,6 +358,17 @@ public struct Clip: Hashable, Sendable, Identifiable {
         for x in props.keys { change("\(id).\(x)", &props[x]!) }
         for i in effects.indices { for x in effects[i].params.keys { change("\(id).\(effects[i].id).\(x)", &effects[i].params[x]!) } }
         for i in masks.indices { for x in masks[i].props.keys { change("\(id).\(masks[i].id).\(x)", &masks[i].props[x]!) } }
+    }
+}
+
+extension Clip {
+    /// Whether `slowMotion` is of any use to it: a video, or a nested composition with one in it, however deep.
+    public func playsVideo(in p: Project) -> Bool { kind == .video || kind == .comp && p.showsVideo(comp, except: []) }
+}
+private extension Project {
+    func showsVideo(_ id: ID?, except: Set<ID>) -> Bool {
+        guard let c = comp(id), !except.contains(c.id) else { return false }
+        return c.clips.contains { $0.kind == .video } || c.clips.contains { $0.kind == .comp && showsVideo($0.comp, except: except.union([c.id])) }
     }
 }
 

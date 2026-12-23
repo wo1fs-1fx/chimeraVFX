@@ -136,6 +136,26 @@ import Testing
         }
     }
 
+    /// Set on the nested composition it is for the videos in it that have none of their own, and only where that plays slowly.
+    @Test func forAllInANestedComposition() throws {
+        let engine = RenderEngine(media: Reel(Self.beat(24), Self.ball))
+        func nested(_ speed: Double, _ way: SlowMotion, own: SlowMotion = .repeatFrames, deep: Bool = false) throws -> Project {
+            var p = project(own, speed: 1), k = Clip(id: "n", kind: .comp, duration: 2), inner = try #require(p.comp("main"))
+            inner.id = "inner"; k.comp = "inner"; k.speed = speed; k.slowMotion = way
+            p.comps.append(inner)
+            if deep { var middle = inner, whole = Clip(id: "w", kind: .comp, duration: 4); whole.comp = "inner"; middle.id = "middle"; middle.clips = [whole]; k.comp = "middle"; p.comps.append(middle) }
+            p.edit("main") { $0.clips = [k] }
+            return p
+        }
+        for f in [7, 9, 10, 12, 13] {
+            let at = Double(f) / 30, slow = at * 0.4
+            for deep in [false, true] { #expect(try abs(middle(shot(nested(0.4, .opticalFlow, deep: deep), engine, f)) - (100 + 480 * slow)) < 0.9, "\(f), \(deep)") }
+            // A video's own choice comes first. At full speed what is in there looks as it does without.
+            #expect(try shot(nested(0.4, .opticalFlow, own: .blendFrames), engine, f).data == shot(nested(0.4, .repeatFrames, own: .blendFrames), engine, f).data, "\(f)")
+            #expect(try shot(nested(1, .opticalFlow), engine, f).data == shot(nested(1, .repeatFrames), engine, f).data, "\(f)")
+        }
+    }
+
     /// Where the pictures come at uneven times it goes by those. One that stays for long, as in recordings of a screen, does so.
     @Test func picturesAtTheirTimes() throws {
         let reel = Reel([0, 1, 2, 4, 5, 5.5, 7, 8, 9, 10, 11, 12, 36, 37, 38, 39].map { $0 / 30 }, Self.ball), engine = RenderEngine(media: reel)

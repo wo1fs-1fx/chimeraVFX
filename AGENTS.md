@@ -150,7 +150,7 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 - Little is enough: photos want 4 to 10 percent of zoom over the whole clip (motion "Slow Push In" or "Ken Burns").
 - Arriving takes 0.3 to 0.7 seconds. Several things arrive one after another, 0.1 seconds apart.
 - Fast movements need "motionBlur": true (apply_motion sets it by itself).
-- A slowed video stutters until it has "slowMotion": "opticalFlow", which makes new frames between its own (speed_ramp sets it by itself); for water and smoke "blendFrames" is as good.
+- A slowed video, or a nested composition with videos, stutters until it has "slowMotion": "opticalFlow", which makes new frames between their own (speed_ramp sets it by itself); for water and smoke "blendFrames" is as good.
 
 ### Effects, color, transitions
 - Decide on one world (clean, film, tape, neon) and stay in it. apply_stack puts a whole one on.

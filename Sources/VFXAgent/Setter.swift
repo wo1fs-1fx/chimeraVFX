@@ -51,8 +51,8 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
-            if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.kind == .video, k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
-                call.warn("\(k.label) shows a frame of its own every time at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
+            if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.playsVideo(in: p), k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
+                call.warn("\(k.label) \(k.kind == .comp ? "plays its own frames" : "shows a frame of its own every time") at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }

@@ -158,7 +158,7 @@ extension Desk {
             if k.masks.isEmpty { out.append(.noMasks) }
         case .time:
             // (What shows between the frames stands right below what makes it slow.)
-            let even = k.props["timeRemap"]?.keys.isEmpty ?? true, between = k.kind == .video ? [PanelLine.extra(.slowMotion)] : []
+            let even = k.props["timeRemap"]?.keys.isEmpty ?? true, between = model.playsVideo(k) ? [PanelLine.extra(.slowMotion)] : []
             if even {
                 out += [.extra(.speed), .extra(.stretch)] + between + [.extra(.reverse)]
                 if hasSound(k) { out.append(.extra(.pitch)) }
