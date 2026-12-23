@@ -6,7 +6,12 @@ import VFXCore
 struct Echo {
     /// `project` it was about. `times` it was answered the same, `sent` with nothing changed in between, whatever the answer, and `done` something each time,
     /// the last time during `step`.
-    private struct Past { var answer: CommandResult, project: ID?, times: Int, sent: Int, done: Int, at: Int, call: Int, when: Date, step: (from: Double, to: Double)?, undone = false, alone = false }
+    private struct Past {
+        var answer: CommandResult, project: ID?, times: Int, sent: Int, done: Int, at: Int, call: Int, when: Date, step: (from: Double, to: Double)?, undone = false, alone = false
+        /// Whether the project was as that call left it, by the time of its last change. (The person at the app, or another agent, can have taken it back or
+        /// made something else of it. In the file there are whole seconds.)
+        func stands(_ time: Double?) -> Bool { time.flatMap { t in step.map { t > $0.from - 1.01 && t < $0.to + 0.01 } } ?? true }
+    }
     private var past: [String: Past] = [:]
     /// All calls so far. Only the last ones of the last minutes count: what was asked before them may be forgotten, and is a new question. (Several
     /// conversations can share one server. The next one has seen nothing yet of what the one before it got.)
@@ -62,8 +67,10 @@ struct Echo {
     }
 
     /// The advice after a trim is to take it back and to delete the range instead. Small models only do the second half of it. The project it is about, then.
-    func forgotUndo(_ op: Op, _ args: [String: JSON]) -> ID? {
+    /// `changed` tells when a project was changed last. (When the person has taken the trim back already, once more would be the trim before it.)
+    func forgotUndo(_ op: Op, _ args: [String: JSON], changed: (ID) -> Double?) -> ID? {
         guard op.name == "delete_range", let id = Missing.named(in: args).map({ names[$0] ?? $0 }) ?? project, let kept = memory[id]?.kept, kept.at == changes(in: id) else { return nil }
+        guard memory[id]?.latest.flatMap({ past[$0] })?.stands(changed(id)) ?? true else { return nil }
         func time(_ name: String) -> Double? { args.first { op.arg($0.key)?.name == name }.flatMap { TimeText.read($0.value, rate: FrameRate(30), length: 0) } }
         guard let a = time("from"), let b = time("to") else { return nil }
         return abs(a - kept.from) < 0.02 && abs(b - kept.to) < 0.02 ? id : nil
@@ -218,6 +225,7 @@ struct Echo {
         } else if r.ok, ["analyze_media", "batch"].contains(op.name), let id {
             // (What was found in a file is kept without a step for undo, and redo has nothing any more.)
             memory[id]?.back = nil
+            if let l = memory[id]?.latest { past[l]?.step?.to = moment.timeIntervalSince1970 }
         }
         // Emptied by undo, it was asked for files that nobody had given: the clips had been there from the start. (After a change by somebody else redo has nothing.)
         var redo: String?
@@ -232,10 +240,7 @@ struct Echo {
         }
         // (With another frame it was changed again, and redo has nothing any more.)
         if op.name == "create_project", did, let id, let v = r.data["version"], let b = back, b.clips { r.warnings.append("What you took back before is kept as an earlier version. To have it back: \(Show.call("versions", ["project": .string(id), "restore": v])).") }
-        /// Whether the project was as that call left it, by the time of its last change. (The person at the app, or another agent, can have taken it back or
-        /// made something else of it. In the file there are whole seconds.)
-        func stands(_ p: Past, _ time: Double?) -> Bool { time.flatMap { t in p.step.map { t > $0.from - 1.01 && t < $0.to + 0.01 } } ?? true }
-        let anew = did && still && old.map { $0.done > 0 && !stands($0, left) } ?? false
+        let anew = did && still && old.map { $0.done > 0 && !$0.stands(left) } ?? false
         let times = same && !did ? (old?.times ?? 0) + 1 : 1, sent = still && !anew ? (old?.sent ?? 0) + 1 : 1, done = (still && !anew ? old?.done ?? 0 : 0) + (did ? 1 : 0)
         past[key] = Past(answer: r, project: id, times: times, sent: sent, done: done, at: changes(in: id), call: calls, when: moment, step: did ? ((from ?? moment).timeIntervalSince1970, moment.timeIntervalSince1970) : still ? old?.step : nil)
         /// Whether the last changes of it are all by the one who asks. (Undo takes back what others did as well.)
@@ -244,7 +249,7 @@ struct Echo {
         func deleted(_ clip: ID) -> Past? { past.values.first { $0.project == id && $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(clip) == true } }
         // Whoever deletes a clip and goes on with it is told where it went.
         if !r.ok, let c = r.message.range(of: #"(?<=There is no clip “)c\d+(?=”)"#, options: [.regularExpression, .caseInsensitive]).map({ r.message[$0].lowercased() }), let x = deleted(c) {
-            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) && own(1) && stands(x, id.flatMap { read($0).data["modified"]?.double }) ? " To have it back: undo." : " What is added new has a new id.")"
+            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) && own(1) && x.stands(id.flatMap { read($0).data["modified"]?.double }) ? " To have it back: undo." : " What is added new has a new id.")"
             return r
         }
         guard let old, !anew, same || !reads else { return r }
@@ -265,7 +270,7 @@ struct Echo {
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)
         }
         // The end is there already, or nothing is left after it: once more it can't be done, but it is. (Read as a failure, it was done in another way as well.)
-        if !r.ok, old.answer.ok, still, old.done > 0, own(1), let id, stands(old, read(id).data["modified"]?.double) {
+        if !r.ok, old.answer.ok, still, old.done > 0, own(1), let id, old.stands(read(id).data["modified"]?.double) {
             past[key]?.answer = old.answer
             let now = read(id), done = "That is done: the same call did it before."
             return isEmpty ? CommandResult("\(done) \(now.data["next"]?.text ?? "")", project: r.project) : Echo.onwards(CommandResult(done, project: r.project), true, sent, id, now)
