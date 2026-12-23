@@ -45,6 +45,7 @@ const edits = clips => {
     'a crossfade by hand, on two lanes': { calls: [oil, tape, orchard.move({ clip: 'zebra25', lane: 1, to: 5.5 }), orchard.animate({ clip: 'zebra25', property: 'opacity', from: 0, to: 100, duration: 0.5 })] },
     'both by their description': { calls: [orchard.style({ clip: 'coast', style: 'oil painting' }), orchard.style({ clip: 'zebra25', style: 'old VHS tape with strong tracking errors' }), orchard.add_transition({ clip: 'all', transition: 'crossfade', duration: 0.5 })] },
     'both clips cut a little shorter, so that they overlap': { calls: [oil, tape, orchard.trim({ clip: 'coast', end: '-0.25' }), orchard.trim({ clip: 'zebra25', start: 0.25 }), half] },
+    'both clips cut by half a second': { calls: [oil, tape, orchard.trim({ clip: 'coast', end: '-0.5' }), orchard.trim({ clip: 'zebra25', in: 0.5 }), half] },
     'a clip in a group': { calls: [oil, orchard.group({ clip: 'zebra25', name: 'Tape' }), orchard.add_effect({ clip: 'Tape', effect: 'vhs', settings: { tracking: 90 } }), orchard.add_transition({ clip: 'Tape', duration: 0.5 })] },
     'nothing': { calls: [], fails: everything(5) },
     'a glitch instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'glitch', duration: '0.5' })], fails: [4] },
@@ -57,6 +58,7 @@ const edits = clips => {
     'the clips mixed up': { calls: [orchard.add_effect({ clip: 'zebra25', effect: 'oilPaint' }), orchard.add_effect({ clip: 'coast', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2, 3] },
     'both on both': { calls: [orchard.add_effect({ clip: 'all', effect: 'oilPaint' }), orchard.add_effect({ clip: 'all', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2] },
     'the first clip cut to two seconds': { calls: [oil, tape, orchard.trim({ clip: 'coast', duration: 2 }), half], fails: [5] },
+    'the first second of the second clip cut off': { calls: [oil, tape, half, orchard.trim({ clip: 'zebra25', in: 1 })], fails: [5] },
     'the first clip small, and a text': { calls: [oil, tape, half, orchard.set({ clip: 'coast', set: { scale: 40 } }), orchard.add_text({ text: 'Subscribe', at: 0, duration: 10 })], fails: [5] },
     'fades at the start and the end': { calls: [oil, tape, half, orchard.add_transition({ clip: 'coast', side: 'start' }), orchard.add_transition({ at: 'end' })], fails: [5] },
   }
@@ -184,6 +186,7 @@ const edits = clips => {
     'another warm look, one clip at a time': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Honey Hour' }), grain] },
     'a look with more grain than it has': { calls: [orchard.apply_look({ clip: 'all', look: 'warm cinematic', grain: 40 })] },
     'made from values, with grain in the look': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, contrast: 15, grain: 30 })] },
+    'with the grain of an old film': { calls: [warm, orchard.add_effect({ clip: 'all', effect: 'oldFilm' })] },
     'on a layer over everything': { calls: [orchard.add_adjustment({ effect: 'filmGrain' }), orchard.apply_look({ clip: 'lane 1', look: 'warm cinematic' })] },
     'on both clips as a group': { calls: [orchard.group({ clip: 'all' }), orchard.apply_look({ clip: 'Group', look: 'warm cinematic' }), orchard.add_effect({ clip: 'Group', effect: 'filmGrain' })] },
     'nothing': { calls: [], fails: everything(4) },
@@ -192,11 +195,14 @@ const edits = clips => {
     'only the grain that the look has': { calls: [warm], fails: [3] },
     'grain of 0': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, grain: 0 })], fails: [3] },
     'grain on one clip': { calls: [orchard.apply_look({ clip: 'all', look: 'Honey Hour' }), orchard.add_effect({ clip: 'coast', effect: 'filmGrain' })], fails: [3] },
+    'more grain on the first half': { calls: [warm, orchard.add_adjustment({ effect: 'filmGrain', at: 0, duration: 5 })], fails: [3] },
     'only grain': { calls: [grain], fails: [1, 2] },
     'a look on one clip': { calls: [orchard.apply_look({ clip: 'coast', look: 'warm cinematic' }), grain], fails: [1, 2] },
     'two looks': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Terracotta' }), grain], fails: [2] },
     'a cold look': { calls: [orchard.apply_look({ clip: 'all', look: 'Glacier' }), grain], fails: [1] },
     'black and white, and cold': { calls: [orchard.apply_look({ clip: 'all', black_white: true, temperature: -100, grain: 0 })], fails: [1, 3] },
+    'a grade that comes slowly': { calls: [warm, grain, orchard.animate({ clip: 'all', property: 'chimeraFX.mix', from: 0, to: 100 })], fails: [2] },
+    'a layer that makes two seconds dark': { calls: [warm, grain, orchard.add_adjustment({ effect: 'exposure', at: 0.5, duration: 2, exposure: -100 })], fails: [2] },
     'a title over it, and no sound': { calls: [warm, grain, orchard.add_title({ texts: ['Orchard'], at: 0 }), orchard.set({ clip: 'videos', set: { volume: 0 } })], fails: [4] },
   }
 

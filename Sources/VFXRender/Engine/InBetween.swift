@@ -165,6 +165,8 @@ extension FrameContext {
     /// The picture `part` of the way from a to b. For masks of two pictures `guide` are those: by them every pixel chooses its way.
     func between(_ a: Tex, _ b: Tex, part: Double, along ways: Ways, guide: (Tex, Tex)? = nil) -> Tex {
         let w = ways.there.width, h = ways.there.height, count = w * h
+        // (Without memory one of the two is a single pixel, and the spots of the other would be written behind the end. The frame is given up then.)
+        guard ways.back.width == w, ways.back.height == h else { return part < 0.5 ? a : b }
         let out = pool.take(max(a.width, b.width), max(a.height, b.height), guide == nil ? .rgba16Float : .r8Unorm)
         if (engine.ways.arrivals?.length ?? 0) < count * 4 { engine.ways.arrivals = pool.numbers(count * 4, .storageModePrivate) }
         guard let arrivals = engine.ways.arrivals, let e = commands.makeComputeCommandEncoder() else { return part < 0.5 ? a : b }

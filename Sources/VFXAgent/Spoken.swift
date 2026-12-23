@@ -49,7 +49,7 @@ enum Spoken {
             "flipHorizontal": "flipx mirrorx hflip fliphorizontally mirrorhorizontal", "mirrored": "flipped ismirrored isflipped", "flipVertical": "flipy mirrory vflip flipvertically mirrorvertical",
             "lane": "order zindex zorder stackorder trackindex tracknumber layerindex layernumber",
             "x": "posx xpos xposition xoffset offsetx translatex", "y": "posy ypos yposition yoffset offsety translatey",
-            "scale": "scalefactor zoomlevel zoomfactor", "rotation": "rotationangle rotateangle",
+            "scale": "scalefactor zoomlevel zoomfactor", "rotation": "rotationangle rotateangle degrees",
             "font": "fontname fontface", "color": "textcolour fontcolour colour foreground foregroundcolor lettercolor", "leading": "linespacing", "tracking": "charspacing characterspacing kerning",
             "backgroundColor": "bgcolor textbackground textbackgroundcolor textbg highlightcolor", "strokeWidth": "borderwidth strokesize outlinesize strokethickness outlinethickness",
             "shadow": "shadowcolor textshadowcolor",

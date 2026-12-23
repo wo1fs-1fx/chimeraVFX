@@ -68,8 +68,8 @@ enum Library {
         // The best group comes first and gets the most room; what only mentions the word somewhere is left out when others are named after it.
         let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
         groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best || !grade.isEmpty && $0.name == grade }) }.filter { !$0.hits.isEmpty }
-        // Who asks for a look sees that first, but for something that is really called that: “Color Pop”, “old film look”.
-        let names = [Easing.key(query), Words.styled(query).map(Easing.key)].compactMap { $0 }
+        // Who asks for a look sees that first, but for something that is really called that: “Color Pop”, “old film look”, “old tv look”.
+        let names = [query, Words.styled(query) == nil ? nil : Words.known(query, [.filter])?.id].compactMap { $0.map(Easing.key) }
         func order(_ hits: [Hit]) -> Int { grade.isEmpty ? hits[0].score : names.contains(Easing.key(hits[0].id)) || names.contains(Easing.key(hits[0].name)) ? 2000 : hits[0].name == grade ? 1000 : hits[0].score }
         groups = groups.enumerated().sorted { a, b in let x = order(a.element.hits), y = order(b.element.hits); return x == y ? a.offset < b.offset : x > y }.map(\.element)
         let byHand = hand(asked.list), follows = Track.isMeant(query)
@@ -306,7 +306,14 @@ enum Library {
     /// The look that all of these words fit, like "warm vintage", and others that fit as well.
     static func looks(fitting words: String) -> [Look] {
         let q = SearchWords(words)
-        return q.isEmpty ? [] : SearchText.ranked(LookStore.shared.all.map { ($0, text($0)) }, q).filter { $0.fit.found == q.count }.map(\.item)
+        guard !q.isEmpty, !Words.denies(words) else { return [] }
+        // By whole words, and by how those of a name or longer ones begin: “art” isn't in Party Flash, and “on” is in half of what is told about them.
+        func has(_ l: Look, _ w: String) -> Bool {
+            let said = [w] + (SearchWords.other(w).map { [$0] } ?? [])
+            func among(_ s: String, _ least: Int) -> Bool { Op.words(s).contains { x in said.contains { x == $0 || x == $0 + "s" || $0.count >= least && x.hasPrefix($0) } } }
+            return w.count > 2 && (among(l.name, 3) || among("\(l.category) \(l.about)", 4))
+        }
+        return SearchText.ranked(LookStore.shared.all.map { ($0, text($0)) }, q).filter { l, fit in fit.found == q.count && q.list.allSatisfy { has(l, $0) } }.map(\.item)
     }
 
     static func easings() -> CommandResult {

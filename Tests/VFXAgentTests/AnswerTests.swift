@@ -61,15 +61,18 @@ import VFXRender
         #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking ") }, "\(strong.all)")
         let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
         #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
+        // Only one color of the picture is gray then.
+        let one = b.ok(["op": "add_effect", "clip": "c4", "effect": "selectiveColor", "preset": "black and white"])
+        #expect(one.warnings.contains { $0.contains("only the color it is set to turns gray") } && !one.all.contains("it has no colors"), "\(one.all)")
         // In a batch “undo” would take back all of it.
-        let both = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
-        #expect(both.all.contains("so its “saturation” is") && !both.all.contains("undo, then"), "\(both.all)")
+        let inside = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
+        #expect(inside.all.contains("so its “saturation” is") && !inside.all.contains("undo, then"), "\(inside.all)")
         // One telling word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
         // “More” and “less” are meant from what it has: after 5% “less noise” had been 14%. “Not too much” is less than usual, and every value counts.
-        let some = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
-        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && some.warnings.contains { $0.contains("so it was read as noise 80% and tracking 90%.") }, "\(some.all)")
+        let few = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
+        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && few.warnings.contains { $0.contains("so it was read as noise 80% and tracking 90%.") }, "\(few.all)")
         for (words, noise) in [("less noise", 32.0), ("half the noise", 16), ("not too much noise", 16)] {
             b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": .string(words)])
             #expect(try b.clip("c5").effects[0].params["noise"]?.value == .number(noise), "\(words)")
@@ -137,6 +140,12 @@ import VFXRender
         // Beside a number of its own it says nothing more, and on one that is there only that setting changes.
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "preset": "strong", "settings": ["amount": 40, "tint": "red"]])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 40)
+        for op in ["add_effect", "set_effect"] {
+            for (word, own, v) in [("heavy noise", "Noise", 12), ("black and white", "saturation", 80)] {
+                let r = b.ok(["op": .string(op), "clip": "c3", "effect": "vhs", "preset": .string(word), "settings": [own: .number(Double(v))], "called": .string(word)]), id = own.lowercased()
+                #expect(try b.clip("c3").effects.last?.params[id]?.value.number == Double(v) && r.warnings.contains { $0.contains("and “\(id)” was given beside it, so that is what counts") } && !r.all.contains("it has no colors"), "\(r.all)")
+            }
+        }
         b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "preset": "strong"])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 150 && b.clip("c2").effects[0].params["tint"] != nil)
     }
@@ -231,11 +240,15 @@ import VFXRender
     /// The same title, the same star once more: it was there twice, on top of each other.
     @Test func theSameIsNotAddedTwice() throws {
         let b = try Bench.colors()
-        for call: JSON in [["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 2, "duration": 2], ["op": "add_shape", "shape": "star", "at": 5, "duration": 1], ["op": "add_generator", "generator": "confetti", "at": 0, "duration": 2, "lane": 3]] {
+        for call: JSON in [["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 2, "duration": 2], ["op": "add_shape", "shape": "star", "at": 5, "duration": 1], ["op": "add_generator", "generator": "confetti", "at": 0, "duration": 2, "lane": 3],
+                           // (What these are given is in the keyframes of the movement, too.)
+                           ["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Shake"], ["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "scale": 120, "motion": "slow push in"], ["op": "add_shape", "shape": "heart", "at": 3, "duration": 3, "position": "0, 90", "motion": "Rise"]] {
             b.ok(call)
             let n = try (b.comp.clips.count, b.project.log.count), r = b.ok(call)
             #expect(try r.message.hasPrefix("Nothing was added: ") && b.comp.clips.count == n.0 && b.project.log.count == n.1, "\(r.all)")
         }
+        let still = b.ok(["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Rise"]), lower = b.ok(["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "position": "0, 120"])
+        #expect(!still.all.contains("in another place") && still.all.contains("says the same, at the same time") && lower.all.contains("in another place"), "\(still.all) \(lower.all)")
         // Another place, time or color is another one.
         #expect(b.ok(["op": "add_shape", "shape": "star", "at": 5, "duration": 1, "position": "top left"]).message.hasPrefix("Added "))
         #expect(b.ok(["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 6, "duration": 2]).message.hasPrefix("Added "))
@@ -471,6 +484,26 @@ import VFXRender
         // An id that isn't all of the name doesn't stand for it.
         #expect(b.ok(["op": "list_projects"]).message.contains("\(ids[2]) “C++” ") && b.no(["op": "read_project", "project": "Paris"], "Projects: ").message.contains("\(ids[2]) (“C++”)"))
         for (name, i) in [("???", 1), ("c++", 2), ("c", 3), ("rome", 4)] { #expect(b.ok(["op": "create_project", "name": .string(name)]).project == ids[i], "\(name)") }
+    }
+
+    /// What was said already is answered as nothing new: a place in percent, a switch, a preset, a mask of an effect.
+    @Test func whatIsSoAlready() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "glow"])
+        b.ok(["op": "add_mask", "clip": "c2", "shape": "ellipse"])
+        for call: JSON in [["op": "set", "clip": "c6", "set": ["position": "50%, 80%"]], ["op": "set_effect", "clip": "c2", "effect": "glow", "enabled": true], ["op": "set_effect", "clip": "c2", "effect": "glow", "preset": "Dreamy"],
+                           ["op": "set_effect", "clip": "c2", "effect": "glow", "mask": .string(try b.clip("c2").masks[0].id)], ["op": "set_effect", "clip": "c2", "effect": "glow", "enabled": false]] {
+            b.ok(call)
+            let n = try b.project.log.count, r = b.ok(call)
+            #expect(try r.message.hasPrefix("Nothing to change: ") && b.project.log.count == n, "\(call.string()) \(r.all)")
+        }
+        #expect(b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "enabled": true]).message.hasSuffix(": on."))
+        // Of all clips those are meant that can have it, the second time as well.
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip
+        b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
+        let again = b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
+        #expect(again.message.hasPrefix("Nothing to change: ") && !again.message.contains(song), "\(again.all)")
+        b.no(["op": "set", "clip": "c2, \(song)", "set": ["opacity": 80]], "\(song) “song” is an audio clip and has no “opacity”")
     }
 
     /// “It is like that already” was the answer to a call that didn't say like what.

@@ -39,6 +39,12 @@ import VFXRender
         let before = try b.clip(loud).prop("volume").value.number
         b.ok(["op": "match_loudness", "clip": .string(loud), "loudness": -20])
         #expect(abs(try b.clip(loud).prop("volume").value.number - before) <= 1)
+        let steps = try b.project.log.count, again = b.ok(["op": "match_loudness", "clip": .string(loud), "loudness": -20])
+        #expect(try again.message == "Nothing to change: \(loud) “loud” is as loud as -20 LUFS already." && b.project.log.count == steps, "\(again.all)")
+        let both = b.ok(["op": "match_loudness", "loudness": -20])
+        #expect(both.message.hasPrefix("\(soft) “soft” is as loud as -20 LUFS now") && both.warnings == ["\(loud) “loud” was that loud already."], "\(both.all)")
+        b.ok(["op": "set_expression", "clip": .string(loud), "property": "volume", "expression": "value + 10"])
+        b.no(["op": "match_loudness", "clip": .string(loud)], "Nothing was changed: the volume of \(loud) “loud” follows an expression.")
     }
 
     /// The sound of pictures under music, and music under a voice, are as loud as somebody chose. A faint voice gets help, faint noise doesn't.
@@ -52,7 +58,9 @@ import VFXRender
         #expect(abs(try level(b, voice) + 14) < 1)
         // Asked for by itself, it gets as loud as it goes.
         let alone = b.ok(["op": "match_loudness", "clip": .string(wind)])
-        #expect(try b.clip(wind).prop("volume").value.number == 400 && alone.message.contains("nearly") && alone.data["short"]?.strings == [wind])
+        #expect(try b.clip(wind).prop("volume").value.number == 400 && alone.message.contains("“wind” is louder now, but not as loud as videos on the web play (-14 LUFS)") && alone.data["short"]?.strings == [wind], "\(alone.all)")
+        let most = b.ok(["op": "match_loudness", "clip": .string(wind)])
+        #expect(most.message.hasPrefix("Nothing to change: \(wind) “wind” has a volume of 400 % already, which is the most, and is still ") && most.message.hasSuffix(" dB softer than videos on the web play (-14 LUFS).") && most.warnings.isEmpty, "\(most.all)")
         // Music that makes room by itself is made as loud as the voice.
         b.ok(["op": "duck_music"])
         #expect(b.ok(["op": "match_loudness"]).data["left"]?.strings == [])
