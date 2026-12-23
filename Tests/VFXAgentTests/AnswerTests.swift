@@ -270,6 +270,32 @@ import VFXCore
         #expect(try b.comp.clips == before)
     }
 
+    /// The third time it still said "twice", and who believed it took one back and was done.
+    @Test func howOftenAPartIsThere() throws {
+        let b = try Bench.trip(), beach: JSON = ["op": "add_clip", "media": .string(Material.beach.path)]
+        for says in [nil, "twice now: c2 at", "3 times now: c2 and c3 were there before", "4 times now: c2–c4 were there before"] {
+            let r = b.ok(beach).warnings.first { $0.hasPrefix("This part of m1 ") }
+            #expect(says.map { r?.contains($0) == true } ?? (r == nil), "\(r ?? "-")")
+        }
+        // An overlay at the same place, with the same settings, is there once.
+        let over: JSON = ["op": "add_clip", "media": "m1", "at": 1, "lane": 2, "scale": 40, "duration": 2], one = b.ok(over).clip, n = try b.comp.clips.count
+        #expect(try b.ok(over).message.hasPrefix("Nothing was added: \(one) “beach” is there already, at 0:01.00–0:03.00 on lane 2.") && b.comp.clips.count == n)
+        // Its lane was taken, both times. Nothing is said about the one that didn't come to be.
+        let full: JSON = ["op": "add_clip", "media": "m1", "at": 1, "lane": 2], two = b.ok(full), again = b.ok(full)
+        #expect(two.warnings.contains { $0.contains("Lane 2 is taken there") } && again.message.hasPrefix("Nothing was added: \(two.clip) ") && again.warnings.isEmpty, "\(again.all)")
+    }
+
+    /// For programs: whether a project is another way now. What is set once more isn't, whatever is rounded when it is saved, and it is no step to undo.
+    @Test func changedOrNot() throws {
+        let b = try Bench.colors(), fade: JSON = ["op": "animate", "clip": "c1", "property": "opacity", "from": 0, "to": 100, "duration": 0.7]
+        #expect(b.ok(fade).changed == true && b.ok(fade).changed == false)
+        b.ok(["op": "undo"])
+        #expect(try b.clip("c1").prop("opacity").keys.isEmpty)
+        #expect(b.ok(["op": "read_project"]).changed == false && b.no(["op": "set", "clip": "c99", "opacity": 5]).changed == false)
+        let r = b.engine.run(["op": "create_project", "name": "New"], who: "tester")
+        #expect(r.changed == true && CommandResult(json: r.json()).changed == true && CommandResult(json: ["ok": true, "message": "From an old one"]).changed == nil)
+    }
+
     // MARK: Projects
 
     /// The name of an empty project sent once more took its shape, its frame rate and its color away.

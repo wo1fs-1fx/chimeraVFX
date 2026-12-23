@@ -411,14 +411,13 @@ public enum Adding {
         }
         let until = try ended(items, call, row)
         if items.count == 1, more.isEmpty, let k = try there(items[0], call, row) {
-            return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)) on \(Show.lane(k.lane)). Go on with \(k.id).",
-                                 data: ["clip": .string(k.id), "clips": .list([k.id]), "start": .number(k.start.tidy), "end": .number(k.end.tidy), "lane": .num(k.lane), "media": .str(k.media)])
+            return stays(k)
         }
         // Pictures and a song in one call: one after the other are the pictures, and the song is under them.
-        let sounds = items.contains { $0.kind != .audio } ? items.filter { $0.kind == .audio } : [], others = sounds.isEmpty ? items : items.filter { $0.kind != .audio }
+        let sounds = items.contains { $0.kind != .audio } ? items.filter { $0.kind == .audio } : [], others = sounds.isEmpty ? items : items.filter { $0.kind != .audio }, notes = call.warnings.count
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             var f = try call.finder(p)
-            let comp = f.comp.id
+            let comp = f.comp.id, was = p
             // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
             let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
             var ids: [ID] = [], last: ID?
@@ -458,15 +457,20 @@ public enum Adding {
                 placed = p.comp(comp)?.clip(placed.id) ?? placed
             }
             try finish(ids, more, call, comp, in: &p)
+            // The same once more on top of itself: nobody sees it, and a song is only louder. (On another lane it is meant, unless its lane was taken.)
+            if items.count == 1, let k = p.comp(comp)?.clip(ids[0]), k.lane != 0 || call.has("at"), case let lane = try call.lane(f.comp),
+               let o = was.comp(comp)?.clips.first(where: { twice($0, k) && (lane == nil || lane == $0.lane || lane != k.lane) }) { p = was; return (([o.id], comp, p), "") }
             if let was = before.comp(comp) { Spot.room(for: ids.count, since: was, call, in: p) }
             if !sounds.isEmpty { ids += try lay(sounds, under: ids, more, call, comp, in: &p) }
             return ((ids, comp, p), items.count == 1 ? "Add “\(items[0].name)”" : "Add \(items.count) clips")
         }
+        if items.count == 1, let k = before.comp(comp)?.clip(ids[0]) { call.unsay(after: notes); return stays(k) }
         let used = ids.compactMap { new.comp(comp)?.clip($0)?.media }
         // Who starts all over instead of going on finds everything twice at the end.
         if call.draft == nil, ids.count == 1, let c = new.comp(comp), let k = c.clip(ids[0]), k.kind.isVisual,
-           let o = c.clips.first(where: { $0.id != k.id && $0.media == k.media && $0.lane == k.lane && abs($0.sourceIn - k.sourceIn) < 0.1 && abs($0.sourceDuration - k.sourceDuration) < 0.1 }) {
-            call.warn("This part of \(items[0].label) is on the timeline twice now: \(o.id) at \(Show.span(o)) was there before. If that one is enough: undo, and go on with \(o.id).")
+           case let all = c.clips.filter({ $0.id != k.id && $0.media == k.media && $0.lane == k.lane && abs($0.sourceIn - k.sourceIn) < 0.1 && abs($0.sourceDuration - k.sourceDuration) < 0.1 }), let o = all.first {
+            call.warn(all.count == 1 ? "This part of \(items[0].label) is on the timeline twice now: \(o.id) at \(Show.span(o)) was there before. If that one is enough: undo, and go on with \(o.id)."
+                : "This part of \(items[0].label) is on the timeline \(all.count + 1) times now: \(Show.ids(all.map(\.id))) were there before. If they are enough: undo, and go on with them.")
         } else if call.draft == nil, ids.count == 1, let c = new.comp(comp), let k = c.clip(ids[0]), k.kind == .video, let o = Timeline.neighbor(k, after: false, in: c), o.media == k.media, o.speed == k.speed, abs(o.sourceIn - k.sourceIn) < 0.05, o.duration > k.duration + 0.2 {
             // The whole file came first, and then the three seconds of it that were wanted.
             call.warn("\(o.id) right before it is the same file from the same second on, \(Show.seconds(o.duration)) of it. If \(o.id) was only to be that short: undo, then \(Show.call("trim", ["clip": .string(o.id), "duration": .number(k.duration.tidy)])).")
@@ -550,6 +554,24 @@ public enum Adding {
         try source(&k, m, call, f)
         let lane = try call.lane(f.comp)
         return near.first { (lane == nil || $0.lane == lane) && $0.speed == k.speed && !$0.reversed && abs($0.sourceIn - k.sourceIn) < 0.02 && abs($0.duration - k.duration) < 0.05 }
+    }
+
+    private static func stays(_ k: Clip) -> CommandResult {
+        CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)) on \(Show.lane(k.lane)). Go on with \(k.id).",
+                      data: ["clip": .string(k.id), "clips": .list([k.id]), "start": .number(k.start.tidy), "end": .number(k.end.tidy), "lane": .num(k.lane), "media": .str(k.media)])
+    }
+
+    /// Whether they are the same part of the same file at the same time, with the same settings.
+    private static func twice(_ a: Clip, _ b: Clip) -> Bool {
+        guard a.id != b.id, abs(a.start - b.start) < 0.02, abs(a.duration - b.duration) < 0.02 else { return false }
+        // (As they are saved: times are rounded then.)
+        func plain(_ k: Clip) -> JSON {
+            var k = k
+            (k.id, k.name, k.color, k.notes, k.lane, k.start, k.duration) = ("", "", nil, nil, 0, 0, 0)
+            for i in k.effects.indices { k.effects[i].id = "" }
+            return JSON.from(k)
+        }
+        return plain(a) == plain(b)
     }
 
     /// The part of the file a clip plays, from “in”, “out”, “duration”, “end” and “speed”.

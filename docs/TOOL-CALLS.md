@@ -47,6 +47,7 @@ and their agents use. The rule behind it: do what is meant when only one thing c
 | a value in the wrong place: an effect as a movement, a mask as an effect, "solid black" as a file | handed to where it belongs | `whatHasTheNameIsUsed`, `inTheWrongPlace`, `setLeadsToTheOtherCommands` |
 | files that were made up, `/Users/me/Movies/beach.mp4` | an error that says where files really are, what a folder holds if it is there, or how to do it without a file | `filesThatWereMadeUp`, `madeUpNames` |
 | no `project`, though it is needed | the one of the last call, and a note that says so; not for deleting one | `aForgottenProject`, `whatIsDeletedHasToBeNamed` |
+| a name that two projects have | the one that was worked on last, and a note that says so; for deleting one only its id counts | `twoProjectsOfOneName` |
 | the same call again and again | see below | `theSameCallAgain` |
 | the project made once more, in the middle of the work | the first one comes back, with what is in it | `beginningOverAgain` |
 | the second half of "undo, then delete_range …", when a trim should have been a cut | the trim is taken back first, if nothing was changed since; nothing else is ever undone by itself | `theUndoIsForgotten` |
@@ -62,7 +63,8 @@ and their agents use. The rule behind it: do what is meant when only one thing c
   for: then don't call a tool, but say what you did", and if there was a picture, it ends with "The picture is the one you have already". From the third
   time on the answer itself is left out. We played one such moment 14 times to a model of two billion parameters: it answered 12 times instead of calling
   again, and only 3 times without that last line. In real jobs it helps less: 13 of 44 times, 4 of 29 before. The wording was tried out, not
-  thought up: [Echo.swift](../Sources/VFXAgent/Echo.swift).
+  thought up: [Echo.swift](../Sources/VFXAgent/Echo.swift). As long as nothing is on the timeline, or a check finds something wrong, nothing is finished:
+  the answer names the next call instead. Whether nothing has changed is asked of the project, not of the words of the answers, and of each project by itself.
 - **No praise for nothing.** A model once exported 21 seconds of black with a song and was told that there were no problems. Now that is one.
 
 ## Testing without a model

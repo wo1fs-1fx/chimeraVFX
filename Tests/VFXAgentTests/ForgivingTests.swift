@@ -413,10 +413,13 @@ import VFXCore
     @Test func oneSoundAtATime() throws {
         let b = try Bench.trip(), song = JSON.string(Material.song.path)
         b.ok(["op": "add_solid", "color": "teal", "duration": 8])
-        b.ok(["op": "add_clip", "media": song, "end": "end"])
-        let r = b.ok(["op": "add_clip", "media": song, "end": "end"]), fix = "delete_clips {\"clip\": \"c2\"}"
+        let one = b.ok(["op": "add_clip", "media": song, "end": "end"]).clip
+        // The same once more is there already. With other settings it is a second one.
+        #expect(try b.ok(["op": "add_clip", "media": song, "end": "end"]).message.hasPrefix("Nothing was added: \(one) “song” is there already") && b.comp.clips.count == 2)
+        let r = b.ok(["op": "add_clip", "media": song, "end": "end", "fadeOut": 2]), fix = "delete_clips {\"clip\": \"c2\"}"
         #expect(r.warnings.contains { $0.contains("heard twice") } && b.ok(["op": "check"]).message.contains("are the same sound at the same time"), "\(r.all)")
         #expect(r.warnings.contains { $0.contains(fix) } || r.warnings.contains { $0.contains("delete_clips {") })
+        #expect(try b.ok(["op": "add_clip", "media": song, "end": "end", "fadeOut": 2]).message.hasPrefix("Nothing was added: \(r.clip) ") && b.comp.clips.count == 3)
         // A piece laid over the end of the first makes a song longer.
         let c = try Bench.trip()
         c.ok(["op": "add_solid", "color": "teal", "duration": 30])

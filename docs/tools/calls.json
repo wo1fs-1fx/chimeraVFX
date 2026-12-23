@@ -344,6 +344,19 @@
     {"sent": {"name": "undo", "arguments": {"project": "trip"}}},
     {"sent": {"name": "duplicate", "arguments": {"project": "trip", "clip": "c5"}}, "says": ["You did exactly this before and took it back."]}
   ]},
+  {"about": "Two changes that take turns: the answers are the same ones again and again, and each of them did something", "calls": [
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 80}}}},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 80}}}, "saysNot": ["changed nothing"]},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}, "says": ["it was 80%"], "saysNot": ["changed nothing"]}
+  ], "means": [{"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}]},
+  {"about": "A trim that takes half a second more each time it is sent. The answer counts, and its undo leads back to where it was done once", "calls": [
+    {"sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}},
+    {"sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}, "says": ["it was done twice"]},
+    {"sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}, "says": ["3 times now", "undo {\"project\": \"trip\", \"steps\": 2}"]},
+    {"sent": {"name": "undo", "arguments": {"project": "trip", "steps": 2}}}
+  ], "means": [{"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}]},
   {"about": "What is deleted already is no mistake", "calls": [
     {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c5"}}},
     {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c5"}}, "says": ["That is done"]}
@@ -371,6 +384,21 @@
     {"sent": {"name": "set", "arguments": {"clip": "c1", "opacity": 50}}, "says": ["goes on with “trip”"]},
     {"sent": {"name": "set", "arguments": {"clip": "c1", "opacity": 60}}, "saysNot": ["goes on"]}
   ], "means": [{"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 60}}}]},
+  {"about": "The ids are the same ones in every project. What was deleted in one of them was never in the other", "on": "two", "calls": [
+    {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c1"}}},
+    {"sent": {"name": "set", "arguments": {"project": "later", "clip": "c1", "opacity": 50}}, "refused": true, "says": ["There is no clip “c1”"], "saysNot": ["You deleted"]},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "opacity": 50}}, "refused": true, "says": ["You deleted c1 before. To have it back: undo."]}
+  ], "means": [{"name": "delete_clips", "arguments": {"project": "trip", "clip": "c1"}}]},
+  {"about": "Two projects have one name. It means the one that was worked on last, and deleting goes by the id alone: sent twice, the call took the other one as well", "on": "nothing", "calls": [
+    {"sent": {"name": "create_project", "arguments": {"name": "Trip"}}},
+    {"sent": {"name": "add_solid", "arguments": {"project": "trip", "color": "red"}}},
+    {"sent": {"name": "create_project", "arguments": {"name": "Trip"}}},
+    {"sent": {"name": "create_project", "arguments": {"name": "Trip"}}},
+    {"sent": {"name": "add_solid", "arguments": {"project": "Trip", "color": "blue"}}, "says": ["“Trip” was taken as trip-2, the one you worked on last."]},
+    {"sent": {"name": "delete_project", "arguments": {"project": "Trip"}}, "refused": true, "says": ["name it by its id"]},
+    {"sent": {"name": "delete_project", "arguments": {"project": "trip"}}},
+    {"sent": {"name": "delete_project", "arguments": {"project": "trip"}}, "says": ["That is done"]}
+  ], "means": [{"name": "create_project", "arguments": {"name": "Trip"}}, {"name": "add_solid", "arguments": {"project": "trip", "color": "red"}}, {"name": "create_project", "arguments": {"name": "Trip"}}, {"name": "create_project", "arguments": {"name": "Trip"}}, {"name": "add_solid", "arguments": {"project": "trip-2", "color": "blue"}}, {"name": "delete_project", "arguments": {"project": "trip"}}]},
   {"about": "A project isn't deleted because its name was forgotten", "calls": [
     {"sent": {"name": "read_project", "arguments": {"project": "trip"}}},
     {"sent": {"name": "delete_project", "arguments": {}}, "refused": true},
