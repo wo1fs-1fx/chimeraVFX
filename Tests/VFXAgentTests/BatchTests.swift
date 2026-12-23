@@ -172,6 +172,7 @@ import VFXRender
         b.ok(["op": "undo"])
         let gone = b.ok(["op": "batch", "ops": [twice, ["op": "delete_clips", "clip": "$x.clip"]]])
         #expect(gone.warnings.contains { $0.contains("c6 “Hello” says the same already") && $0.contains("Other words: set {\"clip\": \"c6\"") } && !gone.all.contains("delete_clips {"), "\(gone)")
+        #expect(gone.warnings.allSatisfy { $0.hasPrefix("step 1: ") } && Call.strange(#"“c1”: add_clip {"media": "/m4/c5.mov", "after": "c9"}"#, to: []) == ["c9"], "\(gone)")
     }
 
     /// Folders and songs are called “A$AP” and “$1 party”, and people write about “$100 bills”.

@@ -374,10 +374,7 @@ public final class CommandEngine: @unchecked Sendable {
         let done = list.count - failed
         // (A later step can have taken away what an earlier one offers a call for.)
         if let known = draft.known(project) {
-            func live(_ s: String) -> String {
-                let all = CommandEngine.sentences(s), left = all.filter { $0.range(of: "[a-z] \\{\"", options: .regularExpression) == nil || Call.strange($0, to: known).isEmpty }
-                return left.count == all.count ? s : left.joined().trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+            func live(_ s: String) -> String { CommandEngine.without(s) { $0.range(of: "[a-z] \\{\"", options: .regularExpression) != nil && !Call.strange($0, to: known).isEmpty } }
             said = said.map { ($0.step, live($0.text)) }
             warnings = warnings.map(live).filter { $0.range(of: "^(step \\d+:)?$", options: .regularExpression) == nil }
         }
@@ -441,7 +438,13 @@ public final class CommandEngine: @unchecked Sendable {
     /// Without “If only c3 was meant: undo, then set {…}.”
     private static func withoutUndo(_ s: String) -> String {
         guard s.contains("undo") else { return s }
-        return sentences(s).filter { x in !["undo, then", "undo, and"].contains(where: x.contains) }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        return without(s) { x in ["undo, then", "undo, and"].contains(where: x.contains) }
+    }
+
+    /// Without some of its sentences. Which step it is about stays.
+    private static func without(_ s: String, _ isGone: (String) -> Bool) -> String {
+        let step = s.range(of: #"^step \d+: "#, options: .regularExpression).map { String(s[$0]) } ?? "", all = sentences(String(s.dropFirst(step.count))), left = all.filter { !isGone($0) }
+        return left.count == all.count ? s : (step + left.joined()).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
