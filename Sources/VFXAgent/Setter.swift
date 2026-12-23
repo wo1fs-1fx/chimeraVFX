@@ -271,7 +271,9 @@ struct Setter {
     /// Clouds, a gradient and other generated pictures have their settings in their effect, also by the names these have elsewhere, as when they are
     /// made: "end_color", "gradient". nil when it is none, or has nothing like that.
     private func picture(_ k: Clip, _ name: String, _ v: JSON, in p: inout Project) throws -> String? {
-        guard let g = k.effects.first, let d = EffectRegistry.shared[g.type], d.kind == .generator, case let some = Settings.read([name: v], d, note: { _ in }), !some.isEmpty else { return nil }
+        var notes: [String] = []
+        guard let g = k.effects.first, let d = EffectRegistry.shared[g.type], d.kind == .generator, case let some = Settings.read([name: v], d, note: { notes.append($0) }), !some.isEmpty else { return nil }
+        notes.forEach(call.warn)
         var list = some.map { ($0.spec.id, $0.value) }
         if Settings.blend(v) != nil, let n = Settings.counted(list.map(\.0), d) { list.append((n.spec.id, n.value.json)) }
         return try list.compactMap { try set(k.id, "\(g.id).\($0.0)", $0.1, in: &p) }.joined(separator: ", ")
