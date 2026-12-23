@@ -539,5 +539,8 @@ import VFXRender
         b.ok(["op": "add_transition", "project": "trip", "transition": "glitchCut", "clip": "all", "every": 2])
         #expect(try joined() == (shots.count - 1) / 2)
         #expect(!b.ok(["op": "cut_to_beat", "duration": 8, "every": 4, "replace": true, "transition": "glitch at every second cut"]).message.contains("For only every second"))
+        // Shots of one beat have no room for it, and nobody said so.
+        #expect(b.ok(["op": "cut_to_beat", "duration": "4", "every": "1", "replace": true, "transition": "glitch"]).warnings.contains { $0.contains("No cut has Glitch Cut: shots of 0.5 s are too short") && $0.contains("“every”") })
+        #expect(try joined() == 0)
     }
 }

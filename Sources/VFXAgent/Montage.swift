@@ -442,6 +442,10 @@ enum Montage {
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
         let copies = clips.filter(\.blursBars).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
         notes.forEach(call.warn)
+        // One that was asked for and had room nowhere isn't left out in silence.
+        if let cut, r.joins == 0, clips.count > 1 {
+            call.warn("No cut has \(cut.name): " + (clips.count > nth ? "shots of \(Show.seconds(clips[0].duration)) are too short for it. A larger “every” makes them longer." : "there \(clips.count == 2 ? "is only 1 cut" : "are only \(clips.count - 1) cuts")."))
+        }
         // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often.
         let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"
         let fewer = cut.map { d in r.joins > 1 && r.joins == clips.count - 1 && r.base == 0 ? " For only every second cut: \(Show.call("add_transition", ["project": .string(r.project.id), "clip": "all", "transition": .string(d.id), "every": 2]))." : "" } ?? ""
