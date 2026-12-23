@@ -11,7 +11,7 @@ enum Contents {
         var row = c
         row.clips.removeAll { places[0].unseen[$0.id] != nil }
         let ends = ends(row, main: true)
-        func isPicture(_ k: Clip) -> Bool { k.kind.isVisual && ![.text, .null, .adjustment].contains(k.kind) }
+        func isPicture(_ k: Clip) -> Bool { k.kind.isVisual && ![.text, .null, .adjustment].contains(k.kind) && !Check.isHeard(k, p) }
         func picture(_ k: Clip) -> String {
             let inside = places.first { $0.group?.id == k.id }?.seen.filter(isPicture) ?? []
             return "\(k.label) \(k.lane == 0 ? Show.seconds(k.duration) : Show.span(k))\(done(k, c, (inside.isEmpty ? [] : ["with \(Finder.some(inside, 4)) in it"]) + (ends.clips[k.id] ?? [])))"

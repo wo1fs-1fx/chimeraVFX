@@ -66,7 +66,7 @@ enum Output {
 
     /// Everything on screen at a moment, from front to back, for those who can't see the picture.
     static func scene(_ p: Project, _ c: Comp, at t: Double) -> String {
-        let on = Exporter.visible(c).filter { $0.contains(t) }.sorted { $0.lane > $1.lane }
+        let on = Exporter.visible(c).filter { $0.contains(t) && !Check.isHeard($0, p) }.sorted { $0.lane > $1.lane }
         let floor = Output.floor(p, c, at: t), lost = on.filter { $0.lane < floor }, e = Evaluator(project: p, comp: c)
         let pictures = on.filter { $0.lane >= floor }.map { k -> String in
             let o = e.value(k, "opacity", at: t - k.start).number
