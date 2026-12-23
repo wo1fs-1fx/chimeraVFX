@@ -180,6 +180,12 @@ struct ClipEditTests {
         #expect(m.panels.showCurves)
         m.undo()
         #expect(ways()[2] == .repeatFrames)
+        // An effect that slows it down offers it on its card, as long as frames would show several times.
+        m.editComp("Velocity") { c in c.clips[2].effects = [Effect(id: "e1", type: "velocity")] }
+        #expect(try lines().contains(.effectNote("e1")))
+        m.setSlowMotion(.opticalFlow)
+        #expect(try !lines().contains(.effectNote("e1")))
+        m.undo(); m.undo()
         // Slowed down it says that it can be smooth, for as long as it stutters.
         func offers() -> [String] { m.toast?.buttons.map(\.title) ?? [] }
         m.setSpeed(0.5)
