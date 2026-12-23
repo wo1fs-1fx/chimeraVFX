@@ -159,6 +159,7 @@ extension Op {
             func take(_ names: Set<String>) -> JSON? { rest.keys.first { names.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
             // "ramp": "hero"
             if given["style"] == nil, let s = given["points"]?.text, !s.isEmpty, !s.contains(where: \.isNumber) { given["style"] = given.removeValue(forKey: "points") }
+            Editing.liftClip(outOf: "points", &given)
             // (Which clip it is about can be told by its times. Only the program knows what lies there.)
             if given["clip"] == nil, given["points"] != nil { given["clip"] = "?" }
             guard given["points"] == nil, let a = take(["startspeed", "fromspeed", "from", "speedstart"]), let b = take(["endspeed", "tospeed", "to", "speedend"]) else { return }
@@ -198,6 +199,17 @@ struct Stretch {
 enum Editing {
     /// "all" in its many forms.
     static func isAll(_ j: JSON) -> Bool { ["all", "everything", "every", "allclips", "video", "wholevideo", "thevideo", "timeline", "project"].contains(Easing.key(j.text ?? "")) }
+
+    /// [{"clip": "c6", "time": 3, "speed": 0.5}]: the clip stands in the points. One model sent that 35 times, because the error said that a clip is missing.
+    static func liftClip(outOf list: String, _ given: inout [String: JSON]) {
+        func isClip(_ k: String) -> Bool { ["clip", "clipid", "clips", "clipids"].contains(Easing.key(k)) }
+        guard let all = given[list].map(Call.unpacked)?.array, all.contains(where: { $0.object?.keys.contains(where: isClip) ?? false }) else { return }
+        let named = all.compactMap { p in p.object?.first { isClip($0.key) }?.value.text }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        // (For two clips each has points of its own. That is another call for each.)
+        guard named.count == 1, given["clip"].map({ $0.text == named[0] }) ?? true else { return }
+        given["clip"] = .string(named[0])
+        given[list] = .array(all.map { p in p.object.map { .object($0.filter { !isClip($0.key) }) } ?? p })
+    }
 
     /// How to keep only a part of the video. What comes after it goes first, so that the times before it still hold.
     static func keeping(_ a: JSON, _ b: JSON, but stay: JSON = .null) -> String {

@@ -283,6 +283,19 @@ import VFXCore
         #expect(b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "Gold Dust"], "has no preset “Gold Dust”").message.contains("of its own") == false)
     }
 
+    /// Seen 35 times in a row: “say which clip” was answered with a clip in each point.
+    @Test func aClipInItsPoints() throws {
+        func run(_ c: JSON) throws -> Clip { let b = Bench(); b.ok(["op": "create_project", "name": "Trip"]); b.ok(["op": "add_clip", "media": .string(Material.beach.path)]); b.ok(c); return try #require(b.c.clip("c2")) }
+        let half = try run(["op": "speed_ramp", "points": [["clip": "c2", "speed": 0.5, "time": "3"]]])
+        #expect(half.speed == 0.5 && half.duration == 12)
+        let ramp = try run(["op": "speed_ramp", "points": .string(#"[{"clip_id": "c2", "speed": 0.5, "time": 0}, {"clip_id": "c2", "speed": 2, "time": 3}]"#)])
+        #expect(ramp.prop("timeRemap").isAnimated && ramp.duration < 6)
+        let fade = try run(["op": "animate", "property": "opacity", "keyframes": [["clip": "c2", "time": 0, "value": 0], ["clip": "c2", "time": 1, "value": 100]]])
+        #expect(fade.prop("opacity").keys.map(\.t) == [0, 1])
+        let b = try Bench.colors()
+        b.no(["op": "animate", "property": "opacity", "keyframes": [["clip": "c2", "time": 0, "value": 0], ["clip": "c3", "time": 1, "value": 100]]])
+    }
+
     @Test func whatHasNoEndsAndNoMotion() throws {
         let b = try Bench.colors()
         // "to": "center" is filled in for a star as well.

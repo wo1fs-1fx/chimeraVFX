@@ -265,6 +265,7 @@ enum Motion {
 
     /// Finds out what moves when that is only said where the values are: {"time": 0, "scale": 100, "opacity": 0} or "from": {"opacity": 0, "y": 40}.
     @Sendable static func named(_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
+        Editing.liftClip(outOf: "keyframes", &given)
         func take(_ words: Set<String>) -> JSON? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
         func put(_ more: [String: JSON]) { for (k, v) in more { if v == .null { given.removeValue(forKey: k) } else if Op.find("animate")?.arg(k) != nil { given[k] = v } else { rest[k] = v } } }
         // "animations": [{"property": "scale", "from": 100, "to": 120}, …] are several of them.
