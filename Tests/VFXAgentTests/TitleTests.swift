@@ -169,6 +169,11 @@ import VFXEffects
     /// What is put before or behind a part of a title goes before or behind all of it, and the next title makes room as a whole. It is named once.
     @Test func titlesMakeRoomAsAWhole() throws {
         let b = try bench(), next = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ben", "Cook"], "at": 5, "duration": 3]).clips, old = b.c
+        for j in [["op": "add_text", "text": "Then"], ["op": "add_shape", "shape": "star"], ["op": "add_title", "title": "clean title", "texts": ["Then"]]] as [JSON] {
+            let r = b.ok(.object((j.object ?? [:]).merging(["after": "c3", "duration": 1]) { a, _ in a }))
+            #expect(near(b.k(r.clip).start, 4, 0.001), "\(r.all)")
+            b.ok(["op": "undo"])
+        }
         for (side, id) in [("after", "c1"), ("after", "c4"), ("before", next[0]), ("before", next[3])] {
             let r = b.ok(["op": "add_solid", "color": "black", side: .string(id), "duration": 2]), n = b.k(r.clip), by = b.k(next[0]).start - 5
             #expect(near(n.start, side == "after" ? 4 : 5, 0.001) && near(by, 2, 0.001) && next.allSatisfy { near(b.k($0).start - (old.clip($0)?.start ?? 0), by, 0.001) }, "\(side) \(id): \(r.all)")
