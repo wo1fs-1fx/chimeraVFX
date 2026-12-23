@@ -118,15 +118,30 @@ enum Library {
             let args: [String: JSON] = ["clip": "music", "set": [isIn ? "fadeIn" : "fadeOut": 2]]
             return ("To let the sound fade \(isIn ? "in at its start" : "out at its end"): \(Show.call("set", .object(args))).", ("set", args))
         }
+        if let id = joining(w) {
+            let use = use(.transition, id == "crossfade" ? id : dip(w)), hue = hue(w) ?? (w.contains("black") ? "black" : "a color")
+            return ("To let one clip fade \(id == "crossfade" ? "" : "through \(hue) ")into the next: \(Show.call(use.command, .object(use.args))).", use)
+        }
         let args: [String: JSON] = ["transition": .string("fade \(isIn ? "from" : "to") \(color)"), "at": isIn ? "start" : "end"]
         return ("To fade the whole video \(isIn ? "in from" : "to") \(color) at its \(isIn ? "start" : "end"): \(Show.call("add_transition", .object(args))). To let one clip fade \(isIn ? "in" : "out"): \(Show.call("apply_motion", ["clip": "<the clip>", "motion": isIn ? "fade in" : "fade out"])).", ("add_transition", args))
     }
-    private static func isFade(_ w: Set<String>) -> Bool { !w.isDisjoint(with: ["fade", "fades", "fadeout", "fadein", "fading"]) }
+    private static func isFade(_ w: Set<String>) -> Bool { !w.isDisjoint(with: fades) }
+    private static let fades: Set<String> = ["fade", "fades", "fadeout", "fadein", "fading"]
+    /// “Fade through black”, a “smooth fade” and a “fade transition” are for a cut: the transition that is meant.
+    private static func joining(_ w: Set<String>) -> String? {
+        let soft: Set<String> = ["smooth", "soft", "gentle", "subtle", "simple", "nice", "clean", "elegant", "transition", "transitions"]
+        guard isFade(w), w.contains("through") || !w.isDisjoint(with: soft) && w.subtracting(soft).subtracting(fades).isSubset(of: ["a", "the", "very", "effect"]) else { return nil }
+        return w.contains("through") ? "dipToColor" : "crossfade"
+    }
+    /// (By its id alone it goes through black.)
+    private static func dip(_ w: Set<String>) -> String { hue(w).map { "fade through \($0)" } ?? "dipToColor" }
+    private static func hue(_ w: Set<String>) -> String? { w.intersection(Words.colors).subtracting(["black"]).min() }
     private static let joins: Set<String> = ["cross", "between", "dissolve"]
     /// “Fade between clips” is a cross dissolve, unless it goes through a color.
     private static func between(_ query: String, _ of: Set<EffectDef.Kind>?) -> EffectDef? {
         let w = Set(Op.words(query))
-        return isFade(w) && !w.isDisjoint(with: joins) && w.isDisjoint(with: ["black", "white", "color", "through"]) && of?.contains(.transition) ?? true ? EffectRegistry.shared["crossfade"] : nil
+        guard of?.contains(.transition) ?? true else { return nil }
+        return isFade(w) && !w.isDisjoint(with: joins) && w.isDisjoint(with: ["black", "white", "color", "through"]) ? EffectRegistry.shared["crossfade"] : joining(w).flatMap { EffectRegistry.shared[$0] }
     }
 
     /// The command for a movement that needs nothing ready-made.
@@ -193,7 +208,7 @@ enum Library {
         if let fade { return using(fade.use, out.joined(separator: "\n"), told.map(\.id), more) }
         guard kinds.count == 1, let first = hits.first else { return CommandResult(out.joined(separator: "\n"), data: .object(more.merging(["results": .list(told.map(\.id))]) { a, _ in a })) }
         // (A category has them in no order: which one is wanted isn't known.)
-        return using(use(first.kind, query.isEmpty && named == nil ? "<one of these ids>" : first.id), out.joined(separator: "\n"), told.map(\.id), more)
+        return using(use(first.kind, query.isEmpty && named == nil ? "<one of these ids>" : first.id == "dipToColor" ? dip(Set(Op.words(query))) : first.id), out.joined(separator: "\n"), told.map(\.id), more)
     }
 
     private static func use(_ kind: EffectDef.Kind, _ id: String) -> (command: String, args: [String: JSON]) {
