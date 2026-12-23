@@ -180,7 +180,8 @@ final class Finder {
         let shut = list.filter { c in !free.contains { $0.id == c.id } }
         let what = shut.allSatisfy { comp.lane($0.lane).locked } ? "on a locked lane" : "locked"
         if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with \(unlock(shut)), if that is wanted.") }
-        call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what) and stayed as \(shut.count == 1 ? "it was" : "they were").")
+        // (On the main lane it can move nevertheless, when what comes before it gets shorter.)
+        call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), so \(shut.count == 1 ? "it was" : "they were") left out.")
         return free
     }
 
@@ -384,7 +385,7 @@ final class Finder {
         switch k {
         case "main", "mainlane", "maintrack", "primary", "storyline": return (Timeline.lane(0, of: comp), true)
         case "overlays", "above": return (clips.filter { $0.lane > 0 }, true)
-        case "captions", "subtitles", "allcaptions": let m = clips.filter { $0.notes == Structure.note }; if !m.isEmpty { return (m, true) }
+        case "captions", "subtitles", "allcaptions", "caption", "subtitle": let m = clips.filter { $0.notes == Structure.note }; if !m.isEmpty { return (m, k.hasSuffix("s") || m.count == 1) }
         default: break
         }
         // "lane 1", "track -1", "lane:2"

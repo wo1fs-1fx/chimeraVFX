@@ -169,7 +169,7 @@ struct Spot {
         if lane == nil, k.lane > 0, try [nil, "connect"].contains(way(call)), case let front = Edits.front(k.start, k.start + k.duration, p, c), front > k.lane + (how == "insert" ? 1 : 0) { (k.lane, how) = (front, "connect") }
         let want = k
         var placed: Clip
-        if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p) } else {
+        if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p); Edits.tellReplaced(c, p.comp(c.id), by: placed, call) } else {
             let way = Timeline.Placement(rawValue: ["append": "append", "insert": "insert"][how ?? ""] ?? "free") ?? .free
             placed = p.edit(c.id) { Timeline.place(k, way, in: &$0) } ?? k
         }
@@ -1180,7 +1180,7 @@ public enum Adding {
         if i == 0, Int(all[0]) != nil { return j }
         let number = i.map { all.remove(at: $0) } ?? "3", word = all.joined(separator: "\n"), first = String(Titles.countFrom(number) ?? 3)
         if i != 0 { call.warn("It counts from \(first)\(i == nil ? ", because no number was named," : "") and shows “\(word.replacingOccurrences(of: "\n", with: " / "))” at the end.") }
-        if number != first { call.warn("A countdown shows only numbers, so “\(number)” was read as a count from \(first).\(number.contains(where: \.isLetter) ? " Other words: add_text." : "")") }
+        if number != first { call.warn("A countdown shows only numbers, so “\(number)” was read as a count from \(first).\(number.contains(where: \.isLetter) ? " For other words use add_text." : "")") }
         return .list([first] + (word.isEmpty ? [] : [word]))
     }
 

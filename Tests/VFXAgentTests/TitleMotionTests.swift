@@ -171,12 +171,11 @@ import simd
     /// The same movement a second time adds nothing more, and another one takes the place of all that the one before had brought along.
     @Test func aMotionTwiceIsOne() throws {
         _ = Bench()
-        for m in PresetRegistry.shared.motions where m.kinds != [.text] && m.kinds.contains(.shape) {
+        for m in PresetRegistry.shared.motions where m.kinds.contains(.shape) && m.kinds.count > 1 {
             let b = try bench("two boxes")
             b.ok(["op": "apply_motion", "clip": "title", "motion": .string(m.id)])
-            let once = b.c
-            b.ok(["op": "apply_motion", "clip": "c1", "motion": .string(m.id)])
-            #expect(b.c == once, "\(m.id)")
+            let once = b.c, again = b.ok(["op": "apply_motion", "clip": "c1", "motion": .string(m.id)])
+            #expect(b.c == once && !again.message.contains("instead of"), "\(m.id): \(again)")
         }
         let b = try bench()
         for name in ["blur in", "blur out", "slow push in"] { b.ok(["op": "apply_motion", "clip": "title", "motion": .string(name)]) }
@@ -185,6 +184,39 @@ import simd
         #expect(title(b).flatMap(\.effects).allSatisfy { $0.params["radius"]?.keys.map(\.v.number) == [0, 60] }, "\(title(b))")
         b.ok(["op": "clear_animation", "clip": "c3", "property": "exit"])
         #expect(title(b).flatMap(\.effects).isEmpty, "\(title(b))")
+        // A fade that came with it goes with it, and what its clips still do by themselves is told with the call that stops that.
+        let d = try bench()
+        d.ok(["op": "apply_motion", "clip": "c3", "motion": "rise, blur out"])
+        #expect(["c1", "c3", "c4"].allSatisfy { d.k($0).prop("opacity").keys.count == 4 })
+        let still = d.ok(["op": "clear_animation", "clip": "c3"])
+        #expect(["c1", "c3", "c4"].allSatisfy { !d.k($0).prop("opacity").isAnimated } && d.k("c3").prop("position").isAnimated && still.message.contains("c1, c3 and c4 don't fade in any more"), "\(still)")
+        #expect(still.warnings == [#"What its clips do by themselves goes on. To stop that, too: clear_animation {"clip": "c1, c3, c4"}."#], "\(still)")
+        d.ok(["op": "clear_animation", "clip": "c1, c3, c4"])
+        #expect(d.c.clips.allSatisfy { Motion.moving($0).isEmpty })
+        for end in ["arrival", "exit"] {
+            d.ok(["op": "apply_motion", "clip": "c4", "motion": "blur in, fade out"])
+            d.ok(["op": "clear_animation", "clip": "c4", "property": .string(end)])
+            #expect(["c1", "c3", "c4"].allSatisfy { d.k($0).prop("opacity").keys.count == 2 }, "\(end)")
+            d.ok(["op": "undo", "steps": 2])
+        }
+        // An outline that draws itself is the shape's own business: it isn't said of words. And a sign that flickers doesn't get brighter each time.
+        d.no(["op": "apply_motion", "clip": "c3", "motion": "draw on"], "is for shape clips")
+        let sign = try bench("neon sign")
+        for _ in 0..<3 { sign.ok(["op": "apply_motion", "clip": "title", "motion": "pop"]) }
+        sign.ok(["op": "clear_animation", "clip": "title", "property": "arrival"])
+        #expect(title(sign).flatMap { $0.prop("opacity").keys }.allSatisfy { (0...100).contains($0.v.number) }, "\(title(sign).map { $0.prop("opacity").keys.map(\.v.number) })")
+        // Of two ways to leave at once both give way: its own, and the fade of the title.
+        let e = try bench()
+        e.ok(["op": "apply_motion", "clip": "c3", "motion": "blur out"])
+        let sink = e.ok(["op": "apply_motion", "clip": "c3", "motion": "letters sink"]), once = e.c
+        e.ok(["op": "apply_motion", "clip": "c3", "motion": "letters sink"])
+        #expect(sink.message.contains(" instead of Fade Out and Slide to Left") && e.c == once, "\(sink)")
+        // So does the sun of a design that fades in and rises.
+        let sun = try bench("retro sunset"), slide: JSON = ["op": "apply_motion", "clip": "title", "motion": "slide from left"]
+        sun.ok(slide)
+        let day = sun.c
+        sun.ok(slide)
+        #expect(sun.c == day)
         let c = try bench(), t = Talk(c), blur: JSON = ["project": "trip", "clip": "title", "motion": "blur in"], said = [t.call("apply_motion", blur).text, t.call("apply_motion", blur).text]
         #expect(said[0].hasPrefix("The title c1–c4") && said[1].hasPrefix("The same again changed nothing more. The title c1–c4"), "\(said)")
         // What somebody gave one of its clips stays there, and there alone.

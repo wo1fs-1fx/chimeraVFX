@@ -208,6 +208,11 @@ struct UndoTests {
         let host = AppHost(m), id = try #require(m.project?.id)
         try await Task.detached { try host.edit(id, who: "Robot") { p in p.edit("main") { $0.clips[0].name = "A" }; return ((), "Set a name") } }.value
         #expect(m.done.isEmpty && m.undone.count == 1, "a command that sets what is there already")
+        try m.meanwhile(who: "Robot") { p in p.edit("main") { $0.markers = [Marker(id: "m8", t: 1, kind: .beat)] }; return ((), "Find the beats") }
+        let beats = m.done.count
+        try await Task.detached { try host.edit(id, who: "Robot") { p in p.edit("main") { $0.markers = [Marker(id: "m9", t: 1, kind: .beat)] }; return ((), "Find the beats") } }.value
+        #expect(beats == 1 && m.done.count == 1, "beats that are looked for once more")
+        m.undo()
         m.edit("Move", gesture: "g") { $0.name = "Elsewhere" }
         m.edit("Move", gesture: "g") { $0.name = "Test" }
         m.endGesture()

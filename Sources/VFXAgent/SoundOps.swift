@@ -17,7 +17,7 @@ extension Op {
             Arg("clip", .clips, "Only where these end", aliases: ["clips", "id", "ids", "target"]), .comp,
         ], aliases: ["fit_cuts", "move_cuts_to_beats", "cuts_to_beats", "snap_cuts", "snap_to_beats", "align_cuts", "sync_cuts", "quantize"], order: ["clip"], example: [:], run: Loud.beats),
         Op("end_with_picture", .structure, .changes, "Ends music with the last picture, fading out over two seconds", [.comp],
-           aliases: ["end_music", "trim_music", "fit_music", "fade_out_music", "cut_music", "trim_to_picture", "end_with_video"], example: [:], run: Loud.end),
+           aliases: ["end_music", "fit_music", "trim_to_picture", "end_with_video"], example: [:], run: Loud.end),
     ]
 }
 

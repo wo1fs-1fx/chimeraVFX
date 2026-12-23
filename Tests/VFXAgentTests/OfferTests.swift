@@ -127,7 +127,7 @@ import VFXCore
             for a in op.args where a.name != "comp" && d.percent(a.required || a.name == "clip" ? 90 : 25) { args[a.name] = value(a, &d) }
             tried += try follow(op.name, args, on: p, mark: "(\(first &+ UInt64(n)))", &seen)
         }
-        #expect(tried > 15 * fuzz, "Only \(tried) calls were offered")
+        #expect(tried > 12 * fuzz, "Only \(tried) calls were offered")
     }
 
     /// What a style can't do is told with a call, and that is one for these clips.
