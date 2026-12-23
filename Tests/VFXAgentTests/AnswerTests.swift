@@ -778,6 +778,8 @@ import VFXRender
             #expect(r.w == w && r.h == h, "\(s) of \(c.width)×\(c.height): \(r)")
         }
         for s in ["50", "20", "8mbps", "20mbps", "1080x", "3%"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
+        // So many megabytes a second say nothing about the whole file.
+        #expect(Output.megabytes("1080p 5mb/s") == nil && Output.megabytes("8 Mbps") == nil && Output.megabytes("1080p, max 20 MB") == 20)
         let b = try Bench.colors(), u = b.folder.appendingPathComponent("a.mp4")
         let r = b.ok(["op": "export_video", "file": .string("\"\(b.folder.path)/a.avi\""), "format": "video/mp4", "size": "20MB", "quality": "best", "to": 0.2])
         #expect(r.warnings == ["“20MB” says how large the file may be, so it was read as \"max_mb\": 20.", "The file ends in .mp4 instead of .avi, to fit what is in it."], "\(r.all)")

@@ -52,7 +52,7 @@ enum Format {
 
     /// "1080p60", "4K @ 30", "vertical, 60 fps": how many pictures a second, and the rest. (Without a word for it only what is usual: "1080p 16:9" and "1080p 10-bit" say nothing about that.)
     static func rate(_ s: String) -> (fps: Double, rest: String)? {
-        let said = #"[\s@/,]*(?<![\d.])\d{1,3}(\.\d+)?\s*(fps|hz|frames\s+(per|a)\s+second)\b"#, usual = #"((?<=\d[pk])[\s@/]*|\s*@\s*)(23\.9\d+|24|25|29\.97|30|48|50|59\.94|60|120)(?![\d.]*\s*[-:%×*\w])"#
+        let said = #"[\s@/,]*(\b(at|with|in)\s+)?(?<![\d.])\d{1,3}(\.\d+)?\s*(fps|hz|frames\s+(per|a)\s+second)\b"#, usual = #"((?<=\d[pk])[\s@/]*|\s*@\s*)(23\.9\d+|24|25|29\.97|30|48|50|59\.94|60|120)p?(?![\d.]*\s*[-:%×*\w])"#
         guard let r = s.range(of: "\(said)|\(usual)", options: [.regularExpression, .caseInsensitive]), let n = Double(s[r].filter { $0.isNumber || $0 == "." }) else { return nil }
         return (n, s.replacingCharacters(in: r, with: "").trimmingCharacters(in: .whitespaces))
     }

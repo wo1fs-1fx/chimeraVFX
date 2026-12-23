@@ -308,7 +308,7 @@ enum Output {
         var asked = try sides.count == 2 ? "\(sides[0].value.whole)x\(sides[1].value.whole)" : call.text("size") ?? shape
         // "size": "20MB" is about the file and not about the picture, "1080p, max 20 MB" about both.
         if let z = asked, let m = megabytes(z) {
-            let rest = z.replacingOccurrences(of: #"(\b(max(imum)?|under|below|up to|at most|less than)\s*)?"# + bytes, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .alphanumerics.inverted)
+            let rest = z.replacingOccurrences(of: #"[\s,]*(\b(max(imum)?|under|below|up to|at most|less than|at|about|around|with)\s*)?"# + bytes, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .alphanumerics.inverted)
             if rest.contains(where: \.isNumber) || Format.size(rest) != nil {
                 call.warn(most == nil ? "“\(z)” was read as \"size\": \"\(rest)\" and \"max_mb\": \(m.short)." : "“max_mb” was sent too, so only “\(rest)” was taken of “\(z)”.")
                 asked = rest
@@ -441,7 +441,7 @@ enum Output {
         return CommandResult(ok: j.state != .failed, j.isOver ? j.text : j.text + ". Ask again: \(Show.call("export_status", ["export": .string(j.id), "wait": .number(((j.left ?? 20) / 5).rounded().clamped(4, 9) * 5)]))", project: project ?? j.project, data: j.json)
     }
 
-    private static let bytes = #"\d[\d.]*\s*[kmg](i?b|ilobytes?|egabytes?|igabytes?)\b"#
+    private static let bytes = #"\d[\d.]*\s*[kmg](i?b|ilobytes?|egabytes?|igabytes?)\b(?!\s*(/|per\b))"#
 
     /// "25 MB", "500 kB", "1 GB" in megabytes. nil when that isn't in it.
     static func megabytes(_ s: String) -> Double? {
