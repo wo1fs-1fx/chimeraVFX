@@ -204,7 +204,9 @@ import VFXCore
                              (["op": "fade", "clip": "c6", "direction": "out", "duration": 0.4], ["Fade Out 0.4 s"]), (["op": "fade", "clip": "c6", "from": 0, "to": 100], ["Fade In 0.5 s"]), (["op": "fade_in_out", "clip": "c6"], ["Fade In 0.5 s", "Fade Out 0.5 s"]),
                              (["op": "fade", "clip": "c6", "in": true, "out": false], ["Fade In 0.5 s"]), (["op": "apply_motion", "clip": "c6", "motion": "fade", "in": 0.4, "out": 0.6], ["Fade In 0.4 s", "Fade Out 0.6 s"]),
                              (["op": "apply_motion", "clip": "c6", "motion": "fade in 0.4s, fade out 0.6 seconds"], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["op": "apply_motion", "clip": "c6", "motion": "slide in over 0.4s and fade out for 0.6s"], ["Slide from Left 0.4 s", "Fade Out 0.6 s"]),
-                             (["op": "apply_motion", "clip": "c6", "motion": "fade in and out 0.3s"], ["Fade In 0.3 s", "Fade Out 0.3 s"])] as [(JSON, [String])] {
+                             (["op": "apply_motion", "clip": "c6", "motion": "fade in and out 0.3s"], ["Fade In 0.3 s", "Fade Out 0.3 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["in": "fade", "out": "slide"]], ["Fade In 0.5 s", "Slide to Left 0.7 s"]),
+                             (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "duration": 0.3]], ["Fade In 0.3 s"]), (["op": "animate", "clip": "c6", "motion": "fade in 0.4s"], ["Fade In 0.4 s"]), (["op": "set", "clip": "c6", "animation": ["in": "fade", "out": "fade"]], ["Fade In 0.5 s", "Fade Out 0.5 s"]),
+                             (["op": "set", "clip": "c6", "fade": true], ["Fade In 0.5 s", "Fade Out 0.5 s"]), (["op": "set", "clip": "c6", "fade": "out"], ["Fade Out 0.5 s"])] as [(JSON, [String])] {
             let r = b.ok(call), now = try of("c6")
             #expect(now == both && !r.all.contains("ignored"), "\(call.string()): \(now) \(r.all)")
             b.ok(["op": "undo"])

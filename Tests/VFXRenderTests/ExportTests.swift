@@ -318,9 +318,11 @@ import VideoToolbox
     // MARK: Files
 
     @Test func stoppingLeavesNothing() throws {
-        let p = project([solid("a", "#B48EF7", duration: 20)], sound: true), old = folder.appendingPathComponent("a.mp4")
+        let old = folder.appendingPathComponent("a.mp4")
         try Data("old".utf8).write(to: old)
         for f in [ExportSettings.Format.h264, .prores4444, .gif, .png, .wav] {
+            // (Twenty seconds of sound are written before anybody can stop them.)
+            let p = project([solid("a", "#B48EF7", duration: f == .wav ? 1800 : 20)], sound: true)
             var last = 0.0
             let e = complaint { try export(p, f == .h264 ? "a.mp4" : "b.\(f.rawValue)", settings(f)) { x in #expect(x >= last && x <= 1); last = x; return x < 0.1 } }
             #expect(e.contains("stopped"), "\(f): \(e)")

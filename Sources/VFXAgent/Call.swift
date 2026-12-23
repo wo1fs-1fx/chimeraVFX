@@ -22,6 +22,8 @@ final class Call {
     /// What no argument is called: properties of the clip for some commands, mistakes for others.
     private(set) var rest: [String: JSON] = [:]
     private(set) var warnings: [String] = []
+    /// Arguments that said what is usual without them, and count as not given.
+    private(set) var usual: Set<String> = []
     /// How long the movements of a new clip take, as far as that is said: "fade in 1s".
     private(set) var pace: [String: Double] = [:]
     /// The project as it was named, and the one that turned out to be.
@@ -63,7 +65,7 @@ final class Call {
                 continue
             }
             // Where they have nothing to say, some models send what the description says about that.
-            if a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { continue }
+            if a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { usual.insert(a.name); continue }
             try take(a, k, v)
         }
         leaveOutZeros()

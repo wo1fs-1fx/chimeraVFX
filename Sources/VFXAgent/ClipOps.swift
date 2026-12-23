@@ -1248,7 +1248,7 @@ public enum Adding {
             for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: own).forEach(call.warn) }
         }
         if let c = new.comp(comp) { Titles.tellCount(ids.compactMap { c.clip($0) }, from: texts.first.flatMap(Titles.countFrom), call) }
-        if !call.has("title") { call.warn("No design was named, so it is \(t.name). The others: \(Show.call("list_effects", ["kind": "titles"])).") }
+        if !call.has("title"), !call.usual.contains("title") { call.warn("No design was named, so it is \(t.name). The others: \(Show.call("list_effects", ["kind": "titles"])).") }
         var r = report(ids, call, comp, new, title: t.name)
         if !moves.isEmpty { r.message += " It \(Read.list(moves))." }
         return r
