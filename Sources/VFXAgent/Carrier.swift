@@ -74,16 +74,11 @@ public enum Carrier {
         s.effects = had.map(\.effect)
         p.edit(comp) { c in if let i = c.index(s.id) { c.clips[i] = s } else { c.clips.append(s) } }
 
-        // Nobody knows the clip that stands for the title. What is said of it is said of the title, and a call for it names a clip that is there.
         let known = named?.id ?? rest.first { $0.id == call["clip"]?.text }?.id ?? (Titles.main(rest) ?? rest[0]).id, told = call.warnings.count, lone = call.draft?.lone.count ?? 0
-        func said(_ s: String) -> String {
-            let bare = s.replacingOccurrences(of: "\"\(h.id)\"", with: "\"\(known)\"").replacingOccurrences(of: h.label, with: h.id).replacingOccurrences(of: "“\(h.name)”", with: h.id)
-            return bare.replacingOccurrences(of: "\\b\(h.id)\\b", with: "the title \(Titles.ids(rest))", options: .regularExpression).replacingOccurrences(of: "(^|[.!?] )the title", with: "$1The title", options: .regularExpression)
-        }
         let r: R
-        do { r = try f(s, &p) } catch { p = before; throw (error as? CommandError).map { CommandError(said($0.message)) } ?? error }
-        call.hush(to: call.warnings.enumerated().map { $0 < told ? $1 : said($1) })
-        if let d = call.draft { for i in d.lone.indices where i >= lone { d.lone[i].note = said(d.lone[i].note) } }
+        do { r = try f(s, &p) } catch { p = before; throw (error as? CommandError).map { CommandError(said($0.message, h, rest, known)) } ?? error }
+        call.hush(to: call.warnings.enumerated().map { $0 < told ? $1 : said($1, h, rest, known) })
+        if let d = call.draft { for i in d.lone.indices where i >= lone { d.lone[i].note = said(d.lone[i].note, h, rest, known) } }
         guard let n = p.comp(comp)?.clip(h.id) else { p = before; return r }
         for id in places { h.props[id] = n.props[id] }
         h.props["position"] = n.prop("position").grown(1, by * -1)
@@ -116,6 +111,12 @@ public enum Carrier {
         return r
     }
 
+    /// Nobody knows the clip that stands for a title. What is said of it is said of the title, and a call for it names a clip that is there.
+    private static func said(_ s: String, _ h: Clip, _ title: [Clip], _ known: ID) -> String {
+        let bare = s.replacingOccurrences(of: "\"\(h.id)\"", with: "\"\(known)\"").replacingOccurrences(of: h.label, with: h.id).replacingOccurrences(of: "“\(h.name)”", with: h.id)
+        return bare.replacingOccurrences(of: "(?<!\")\\b\(h.id)\\b", with: "the title \(Titles.ids(title))", options: .regularExpression).replacingOccurrences(of: "(^|[.!?] )the title", with: "$1The title", options: .regularExpression)
+    }
+
     /// The opacity of a title at one moment. Each of its clips has its own: all that can be seen are as strong then, and before and after that each goes on
     /// as it did. `f` sets it on the one that says most, which has the time of the title for that.
     static func moment<R>(_ title: [Clip], _ comp: ID, _ call: Call, in p: inout Project, at time: (Clip) throws -> Double, _ f: (Clip, inout Project) throws -> R) throws -> R {
@@ -131,11 +132,13 @@ public enum Carrier {
         }
         s.start = from; s.duration = to - from
         Edits.change(main.id, comp, in: &tried) { $0 = s }
-        let t = try time(s), ease = try Motion.curve("easyEase"), r = try f(s, &tried)
+        let t = try time(s), ease = try Motion.curve("easyEase"), told = call.warnings.count, lone = call.draft?.lone.count ?? 0, r = try f(s, &tried)
+        call.hush(to: call.warnings.enumerated().map { $0 < told ? $1 : said($1, main, rest, main.id) })
+        if let d = call.draft { for i in d.lone.indices where i >= lone { d.lone[i].note = said(d.lone[i].note, main, rest, main.id) } }
         guard let new = tried.comp(comp)?.clip(main.id)?.prop("opacity") else { return r }
         for k in Titles.seen(rest, c) where !shut.contains(where: { $0.id == k.id }) {
             var q = k.prop("opacity")
-            let own = full(q), at = (from + t - k.start).clamped(0, k.duration), v = new.keyed(at: t, path: false).number * own / strong
+            let own = full(q), late = from + t - k.start, at = t > s.duration + 0.001 ? late : late.clamped(0, k.duration), v = new.keyed(at: t, path: false).number * own / strong
             // One that comes later than the main words, or goes sooner, does that in its own way.
             if q.keys.count > 1, from + t < k.start && k.start > main.start + 0.05 && q.keys[0].t < 0.05 || from + t > k.end && k.end < main.end - 0.05 && q.keys[q.keys.count - 1].t > k.duration - 0.05 { continue }
             q.value = .number(own)
