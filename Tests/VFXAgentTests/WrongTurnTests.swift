@@ -408,7 +408,11 @@ import VFXRender
         // (In the file there are whole seconds.)
         func wait() { Thread.sleep(forTimeInterval: 1.1) }
         wait(); for (i, c) in all.enumerated() { _ = t[i].call(c.name, c.args) }
+        let look: JSON = ["project": "trip", "at": 5]; _ = t[2].call("render_frame", look)
         wait(); for (i, c) in all.enumerated() { b[i].ok(c.other) }
+        // (It isn't to be seen at that moment, and there is more to look at than that.)
+        let seen = t[2].call("render_frame", look)
+        #expect(seen.text.hasPrefix("The project “Trip” at 0:05.00") && seen.parts.count > 1 && t[2].call("render_frame", look).text.contains("nothing was changed since"), "\(seen.text)")
         for (i, c) in all.enumerated() { let r = t[i].call(c.name, c.args); #expect(!r.bad && !r.text.contains("You ") && !r.text.contains("undo."), "\(r.text)") }
         #expect(t[0].call("trim", end).text.hasPrefix("That is done: the same call did it before."))
         // With the clip itself gone it isn't done, and undo doesn't bring it back.

@@ -198,7 +198,10 @@ struct Echo {
         // (A batch that makes a project makes another one each time.)
         let key = Echo.key(op, args), makes = op.name == "batch" && isNew, old = past[key].flatMap { r.project == nil || makes || [nil, id].contains($0.project) ? $0 : nil }
         let reads = op.use != .changes && op.name != "batch", idle = r.ok && r.message.hasPrefix("Nothing ") && !r.message.hasPrefix(CommandEngine.still)
-        let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, still = old.map { $0.at == changes(in: $0.project) } ?? false
+        let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false
+        // (Somebody else can have changed what isn't in this picture.)
+        let later = same && Echo.looks.contains(op.name) ? id.flatMap { read($0).data["modified"]?.double } : nil
+        let still = old.map { $0.at == changes(in: $0.project) && later ?? 0 <= $0.when.timeIntervalSince1970 } ?? false
         // The words don't tell it: of two changes that take turns each is answered the same every time. (An app from before may not say what changed.)
         let did = r.ok && (r.changed ?? (!reads && !same && !idle)), back = id.flatMap { memory[$0]?.back }
         if did {
