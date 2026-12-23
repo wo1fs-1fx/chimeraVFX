@@ -86,6 +86,17 @@ import VFXCore
         #expect(try b.clip(r.clip).kind == .solid && b.clip(r.clip).effects.isEmpty && r.warnings.contains { $0.contains(#"To fade the video to black instead: undo, then add_transition {"transition": "fade to black", "at": "end"}"#) }, "\(r.all)")
     }
 
+    /// “Fade” is written with the letters of a color, and #FFAADDEE was the tint of a glow and the color of a gradient.
+    @Test func aFadeIsNoColor() throws {
+        for w in ["fade", "face", "Cafe", "dead", "facade"] { #expect(!Settings.isColor(.string(w)), "\(w)") }
+        for w in ["fff", "AABBCC", "#fade", "red", "f00", "decaf0"] { #expect(Settings.isColor(.string(w)), "\(w)") }
+        let b = try Bench.colors()
+        let glow = b.ok(["op": "add_effect", "clip": "c1", "effect": "glow", "motion": "fade"]), g = b.ok(["op": "add_generator", "generator": "gradient", "duration": 2, "motion": "fade"])
+        #expect(try b.clip("c1").effects[0].params.isEmpty && glow.warnings.contains { $0.contains("“motion”, so it was ignored") }, "\(glow.all)")
+        #expect(try b.clip(g.clip).effects[0].params.isEmpty && g.warnings.contains { $0.contains("“motion”") }, "\(g.all)")
+        b.no(["op": "add_generator", "generator": "fade"], #"add_transition {"transition": "fade to black", "at": "end"}"#, #""motion": "fade out"}"#)
+    }
+
     // MARK: Transitions
 
     @Test func aFadeInTheWordsItIsAskedFor() throws {
