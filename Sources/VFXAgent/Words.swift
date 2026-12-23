@@ -380,10 +380,11 @@ enum Words {
 
     /// The same of anything that `fits`.
     static func portion(_ name: String, _ fits: (_ how: String, _ of: String) -> Bool) -> (how: String, of: String)? {
-        let w = name.utf8.count < 200 ? Op.words(name) : []
+        let w = name.utf8.count < 200 ? Op.words(name.replacingOccurrences(of: "[&+]", with: " and ", options: .regularExpression)) : []
         guard w.count > 1, w.count < 9 else { return nil }
         let all = (1..<w.count).flatMap { n in [(w[..<n].joined(separator: " "), w[n...].drop { $0 == "of" }.joined(separator: " ")), (w[n...].joined(separator: " "), w[..<n].joined(separator: " "))] }
-        return all.first { how, of in (Read.degree(how) != nil || Read.change(how) != nil) && fits(how, of) }
+        // (“VHS and louder” are two things.)
+        return all.first { how, of in (Read.degree(how) != nil || Read.change(how) != nil && !of.hasPrefix("and ") && !of.hasSuffix(" and")) && fits(how, of) }
     }
 
     /// The entry that has a preset of this name, when it is just one: "creepy fog", "chipmunk".

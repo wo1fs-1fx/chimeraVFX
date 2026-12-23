@@ -441,7 +441,7 @@ enum Editing {
     }
 
     /// "scale=120, opacity=50" or "scale: 120; opacity: 50"
-    private static func pairs(_ s: String) throws -> [(name: String, value: JSON)] {
+    static func pairs(_ s: String) throws -> [(name: String, value: JSON)] {
         let parts = s.split(whereSeparator: { ",;\n".contains($0) }).map(String.init)
         return try parts.map { p in
             guard let i = p.firstIndex(where: { "=:".contains($0) }) else { throw CommandError("“set” is an object like {\"scale\": 120, \"opacity\": 50}, not “\(s)”.") }
