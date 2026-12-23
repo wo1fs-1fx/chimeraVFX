@@ -353,7 +353,7 @@ enum Style {
         effect softFocus: softer, soft, soft light
         effect filmGrain: grainier, more grain, high iso
         effect cinemaBars: letterboxed, letterboxing, cinemascope
-        effect fillBars: blurred bars, blurry bars, blur bars, blur the bars, blurred black bars, blurred side bars, blurred sides, blurry sides, blur the sides, blurred borders
+        effect fillBars: blurred bars, blurry bars, blur bars, blur the bars, blurred black bars, blurred side bars, blurred sides, blurry sides, blur the sides, blurred borders, blur fill, blurred fill, blurry fill
         effect vertigo: dolly zoom, vertigo zoom, hitchcock zoom
         overlay snow: snow, snowing, falling snow, snow falling, snowy, christmas, winter wonderland
         overlay snow/Blizzard: blizzard, snowstorm, snow storm, heavy snow
@@ -1328,6 +1328,7 @@ enum Style {
         // “Grain: subtle” is a subtle grain, and “mood: dreamy” only dreamy.
         let much = few.union(many).union(["low", "medium", "high", "none"]).sorted().joined(separator: "|"), heads = "style|look|looks|lighting|effects?|filters?|mood|vibe|feel|feeling|atmosphere|aesthetic|tones?|colou?rs?|colou?r (?:grade|grading|palette|tone)|grade|grading|texture|motion|movement|animation|camera|overlays?"
         let hue = "(\(Words.colors.subtracting(["black", "white", "gray", "grey", "silver"]).sorted().joined(separator: "|")))"
+        let bars = "(?:bars?|sides?|borders?|gaps?|spaces?)", copy = #"blur(?:red|ry)?\b(?: (?:copy|version|background|duplicate|video|clip|picture|image|footage|of|the|its|this|it|itself|same)\b)"#
         // (“brightness(1.2) hue-rotate(20deg)” is how pages of the web say it.)
         let ways: [(String, String)] = [("[’'`]", ""), (#""([^"]*)" ?: ?"#, "$1: "), (#": ?"([^"]*)""#, ": $1"), (#"^\s*filter ?: ?"#, ""), (#"(?<=[a-z]) ?[:=] ?(?=[+-]?\d)"#, " "), (#"(?<=[a-z]) ?[:=] ?(?=(?:\#(much))\b)"#, " "), (#"\b(?:\#(heads)) ?[:=](?= ?[a-z#])"#, ", "), (#"\btransitions? ?[:=] ?([a-z ]+)"#, "$1 transition"),
                 (#"\b\#(names) (high|higher|low|lower)(?= ?(?:$|[,;.\n]|and\b))"#, "$2 $1"), (#"\bhue-rotate\b"#, "hue shift"), (#"\bsaturate(?= ?\(? ?\d)"#, "saturation"), (#"\b([a-z-]+)\( ?(-?[\d.]+ ?(?:%|deg|px)?) ?\)"#, "$1 $2,"), ("%", " percent "), (#"\bhalf a second\b"#, "0.5 seconds"), (#"\b(over|in|of|for|within) a second\b"#, "$1 1 second"), (#"\bhalf (of )?(the |its )?(strength|intensity|opacity)\b"#, "50 percent $3"), (#"(?<!\d)\.|\.(?!\d)"#, ";"),
@@ -1338,13 +1339,14 @@ enum Style {
                 (#"(?<=percent) +(?:of )?(?:the |its )?(?:normal |original |usual |regular )?speed\b"#, " speed"), (#"\b(half|twice|double) (?:of )?(?:the |its )?(?:normal |original |usual |regular )speed\b"#, "$1 the speed"), (#"\b(?:slow down|speed up) to (?:a |one )?(?=(?:half|double|twice|quarter|three[- ]quarters?|[13]/[24])\b|\d+ +percent speed\b)"#, ""),
                 (#"\b(?:three[- ]quarters?|3/4)[- ](?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "slow motion at 75 percent"), (#"\b(?:(?:a |one )?quarter|1/4)[- ](?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "slow motion at 25 percent"), (#"\b1/2 (?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "half speed"),
                 (#"\bspeed up (?:by |to )?(\d+(?:\.\d+)?) ?(?:x|times)\b|\bslow down (?:by |to )?(0?\.\d+)(?: ?x|\b)"#, "speed $1$2x"),
+                (#"\bcrush(?:ing)? (?:the |its )?(blacks|shadows)\b"#, "deeper $1"), (#"\b(?:brighten|lighten)(?: up)? (?:the |its )?shadows\b"#, "lighter shadows"),
                 // What fills the bars is a blurred copy of the picture, and the picture itself stays sharp.
-                (#"\bfill(?:s|ed|ing)?(?: in| up)?(?: the| its| all| both| empty| black| side)* (?:bars?|sides?|borders?|gaps?|spaces?)(?: with| using| by)(?: an?| the| its| some| enlarged| zoomed| bigger)* blur(?:red|ry)?\b(?: (?:copy|version|background|duplicate|video|clip|picture|image|footage|of|the|its|this|it|itself|same)\b)*"#, "fill the bars"),
+                (#"\bfill(?:s|ed|ing)?(?: in| up)?(?: the| its| all| both| empty| black| side)* \#(bars)(?: (?:on|at|of|around)(?: the| both| all)* (?:sides?|edges?|left and right|top and bottom|frame|video|clip|picture))?(?: with| using| by)(?: an?| the| its| some| enlarged| zoomed| bigger)* \#(copy)*"#, "fill the bars"),
+                (#"\b(?:black |empty |side )*\#(bars) (?:are |that are )?filled(?: in| up)? (?:with|by)(?: an?| the| its)* \#(copy)*|\b\#(copy)+ (?:in|inside|behind) (?:the |its |both |black |empty |side )*\#(bars)\b"#, "fill the bars"),
                 // Beside a size “scale up” is a zoom that stays there, and doesn't pop in.
                 (#"\b(?:scal(?:e|es|ing)(?: (?:it|this|the (?:clip|video|picture|image|photo|footage)))? up|grow(?:s|ing)?)(?=(?: [a-z]+ly)?(?: (?:to|by|from))? +\d+(?:\.\d+)? *percent)"#, "zoom in"),
                 (#"\bscal(?:e|es|ing)(?: (?:it|this|the (?:clip|video|picture|image|photo|footage)))? down(?=(?: [a-z]+ly)?(?: (?:to|by|from))? +\d+(?:\.\d+)? *percent)"#, "zoom out"), (#"\bscal(?:e|es|ing)(?: from)? +(?=\d+(?:\.\d+)? *percent +to +\d)"#, "zoom from "),
                 (#"\b(fad(?:e|es|ing)) from colou?rs? (?=(?:in)?to\b)"#, "$1 "), (#"\b(fad(?:e|es|ing) from \#(gray)) (?:in)?to (?:full )?colou?rs?\b"#, "$1"),
-                (#"\bcrush(?:ing)? (?:the |its )?(blacks|shadows)\b"#, "deeper $1"), (#"\b(?:brighten|lighten)(?: up)? (?:the |its )?shadows\b"#, "lighter shadows"),
                 (#"\b(increase|raise|boost|reduce|decrease|lower) (?:the|its) "#, "$1 "), (#"\b(?:tone|dial) (?:it |this |that |them )?(?:down|back)\b(?: the| its)?"#, "less"), (#"\b(?:dial|crank|turn) (?:it|this|that|them) up\b"#, "more"),
                 (#"\b(?:turn|bring|pump|crank) up (?:the |its )?(?=\#(names)\b)"#, "more "), (#"\b(?:turn|bring) down (?:the |its )?(?=\#(names)\b)"#, "less "),
                 (#"\b(?:(?:turn|bring|pump|crank) )?(?:the |its )?\#(names) up\b"#, "more $1"), (#"\b(?:(?:turn|bring) )?(?:the |its )?\#(names) down\b"#, "less $1"),
@@ -1458,7 +1460,9 @@ enum Style {
 
     /// “From 100% to 120%”, “from 1x to 1.2x”: both ends of a zoom in percent, and where that stops.
     private static func ends(_ w: [String], _ from: Int) -> (Double, Double, end: Int)? {
-        guard from < w.count, let a = measure(w, w[from] == "from" ? from + 1 : from, ["", "x"]), a.end < w.count, w[a.end] == "to" || a.unit == "%", let b = measure(w, w[a.end] == "to" ? a.end + 1 : a.end, ["", "x"]), ["", "%", "x"].contains(a.unit), ["", "%", "x"].contains(b.unit) else { return nil }
+        guard from < w.count, let a = measure(w, w[from] == "from" ? from + 1 : from, ["", "x"]), a.end < w.count, let b = measure(w, w[a.end] == "to" ? a.end + 1 : a.end, ["", "x"]), ["", "%", "x"].contains(a.unit), ["", "%", "x"].contains(b.unit) else { return nil }
+        // (“From 2 to 5 seconds” is when, and in “120% 50% opacity” the other one is about something else.)
+        guard w[a.end] == "to" || b.end == w.count && a.unit == "%", b.end == w.count || !["s", "sec", "secs", "second", "seconds", "minutes", "frames"].contains(w[b.end]) else { return nil }
         let k = a.unit == "x" || b.unit == "x" || a.unit.isEmpty && b.unit.isEmpty && max(a.value, b.value) < 10 ? 100.0 : 1
         return (a.value * k, b.value * k, b.end)
     }

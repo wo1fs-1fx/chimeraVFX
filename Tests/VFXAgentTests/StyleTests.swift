@@ -32,7 +32,7 @@ struct StyleTests {
     @Test func plainWords() {
         #expect(names("old camcorder, slow push in, a bit warmer, snow") == ["Camcorder", "Slow Push In", "warmer", "Snow"])
         for (words, name) in [("dreamy", "Dream Diary"), ("like van gogh", "Oil Paint"), ("cyberpunk", "Neon Noir"), ("a soft glow", "Glow"), ("zoom out slowly", "Slow Pull Out"), ("make it warm", "Honey Hour"),
-                              ("slightly darker", "darker"), ("portrait mode", "Blur Background"), ("lego", "Toy Bricks"), ("VHS", "VHS Tape"), ("falling leaves", "Autumn Leaves"), ("white petals", "White Wedding"), ("heavy snow", "Snow (Blizzard)"), ("gold confetti", "Confetti (Gold)"), ("ash", "Falling Ash"), ("blurred bars", "Fill the Bars"), ("fill the black bars with a blurred copy of the video", "Fill the Bars")] { #expect(names(words) == [name], "\(words): \(names(words))") }
+                              ("slightly darker", "darker"), ("portrait mode", "Blur Background"), ("lego", "Toy Bricks"), ("VHS", "VHS Tape"), ("falling leaves", "Autumn Leaves"), ("white petals", "White Wedding"), ("heavy snow", "Snow (Blizzard)"), ("gold confetti", "Confetti (Gold)"), ("ash", "Falling Ash"), ("blurred bars", "Fill the Bars"), ("fill the black bars with a blurred copy of the video", "Fill the Bars"), ("fill the bars on the sides with a blurred background", "Fill the Bars"), ("bars filled with a blurred copy", "Fill the Bars"), ("a blurred copy of it behind the black bars", "Fill the Bars"), ("blur fill", "Fill the Bars")] { #expect(names(words) == [name], "\(words): \(names(words))") }
         // What is left out is said, and what is unknown.
         let r = Style.read("no grain, just the VHS, and flurb")
         #expect(r.parts.map(\.name) == ["VHS Tape"] && r.without.map(\.name) == ["Film Grain"] && r.unknown == ["flurb"])
@@ -157,6 +157,8 @@ struct StyleTests {
         #expect(most > 180, "\(most)")
         for (words, same) in [("zoom in slightly", "slightly zoom in"), ("pan slightly right", "slightly pan right"), ("slides in gently from the right", "gently slides in from the right"), ("slide in gently", "slide in slowly"), ("zoom in slightly with a vignette", "slightly zoom in, vignette"), ("zoom in a light leak", "zoom in, light leak")] { #expect(Style.read(words).parts.map(\.ops) == Style.read(same).parts.map(\.ops) && !names(words).isEmpty, "\(words)") }
         #expect(Style.read("zoom in at 50% strength").parts.first?.goal == nil && names("soft pop in") == ["Soft Pop"])
+        // When it is and what else has a number are no ends of it.
+        #expect(Style.read("zoom in from 2 to 5 seconds").parts.first?.goal == nil && Style.read("zoom in 120% 50% opacity").parts.first?.goal?.percent == 120)
         // A transition has no strength, and a sound no size.
         #expect(Style.read("crossfade gently").parts.first?.details == [] && Style.read("crossfade, 50%").spare == ["50"])
         #expect(b.run(["op": "style", "clip": "c6", "style": "zoom in by 20%"]).warnings == [])
