@@ -62,7 +62,8 @@ import VFXCore
         let b = try bench()
         for (name, value, want, note) in [
             ("opacity", 0.5, 50, true), ("opacity", "50%", 50, false), ("opacity", 40, 40, false), ("opacity", 1, 100, true), ("opacity", "1%", 1, false), ("opacity", "0.25x", 25, false),
-            ("rotation", "0.5turn", 180, false), ("rotation", "45°", 45, false), ("rotation", "45%", 45, true), ("leading", 1.2, 120, true), ("leading", 130, 130, false), ("size", "2x", 2, true),
+            ("rotation", "0.5turn", 180, false), ("rotation", "45°", 45, false), ("rotation", "45%", 45, true), ("leading", 1.2, 120, true), ("leading", 130, 130, false),
+            ("size", 40, 40, false), ("size", "2x", 80, true),
         ] as [(String, JSON, Double, Bool)] {
             let r = b.ok(["op": "set", "clip": "c6", "set": [name: value]]), now = try number(b, "c6", name)
             #expect(abs(now - want) < 0.01, "\(name) \(value.string()) became \(now)")

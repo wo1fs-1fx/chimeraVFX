@@ -144,6 +144,11 @@ enum Read {
                 return .number(v)
             }
             guard let n = number(j) else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
+            // "size": "2x"
+            if n.unit == "x", s.unit == .px, case let was = old.number, was != 0 {
+                note("“\(name)” is in px: \(quoted(j)) was read as \(n.value.short) times what it was, \((was * n.value).short) px.")
+                return limited(was * n.value, s, name, note: note)
+            }
             return limited(scaled(n, s, name, scene, note: note), s, name, note: note)
         case .point:
             return try point(j, s, name, scene, note: note)
