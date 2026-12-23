@@ -665,7 +665,9 @@ public enum Effects {
                 if times[Easing.key(n)] != nil { return isElse(w.name) || has(w, n) }
                 return !isElse(w.name) || ["amount", "strength", "intensity", "direction"].contains(Easing.key(n)) || !list.contains { has($0, n) }
             }
-            let steps: [JSON] = list.map { w in
+            // (First what holds all the time: a fade goes to the opacity that the clip has.)
+            func holds(_ w: Wanted) -> Bool { properties[Easing.key(w.name)] != nil || said[Easing.key(w.name)] != nil }
+            let steps: [JSON] = (list.filter(holds) + list.filter { !holds($0) }).map { w in
                 var a = call.asked, s = w.settings
                 s.merge(settings.merging(call.rest) { a, _ in a }.filter { n, _ in isFor(w, n) }) { a, _ in a }
                 (a["op"], a["effect"], a["settings"], a["preset"]) = ("add_effect", .string(w.name), s.isEmpty ? nil : .object(s), .str(w.preset ?? preset))
@@ -1413,9 +1415,9 @@ public enum Effects {
             func isThere(_ n: String) -> Bool { on.contains { Finder.effect(n, $0) != nil } }
             names = names.flatMap { n in isThere(n) ? [n] : apart(Wanted(name: n)).map(\.name) }
             let others = names.filter { !isThere($0) }
-            if !others.isEmpty, others.count < names.count, others.allSatisfy(isElse), let batch = Op.find("batch") {
+            if names.count > 1, !others.isEmpty, others.allSatisfy(isElse), others.count < names.count || MotionWords.meant(names.joined(separator: " and ")).count != names.count, let batch = Op.find("batch") {
                 // (The effects last: when one of the others isn't there, the answer tells which effects are.)
-                let each = others + [names.filter(isThere).joined(separator: ", ")]
+                let each = others + (others.count < names.count ? [names.filter(isThere).joined(separator: ", ")] : [])
                 throw Detour(op: batch, args: ["project": .string(try call.projectID()), "ops": .array(each.map { .object(call.asked.merging(["op": "remove_effect", "effect": .string($0)]) { $1 }) })], note: "Not all of these are effects, so each was taken off by itself.")
             }
         }
@@ -1430,20 +1432,22 @@ public enum Effects {
             if let x = off.first, off.allSatisfy({ $0.clips == x.clips }), let d = call.handed(to: "clear_animation", without: "effect", ["clip": .string(x.clips), "property": .string(off.map(\.side).joined(separator: ", "))], told) { throw d }
             if off.count > 1, let batch = Op.find("batch") { throw Detour(op: batch, args: ["project": .str(call.found), "ops": .array(off.map { ["op": "clear_animation", "clip": .string($0.clips), "property": .string($0.side)] })], note: told) }
             if properties[k] == .bool(true), let d = try property(names[0], [:], on: false, call) { throw d }
+            func ids(_ l: [Clip]) -> JSON { .string(l.map(\.id).joined(separator: ", ")) }
             // The value that a clip has anyway. (Where it moves and is at it for most of the time, only the movement has to go.)
-            func back(_ c: Clip, _ n: String, _ v: JSON) -> CommandError {
-                let told = call.warnings, isOther = { var p = f.project; return (try? Setter(call: call, comp: f.comp.id).set(c.id, n, v, in: &p)) != nil }()
+            func back(_ n: String, _ v: JSON, _ isOff: (Clip) -> Bool) throws {
+                let off = clips.filter(isOff), told = call.warnings, other = off.filter { c in var p = f.project; return (try? Setter(call: call, comp: f.comp.id).set(c.id, n, v, in: &p)) != nil }
                 call.hush(to: told)
-                let way = isOther ? Show.call("set", ["project": .str(call.found), "clip": .string(c.id), "set": .object([n: v])]) : Show.call("clear_animation", ["project": .str(call.found), "clip": .string(c.id), "property": .string(n)])
-                return CommandError("“\(names[0])” is no effect: every clip has \(k == w ? "it" : "a \(n)"). To set it back: \(way).")
+                if off.isEmpty { return }
+                let way = other.isEmpty ? Show.call("clear_animation", ["project": .str(call.found), "clip": ids(off), "property": .string(n)]) : Show.call("set", ["project": .str(call.found), "clip": ids(other), "set": .object([n: v])])
+                throw CommandError("“\(names[0])” is no effect: every clip has \(k == w ? "it" : "a \(n)"). To set it back: \(way).")
             }
-            if w == "crop", let c = clips.first(where: { $0.props.keys.contains { $0.hasPrefix("crop") } }) { throw back(c, "crop", 0) }
-            if isFlip, let c = clips.first(where: { $0.prop("scale").value.components?.contains { $0 < 0 } ?? false }) { throw CommandError("“\(names[0])” is no effect: \(c.label) itself is mirrored. To set it back: \(Show.call("set", ["project": .str(call.found), "clip": .string(c.id), "set": ["flip": "none"]])).") }
-            if ["speed", "slowmotion"].contains(k), let c = clips.first(where: { $0.speed != 1 }) { throw back(c, "speed", 1) }
-            if ["blend", "blendmode"].contains(k), let c = clips.first(where: { $0.blend != .normal }) { throw back(c, "blend", "normal") }
-            if k == "fit", let c = clips.first(where: { $0.fit != .fit }) { throw back(c, "fit", "fit") }
-            if properties[k] != nil, ["scale", "position", "rotation", "opacity", "volume"].contains(n), let (c, s) = clips.lazy.compactMap({ c in Finder.slot(n, c, note: { _ in }).map { (c, $0) } }).first(where: { $1.prop($0) != Prop($1.spec.def) }) {
-                throw back(c, n, n == "scale" ? 100 : s.spec.def.json)
+            if w == "crop" { try back("crop", 0) { $0.props.keys.contains { $0.hasPrefix("crop") } } }
+            if isFlip, case let l = clips.filter({ $0.prop("scale").value.components?.contains { $0 < 0 } ?? false }), !l.isEmpty { throw CommandError("“\(names[0])” is no effect: \(Finder.some(l)) \(l.count == 1 ? "itself is" : "themselves are") mirrored. To set it back: \(Show.call("set", ["project": .str(call.found), "clip": ids(l), "set": ["flip": "none"]])).") }
+            if ["speed", "slowmotion"].contains(k) { try back("speed", 1) { $0.speed != 1 } }
+            if ["blend", "blendmode"].contains(k) { try back("blend", "normal") { $0.blend != .normal } }
+            if k == "fit" { try back("fit", "fit") { $0.fit != .fit } }
+            if properties[k] != nil, ["scale", "position", "rotation", "opacity", "volume"].contains(n), let usual = clips.lazy.compactMap({ Finder.slot(n, $0, note: { _ in })?.spec.def }).first {
+                try back(n, n == "scale" ? 100 : usual.json) { c in Finder.slot(n, c, note: { _ in }).map { $0.prop(c) != Prop($0.spec.def) } ?? false }
             }
         }
         if !all, !names.isEmpty, let on = try? call.finder(call.project()).editable() {

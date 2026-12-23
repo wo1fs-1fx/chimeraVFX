@@ -287,8 +287,8 @@ import VFXCore
         }
         // Each gets what is said of it, also inside a batch where only that names the project.
         b.ok(["op": "create_project", "name": "Other"])
-        b.ok(["op": "batch", "project": "trip", "ops": [["op": "add_effect", "clip": .string(k), "effect": "glow, opacity, fade in", "settings": ["opacity": 60, "radius": 20, "duration": 1]]]])
-        let c = try b.clip(k)
+        let step = b.ok(["op": "batch", "project": "trip", "ops": [["op": "add_effect", "clip": .string(k), "effect": "glow, opacity, fade in", "settings": ["opacity": 60, "radius": 20, "duration": 1]]]]), c = try b.clip(k)
+        #expect(step.message.split(separator: "\n").count == 2 && !step.warnings.contains { $0.contains("step 1: step") }, "\(step.all)")
         #expect(c.effects.map(\.params) == [["radius": Prop(.number(20))]] && c.prop("opacity").keys.map(\.t) == [0, 1] && c.props["cropRound"] == nil)
         // Where one of them can't be, none is, and the answer says so.
         b.no(["op": "add_effect", "project": "trip", "clip": .string(k), "effect": "vhs and louder"], "None of it was done: “louder” is no effect", "\"volume\": 150}}")
@@ -311,6 +311,13 @@ import VFXCore
         for (e, call) in ["slow motion": "{\"speed\": 1}}", "blend": "{\"blend\": \"normal\"}}", "zoom": "{\"scale\": 100}}", "bigger": "{\"scale\": 100}}", "zoom in": "{\"scale\": 100}}"] { b.no(["op": "remove_effect", "clip": clip, "effect": .string(e)], "To set it back: set {", call) }
         b.ok(["op": "add_effect", "clip": clip, "effect": "crop", "settings": ["left": 10]]); b.ok(["op": "add_effect", "clip": clip, "effect": "flip horizontal"])
         for (e, call) in ["crop": "{\"crop\": 0}}", "flip horizontal": "{\"flip\": \"none\"}}"] { b.no(["op": "remove_effect", "clip": clip, "effect": .string(e)], "To set it back: set {", call) }
+        // All the clips that were named and have it are in the call.
+        let more = b.ok(["op": "duplicate_clips", "clip": clip]).clip, still = b.ok(["op": "add_solid", "color": "red", "duration": 2]).clip
+        for e in ["zoom", "slow motion", "blend", "crop", "flip horizontal"] { b.no(["op": "remove_effect", "clip": .string("\(k), \(still), \(more)"), "effect": .string(e)], "\"clip\": \"\(k), \(more)\"") }
+        // What holds all the time goes on before the fade, so that comes to it.
+        b.ok(["op": "add_effect", "clip": .string(still), "effect": "fade in, vhs, opacity", "settings": ["opacity": 50]])
+        #expect(try b.clip(still).prop("opacity").keys.map(\.v.number) == [0, 50])
+        b.no(["op": "remove_effect", "clip": .string(still), "effect": "fade in, vhs, opacity"], "None of it was done: “opacity” is no effect", "\"clip\": \"\(still)\", \"set\": {\"opacity\": 100}}")
     }
 
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
@@ -339,7 +346,10 @@ import VFXCore
             let b = try Bench.colors()
             for (args, words) in [(["clip": "c1", "effect": "fade out", "duration": 1], "leaves with Fade Out (its last 1 s)"), (["clip": "c6", "effect": "fade", "direction": "out"], "leaves with Fade Out"), (["clip": "c2", "effect": "crossfade", "duration": 1.2], "Cross Dissolve (1.2 s)"),
                                   (["clip": "c4", "effect": "wipe", "preset": "Down", "softness": 20], "“Down”, softness 20 px"), (["clip": "c3", "effect": "Golden Reel", "strength": 40], "“Golden Reel” at 40%"),
-                                  (["clip": "c5", "effect": "flip", "direction": "vertical"], "scale.y is -100%"), (["clip": "c5", "effect": "horizontal flip"], "scale.x is -100%")] as [([String: JSON], String)] {
+                                  (["clip": "c5", "effect": "flip", "direction": "vertical"], "scale.y is -100%"), (["clip": "c5", "effect": "horizontal flip"], "scale.x is -100%"),
+                                  (["clip": "c5", "effect": "fade", "settings": ["type": "out", "duration": 1]], "leaves with Fade Out (its last 1 s)"), (["clip": "c5", "effect": "fade", "settings": ["fade_in": 0.4, "fade_out": 0.4]], "Fade In (its first 0.4 s), leaves with Fade Out (its last 0.4 s)"),
+                                  (["clip": "c5", "effect": "fade", "in": 0.5, "out": 1], "Fade In (its first 0.5 s).\n2. apply_motion: c5 “Solid”: leaves with Fade Out (its last 1 s)"), (["clip": "c5", "effect": "fade", "settings": ["in": true, "out": false]], "arrives with Fade In (its first 0.5 s)."),
+                                  (["clip": "c1", "effect": "slide out", "direction": "right"], "leaves with Slide to Right"), (["clip": "c1", "effect": "slide in", "settings": ["from": "bottom"]], "arrives with Slide from Bottom"), (["clip": "c5", "effect": "fade out", "to": "black"], "Dip to Color (1 s")] as [([String: JSON], String)] {
                 let r = b.ok(.object(args.merging(["op": .string(op)]) { a, _ in a }))
                 #expect(r.message.contains(words), "\(op) \(args): \(r.all)")
             }

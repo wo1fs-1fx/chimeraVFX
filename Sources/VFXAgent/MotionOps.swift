@@ -138,8 +138,11 @@ enum Motion {
         func take(_ words: Set<String>) -> String? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0)?.text } }
         if let m = given["motion"]?.text, let k = rest.keys.first(where: { ["direction", "side", "from", "way"].contains(Easing.key($0)) }), let d = rest[k]?.text {
             let one = Easing.key(k) == "from" ? "\(m) from \(d)" : "\(m) \(d)"
-            if !MotionWords.meant(one).isEmpty { (given["motion"], rest[k]) = (.string(one), nil) }
+            // (Beside “slide in and fade out” it doesn't say which of them.)
+            if MotionWords.meant(m).count < 2, !MotionWords.meant(one).isEmpty { (given["motion"], rest[k]) = (.string(one), nil) }
         }
+        // {"motion": "fade out", "to": "black"} is a “fade to black”.
+        if let m = given["motion"]?.text, ["fade", "fade out"].contains(MotionWords.core(m)), let k = ["from", "to"].first(where: { ["black", "white"].contains(Easing.key(rest[$0]?.text ?? "")) }), let color = rest.removeValue(forKey: k)?.text { given["motion"] = .string("fade \(k) \(color)") }
         func end(_ j: JSON?) -> String? { j?.text.flatMap { ends[Easing.key($0)] } }
         let k = rest.keys.first { ["when", "where", "on", "phase", "timing", "position", "mode", "kind"].contains(Easing.key($0)) && end(rest[$0]) != nil }
         if let m = given["motion"]?.text, let s = end(given["at"]) ?? k.flatMap({ end(rest[$0]) }) {

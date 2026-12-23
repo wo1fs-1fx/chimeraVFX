@@ -20,6 +20,11 @@ import VFXRender
         }
         #expect(about > 20)
         #expect(MotionWords.all.count > 100)
+        // Two that are said in one go keep their own words, and one word for both ends is for both.
+        for (words, two) in [("slide in from the right and fade out", ["Slide from Right", "Fade Out"]), ("slide in from left and out to right", ["Slide from Left", "Slide to Right"]), ("fade in, then slide out", ["Fade In", "Slide to Left"]), ("fade out and slide in", ["Fade Out", "Slide from Left"]),
+                             ("typewriter and fade out", ["Typewriter", "Fade Out"]), ("slow zoom in and fade out", ["Slow Push In", "Fade Out"]), ("words pop in and fade out", ["Words Pop", "Fade Out"]), ("fade in and out", ["Fade In", "Fade Out"]), ("fade in and out letter by letter", ["Letters Rise", "Letters Sink"])] {
+            #expect(MotionWords.meant(words) == two, "\(words)")
+        }
         for (w, n) in MotionWords.all { #expect(PresetRegistry.shared.motions.contains { $0.name == n }, "“\(w)” leads to the motion “\(n)”") }
     }
 
