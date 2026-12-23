@@ -192,6 +192,7 @@ enum Editing {
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
 
     /// {"scaleStart": 100, "scaleEnd": 120}, {"scale": {"from": 100, "to": 120}}, {"scale": 120, "ease": "easyEase"}: takes them out, as a call of animate.
+    /// (A start and an end color are the two of a gradient.)
     private static func movement(_ all: inout [String: JSON]) -> [String: JSON]? {
         let from: Set<String> = ["start", "from", "begin", "initial", "starting"], to: Set<String> = ["end", "to", "final", "target", "ending"]
         var ways: [String: [String: JSON]] = [:]
@@ -200,7 +201,7 @@ enum Editing {
             guard w.count > 1 else { continue }
             for (side, rest) in [(w[w.count - 1], w.dropLast()), (w[0], w.dropFirst())] where from.contains(side) || to.contains(side) {
                 let p = rest.joined()
-                guard let name = ClipKind.allCases.lazy.flatMap({ ClipProps.specs(for: $0) }).first(where: { Easing.key($0.id) == p })?.id ?? (["x", "y"].contains(p) ? p : nil), moving.contains(p) else { continue }
+                guard let name = ClipKind.allCases.lazy.flatMap({ ClipProps.specs(for: $0) }).first(where: { Easing.key($0.id) == p })?.id ?? (["x", "y"].contains(p) ? p : nil), moving.contains(p), !p.hasSuffix("color"), !p.hasPrefix("fill") else { continue }
                 ways[name, default: [:]][to.contains(side) ? "to" : "from"] = v
                 all[k] = nil
                 break
