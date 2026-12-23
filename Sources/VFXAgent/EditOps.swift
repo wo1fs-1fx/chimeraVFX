@@ -313,7 +313,7 @@ enum Editing {
         for e in k.effects {
             let d = EffectRegistry.shared[e.type]
             let set = (d?.allParams ?? []).map { s in "\(s.id) \(Show.prop(e.params[s.id] ?? Prop(s.def), s, full: true))" }
-            out.append("effect \(e.id) \(d?.name ?? e.type)\(d.map { " (\($0.id))" } ?? " (unknown)")\(e.enabled ? "" : ", off")\(e.mask.map { ", inside mask \($0)" } ?? ""): \(set.joined(separator: ", "))")
+            out.append("effect \(Show.effect(e, k))\(d.map { " (\($0.id))" } ?? " (unknown)")\(e.enabled ? "" : ", off")\(e.mask.map { ", inside mask \($0)" } ?? ""): \(set.joined(separator: ", "))")
         }
         for m in k.masks { out.append("mask \(m.id) “\(m.name)” \(m.shape.rawValue), \(m.mode.rawValue)\(m.inverted ? ", inverted" : "")\(m.enabled ? "" : ", off"): \(ClipProps.mask.filter { m.props[$0.id] != nil || ["center", "size"].contains($0.id) }.map { "\($0.id) \(Show.prop(m.props[$0.id] ?? Prop($0.def), $0, full: true))" }.joined(separator: ", "))") }
         for (t, w) in [(k.transitionIn, "starts"), (k.transitionOut, "ends")] { if let t { out.append("\(w) with transition \(EffectRegistry.shared[t.type]?.name ?? t.type), \(Show.seconds(t.duration)), \(t.ease)") } }
@@ -725,7 +725,9 @@ enum Editing {
             n.shutter = c.shutter
             // The lowest picture becomes the main lane inside; sound stays below it.
             let shift = high >= 0 ? max(0, low) : low
-            n.clips = list.map { k in var k = k; k.start -= a; k.lane -= shift; return k }
+            // They begin at 0 in there, unless something goes by when they are.
+            let zero = Timeline.needClock(ids, in: c.id, p) ? 0 : a
+            n.clips = list.map { k in var k = k; k.start -= zero; k.lane -= shift; return k }
             let rest = Set(c.clips.map(\.id)).subtracting(ids)
             func ties(_ k: Clip, _ to: Set<ID>) -> Bool { k.parent.map(to.contains) ?? false || k.matte.map { to.contains($0.clip) } ?? false }
             let apart = list.filter { ties($0, rest) }, loose = c.clips.filter { rest.contains($0.id) && ties($0, ids) }
@@ -734,7 +736,7 @@ enum Editing {
             let lane = main.isEmpty ? Timeline.freeLane(from: high >= 0 ? max(1, from) : from, a, b, in: c, down: high < 0, except: ids) : 0
             n.lanes = Timeline.lanes(for: list, down: shift, on: lane, in: c)
             var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: lane, start: a, duration: b - a)
-            k.comp = n.id
+            k.comp = n.id; k.sourceIn = a - zero
             // A transition from or to a clip that stays outside is the group's now.
             let row = list.filter { $0.lane == shift && lane == shift }
             func leaves(_ x: Clip?, after: Bool) -> Int? { x.flatMap { x in Timeline.neighbor(x, after: after, in: c).flatMap { ids.contains($0.id) ? nil : n.index(x.id) } } }
@@ -752,7 +754,7 @@ enum Editing {
             return ((k.id, n.id, list.count, c.id, p), "Group \(list.count) clips")
         }
         let k = p.comp(comp)?.clip(id)
-        return CommandResult("\(Read.count(count, "clip")) \(count == 1 ? "is" : "are") now \(k?.label ?? id) at \(k.map { Show.span($0) } ?? ""). Inside it is composition \(inner); the clips keep their ids.", data: data([id], ["comp": .string(inner)]))
+        return CommandResult("\(Read.count(count, "clip")) \(count == 1 ? "is" : "are") now \(k?.label ?? id) at \(k.map { Show.span($0) } ?? ""). Inside it is composition \(inner); the clips keep their ids\((k?.sourceIn ?? 0) > 0 ? " and, because expressions read them, their times" : "").", data: data([id], ["comp": .string(inner)]))
     }
 
     static func ungroup(_ call: Call) throws -> CommandResult {

@@ -245,6 +245,91 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(after("Something", "c3").values == [112, 101] && p.comps[0].clips[0] == was)
     }
 
+    /// What effects are called stays theirs: the second of two is “Glow 2” also when the first is gone, and what reads one reads it by its new name.
+    @Test func effectNamesFollow() {
+        func knobs(_ id: ID, _ n: Double) -> Effect { Effect(id: id, type: "wordHolder", params: ["knob": Prop(.number(n))]) }
+        func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, id, ["rotation": q]) }
+        var p = Project(id: "p", name: "P"), card = clip("c", "Card", [:])
+        card.effects = [knobs("e1", 30), Effect(id: "e9", type: "wordOther"), knobs("e2", 200)]
+        var own = reads("o", #"effect("Knob Control")("Knob") + thisLayer.effect('word holder 2')(1)"#)
+        own.effects = [knobs("e3", 1), knobs("e4", 2)]
+        p.comps[0].clips = [card, reads("a", #"thisComp.layer("Card").effect("Word Holder")("Knob")"#), reads("b", #"thisComp.layer("Card").effect("Word Holder 2")("Knob")"#), own]
+        func change(_ f: (inout Comp) -> Void) { let old = p; p.edit(old.comps[0].id, f); Timeline.namesFollow(from: old, to: &p) }
+        func value(_ i: Int) -> (value: Double, error: String?) { let e = Evaluator(project: p, comp: p.comps[0]), v = e.value(p.comps[0].clips[i], "rotation", at: 0).number; return (v, e.errors.values.first) }
+        func names() -> [String] { let k = p.comps[0].clips[0]; return k.effects.map(k.called) }
+        #expect(names() == ["Word Holder", "Word Other", "Word Holder 2"] && value(1).value == 30 && value(2).value == 200 && value(3).value == 3)
+        let first = p
+        // Nothing is written down as long as it is so by itself.
+        change { $0.clips[0].effects[1].enabled = false }
+        #expect(p.comps[0].clips[0].effects.allSatisfy { $0.name == nil })
+        change { $0.clips[0].effects.swapAt(0, 2) }
+        #expect(names() == ["Word Holder 2", "Word Other", "Word Holder"] && value(1).value == 30 && value(2).value == 200)
+        // The first is gone: who read it hears so, and the second is what it was.
+        change { $0.clips[0].effects.removeAll { $0.id == "e1" } }
+        #expect(names() == ["Word Holder 2", "Word Other"] && value(2).value == 200 && value(1).error == "“Card” has no effect “Word Holder”, only Word Holder 2 and Word Other")
+        // A new one takes the name that is free.
+        change { $0.clips[0].effects.append(knobs("e5", 7)) }
+        #expect(names() == ["Word Holder 2", "Word Other", "Word Holder"] && value(1).value == 7 && value(2).value == 200)
+        // Called something else, by names with all kinds of quotes, like another one, and by nothing.
+        for n in ["Bounce", #"The "big" one's \ knob"#, "Word Holder", "Größe 2", "🎛", nil] {
+            change { $0.clips[0].effects[0].name = n }
+            #expect(value(1).value == 7 && value(2).value == 200, "\(n ?? "none"): \(value(1)) \(value(2)) \(p.comps[0].clips[2].props["rotation"]?.expression ?? "")")
+        }
+        p = first
+        change { $0.clips[3].effects[1].name = "Depth" }
+        #expect(p.comps[0].clips[3].props["rotation"]?.expression == #"effect("Knob Control")("Knob") + thisLayer.effect('Depth')(1)"# && value(3).value == 3)
+        // Clip and effect at once. A copy has the same names.
+        change { $0.clips[0].name = "Rig"; $0.clips[0].effects[0].name = "Speed" }
+        #expect(p.comps[0].clips[1].props["rotation"]?.expression == #"thisComp.layer("Rig").effect("Speed")("Knob")"# && value(1).value == 30)
+        change { c in var k = c.clips[0]; k.id = "new"; for i in k.effects.indices { k.effects[i] = k.effects[i].copy("n\(i)") }; k.effects.append(k.effects[0].copy("n9")); c.clips.append(k) }
+        #expect(p.comps[0].clips[4].effects.map(p.comps[0].clips[4].called) == ["Speed", "Word Other", "Word Holder 2", "Speed 2"])
+        // It is in the file.
+        #expect((try? JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p)))?.comps[0].clips[0].effects.map(\.name) == ["Speed", nil, "Word Holder 2"])
+    }
+
+    /// Clips that go into another composition, and come out of it.
+    @Test func placesFollow() {
+        func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, id, ["rotation": q]) }
+        var p = Project(id: "p", name: "P")
+        p.comps[0].name = "Main"
+        p.comps[0].clips = [clip("c1", "Card", ["rotation": Prop(5)]), reads("a", #"thisComp.layer("Card").rotation"#), reads("b", #"thisComp.layer("Card").rotation + thisComp.layer("a").rotation"#), clip("x", "Other", ["rotation": Prop(1)]),
+                              reads("m", #"thisComp.marker.key("Drop").time * 100 + thisComp . duration"#)]
+        p.comps[0].markers = [Marker(id: "m1", t: 2, name: "Drop")]
+        p.comps.append(Comp(id: "k2", name: "Main", width: 1920, height: 1080, fps: 30))
+        let main = p.comps[0].id
+        func values() -> [ID: Double] { Dictionary(p.comps.flatMap { c in c.clips.map { ($0.id, Evaluator(project: p, comp: c).value($0, "rotation", at: 0).number) } }) { a, _ in a } }
+        func code(_ id: ID) -> String { p.comps.flatMap(\.clips).first { $0.id == id }?.props["rotation"]?.expression ?? "" }
+        func move(_ ids: Set<ID>, _ from: Int, _ to: Int) {
+            let old = p, gone = p.comps[from].clips.filter { ids.contains($0.id) }
+            p.edit(p.comps[from].id) { $0.clips.removeAll { ids.contains($0.id) } }
+            p.edit(p.comps[to].id) { $0.clips += gone }
+            Timeline.namesFollow(from: old, to: &p)
+        }
+        let was = values()
+        #expect(was == ["c1": 5, "a": 5, "b": 10, "x": 1, "m": 204])
+        for (ids, need) in [(["a"], true), (["c1"], true), (["x"], false), (["c1", "a", "b"], false), (["m"], true)] as [(Set<ID>, Bool)] { #expect(Timeline.needClock(ids, in: main, p) == need, "\(ids)") }
+        // The reader goes. (Two compositions have the same name, so the one that isn't meant by it is called by its id.)
+        move(["a"], 0, 1)
+        #expect(values() == was && code("a") == #"comp("Main").layer("Card").rotation"# && code("b") == #"thisComp.layer("Card").rotation + comp("k2").layer("a").rotation"#)
+        move(["a"], 1, 0)
+        #expect(values() == was && code("b") == #"thisComp.layer("Card").rotation + thisComp.layer("a").rotation"#)
+        // Its markers and its length are still those of the first one.
+        move(["m"], 0, 1)
+        #expect(values() == was && code("m") == #"comp("Main").marker.key("Drop").time * 100 + comp("Main").duration"#)
+        move(["m"], 1, 0)
+        #expect(values() == was)
+        // What is read goes.
+        move(["c1"], 0, 1)
+        #expect(values() == was && code("a") == #"comp("k2").layer("Card").rotation"#)
+        // The composition is called something else.
+        let old = p
+        p.edit("k2") { $0.name = #"The "Deck""# }
+        Timeline.namesFollow(from: old, to: &p)
+        #expect(values() == was)
+        move(["c1"], 1, 0)
+        #expect(values() == was && code("b") == #"thisComp.layer("Card").rotation + thisComp.layer("a").rotation"#)
+    }
+
     /// A trail: each clip is where the one before was a moment ago. On the small stacks of the renderer it goes on from thread to thread.
     @Test func trails() {
         let rows = (1...30).map { i in var q = Prop(0); q.expression = "thisComp.layer(index - 1).rotation.valueAtTime(time - 0.05)"; return clip("k\(i)", "N\(i)", ["rotation": q], duration: 10) }

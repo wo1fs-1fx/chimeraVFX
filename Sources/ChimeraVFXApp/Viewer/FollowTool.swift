@@ -176,7 +176,7 @@ extension AppModel {
     }
     private func title(of o: PropRef.Owner, in k: Clip) -> String {
         switch o {
-        case .effect(let id): return k.effect(id).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "The effect"
+        case .effect(let id): return k.effect(id).map(k.called) ?? "The effect"
         case .mask(let id): return k.mask(id)?.name ?? "The mask"
         case .clip, .transitionIn, .transitionOut: return k.title
         }

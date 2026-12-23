@@ -58,23 +58,17 @@ extension Expressions.Box {
         return [effect, setting, beside, parent, mapped, marked, another]
     }
 
-    /// An effect by the name it shows, a word that leads to it in the library ("Slider Control"), its id, or which one it is, from 1. "Blur 2"
-    /// is the second of that name.
+    /// An effect by what it is called, or which one it is, from 1.
     private func effect(of c: Clip, _ n: JSValue) -> Any? {
-        let list = c.effects.map { (id: $0.id, type: $0.type, def: EffectRegistry.shared[$0.type]) }
+        let list = c.effects
         if n.isNumber {
             let i = n.toDouble().whole
             return i >= 1 && i <= list.count ? list[i - 1].id : fail(list.isEmpty ? "“\(c.shown)” has no effects" : "“\(c.shown)” has no effect \(n.toDouble().short), only 1 to \(list.count)")
         }
         let s = n.toString() ?? ""
-        if list.contains(where: { $0.id == s }) { return s }
-        func called(_ s: String) -> [ID] {
-            let k = Easing.key(s), own = list.filter { Easing.key($0.def?.name ?? "") == k || Easing.key($0.type) == k }
-            return (own.isEmpty ? list.filter { $0.def?.tags.contains { Easing.key($0) == k } ?? false } : own).map(\.id)
-        }
-        if let id = called(s).first { return id }
-        if let gap = s.lastIndex(of: " "), let n = Int(s[s.index(after: gap)...]), case let same = called(String(s[..<gap])), n >= 1, n <= same.count { return same[n - 1] }
-        return fail("“\(c.shown)” has no effect “\(s)”" + (list.isEmpty ? ": add Controls to it for values of your own" : ", only \(Box.row(list.map { $0.def?.name ?? $0.type }))"))
+        if let id = c.effect(called: s) { return id }
+        let names = c.effectNames
+        return fail("“\(c.shown)” has no effect “\(s)”" + (list.isEmpty ? ": add Controls to it for values of your own" : ", only \(Box.row(list.compactMap { names[$0.id] }))"))
     }
 
     private func setting(of c: Clip, _ id: String, _ n: JSValue) -> Any? {

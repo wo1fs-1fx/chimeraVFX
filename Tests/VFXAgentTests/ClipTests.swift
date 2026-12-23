@@ -276,6 +276,29 @@ import VFXCore
         b.no(["op": "ungroup", "clip": "c1"])
     }
 
+    /// Expressions read the same of each other when some of the clips are in a group, and when it is taken apart.
+    @Test func groupsKeepWhatExpressionsRead() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "move", "clip": "c6", "to": 2])
+        b.ok(["op": "animate", "clip": "c2", "property": "rotation", "from": 0, "to": 90, "start": 0, "end": 2, "ease": "linear"])
+        b.ok(["op": "set_expression", "clip": "c6", "property": "rotation", "expression": "thisComp.layer(\"c2\").rotation + 1"])
+        func turned() throws -> [Double] {
+            let p = try b.project, c = try #require(p.comps.first { $0.clip("c6") != nil }), k = try #require(c.clip("c6")), e = Evaluator(project: p, comp: c)
+            return [0.5, 1, 1.5].map { (e.value(k, "rotation", at: $0).number * 100).rounded() / 100 }
+        }
+        let was = try b.comp.clips
+        #expect(try turned() == [23.5, 46, 68.5])
+        for clips in ["c2", "c2, c3", "c6", "c2, c6"] {
+            let g = b.ok(["op": "group", "clip": .string(clips), "name": "Middle"]), now = try turned(), from = try b.clip(g.clip).sourceIn
+            // Those that only read each other begin at 0 in there.
+            let alone = clips == "c2, c6"
+            #expect(now == [23.5, 46, 68.5] && from == (alone ? 0 : 2) && g.message.contains("their times") != alone, "\(clips): \(now) \(from) \(g.message)")
+            b.ok(["op": "ungroup", "clip": "Middle"])
+            let back = try turned()
+            #expect(try back == [23.5, 46, 68.5] && b.comp.clips.map { "\($0.id) \($0.start) \($0.lane)" }.sorted() == was.map { "\($0.id) \($0.start) \($0.lane)" }.sorted(), "\(clips): \(back)")
+        }
+    }
+
     /// Commands work on a clip in a group as on any other, without being told which group it is in.
     @Test func clipsInGroupsAreInReach() throws {
         let b = try Bench.colors()

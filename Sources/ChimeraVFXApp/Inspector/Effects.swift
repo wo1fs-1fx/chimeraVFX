@@ -97,7 +97,7 @@ struct EffectHead: View {
         if let k = desk.clip, let i = k.effects.firstIndex(where: { $0.id == id }) {
             let e = k.effects[i], limit = e.mask.map { m in k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone" }
             let all = desk.others.count + 1, own = all - desk.others.filter { $0.twin(of: e) == nil }.count
-            HeadBody(desk: desk, columns: columns, effect: e, place: i, limit: limit, share: own < all && desk.title == nil ? "\(own) of \(all) clips" : "", open: !desk.folded.contains(id)).equatable()
+            HeadBody(desk: desk, columns: columns, effect: e, name: k.called(e), place: i, limit: limit, share: own < all && desk.title == nil ? "\(own) of \(all) clips" : "", open: !desk.folded.contains(id)).equatable()
         }
     }
 }
@@ -107,6 +107,7 @@ struct HeadBody: View, Equatable {
     let desk: Desk
     let columns: Columns
     let effect: Effect
+    let name: String
     let place: Int
     /// What is said about the mask it is limited to.
     let limit: String?
@@ -118,12 +119,12 @@ struct HeadBody: View, Equatable {
     @GestureState private var held = false
     private var id: ID { effect.id }
 
-    nonisolated static func == (a: HeadBody, b: HeadBody) -> Bool { a.effect == b.effect && a.place == b.place && a.limit == b.limit && a.share == b.share && a.open == b.open && a.columns == b.columns }
+    nonisolated static func == (a: HeadBody, b: HeadBody) -> Bool { a.effect == b.effect && a.name == b.name && a.place == b.place && a.limit == b.limit && a.share == b.share && a.open == b.open && a.columns == b.columns }
 
     var body: some View {
         let d = EffectRegistry.shared[effect.type]
         line(effect, d)
-            .accessibilityElement(children: .contain).accessibilityLabel(d?.name ?? effect.type)
+            .accessibilityElement(children: .contain).accessibilityLabel(name)
             .frame(width: columns.width, height: 30)
             .background { CardPiece(place: open ? .top : .whole, on: desk.model.effect == id) }
             .contentShape(Rectangle())
@@ -147,13 +148,18 @@ struct HeadBody: View, Equatable {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 17, height: 24).contentShape(Rectangle())
             }
-            .ownButton().padding(.leading, 7).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel("\(open ? "Fold" : "Open") \(d?.name ?? e.type)")
+            .ownButton().padding(.leading, 7).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel("\(open ? "Fold" : "Open") \(name)")
             Tick(on: e.enabled, help: e.enabled ? "Switch it off" : "Switch it on") { on in desk.model.editEffects(id, on ? "Switch On Effect" : "Switch Off Effect") { $0.enabled = on } }
-                .environment(\.controlName, d?.name ?? e.type)
-            Text(d?.name ?? e.type).font(Theme.font(12, 600).ui).foregroundStyle((d == nil ? Theme.warn : (e.enabled ? Theme.text : Theme.text3)).ui).lineLimit(1).padding(.leading, 5).layoutPriority(1)
-                .help(d?.about.typeset ?? "This version doesn’t know this effect")
-            if let p = d.flatMap({ desk.preset(of: e, $0) }) { Text(p).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6) }
-            if !share.isEmpty { Text(share).font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6).layoutPriority(0.5) }
+                .environment(\.controlName, name)
+            if desk.naming == id {
+                NameLine(name, Theme.font(12, 600), prompt: d?.name ?? e.type) { desk.name(e, $0) }.padding(.horizontal, 3).frame(maxWidth: .infinity, alignment: .leading).frame(height: 21)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.well.ui)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.accent.ui, lineWidth: 1))
+                    .padding(.leading, 2).onDisappear { desk.name(e, nil) }
+            } else {
+                Text(name).font(Theme.font(12, 600).ui).foregroundStyle((d == nil ? Theme.warn : (e.enabled ? Theme.text : Theme.text3)).ui).lineLimit(1).padding(.leading, 5).layoutPriority(1)
+                    .help((d?.about.typeset ?? "This version doesn’t know this effect") + ". Double-click to rename it").onTapGesture(count: 2) { desk.naming = id }
+                about(e, d)
+            }
             Spacer(minLength: 4)
             if let m = e.mask, let limit {
                 IconButton("circle.dashed.inset.filled", limit, size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }
@@ -166,6 +172,15 @@ struct HeadBody: View, Equatable {
             MenuButton("ellipsis", "More", size: 20, glyph: 11, tint: Theme.text3) { desk.menu(effect: id) }
         }
         .padding(.trailing, 10)
+    }
+
+    /// Behind the name: what it is, when that doesn't say so, its preset, and how many clips have it.
+    @ViewBuilder private func about(_ e: Effect, _ d: EffectDef?) -> some View {
+        Group {
+            if let d, e.name != nil, !name.hasPrefix(d.name) { Text(d.name).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6) }
+            if let p = d.flatMap({ desk.preset(of: e, $0) }) { Text(p).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6) }
+            if !share.isEmpty { Text(share).font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6).layoutPriority(0.5) }
+        }
     }
 
     // MARK: Moving it
@@ -403,6 +418,8 @@ extension Desk {
             out += [.act("Duplicate") { m.duplicate(effect: e.id, on: k.id) }, .act("Copy") { m.copyEffect(e.id) }]
             if d.kind == .filter { out.append(.more("Limit To", limits)) }
         }
+        out.append(.act("Rename") { self.naming = e.id })
+        if e.name != nil { out.append(.act("Usual Name") { self.naming = e.id; self.name(e, "") }) }
         out += [.act("Move Up", enabled: i > 0) { m.moveEffect(e.id, on: k.id, to: i - 1) }, .act("Move Down", enabled: i < last) { m.moveEffect(e.id, on: k.id, to: i + 2) }, .line]
         if let d, d.id != ChimeraFX.effect {
             out += [.act("Reset", enabled: !e.params.isEmpty) { m.apply(preset: nil, to: e.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
@@ -413,11 +430,20 @@ extension Desk {
         return out + [.act("Copy for Agents") { self.copyForAgents(e, d, k) }, .line, .act("Remove") { m.removeEffects(e.id) }]
     }
 
+    /// Ends typing. Without a name it is called what it is.
+    func name(_ e: Effect, _ s: String?) {
+        guard naming == e.id else { return }
+        naming = nil
+        guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), let k = clip, k.effects.contains(where: { $0.id == e.id }), s != k.called(e) else { return }
+        let new = s.isEmpty || s == EffectRegistry.shared[e.type]?.name ? nil : s
+        if new != e.name { model.editEffects(e.id, "Rename Effect") { $0.name = new } }
+    }
+
     private func copyForAgents(_ e: Effect, _ d: EffectDef?, _ k: Clip) {
         guard let p = model.project else { return }
         var t = "In chimeraVFX project \"\(p.id)\""
         if model.compID != p.main { t += ", composition \"\(model.compID)\"" }
-        t += ": clip \"\(k.id)\"\(k.name.isEmpty ? "" : " (\(k.name))"), effect \"\(e.id)\" (type \"\(e.type)\", \(d?.name ?? "unknown")\(e.enabled ? "" : ", switched off"))"
+        t += ": clip \"\(k.id)\"\(k.name.isEmpty ? "" : " (\(k.name))"), effect \"\(e.id)\" (\(e.name.map { "called “\($0)”, " } ?? "")type \"\(e.type)\", \(d?.name ?? "unknown")\(e.enabled ? "" : ", switched off"))"
         let changed = (d?.allParams ?? []).filter { e.params[$0.id] != nil && $0.kind != .look }
         t += changed.isEmpty ? " with its default settings" : " with " + changed.map { s in "\(s.id) \(e.params[s.id]?.isAnimated ?? false ? "animated" : s.describe(e.params[s.id]?.value ?? s.def))" }.joined(separator: ", ")
         let b = AppModel.clipboard

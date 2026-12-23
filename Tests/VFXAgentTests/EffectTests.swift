@@ -360,6 +360,34 @@ import VFXRender
         #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
     }
 
+    /// "name" beside "effect" is what it is called. Lists say so, and commands and expressions find it by that, also after it was renamed.
+    @Test func effectsHaveNames() throws {
+        let b = try Bench.colors()
+        func turned() throws -> Double { let p = try b.project; return Evaluator(project: p, comp: p.mainComp).value(try b.clip("c2"), "rotation", at: 0).number }
+        let r = b.ok(["op": "add_effect", "clip": "c1", "effect": "controls", "name": "Speed", "settings": ["slider": 30]]), id = r.data["effect"]?.text ?? ""
+        #expect(r.message.contains("“Speed” (\(id), Controls)") && r.warnings.isEmpty, "\(r.message) \(r.warnings)")
+        // A second one of the same kind has a number, unless it is called something.
+        let depth = b.ok(["op": "add_effect", "clip": "c1", "effect": "Controls", "called": "Depth"]), plain = b.ok(["op": "add_effect", "clip": "c1", "effect": "Controls"]), second = b.ok(["op": "add_effect", "clip": "c1", "effect": "Controls", "name": "controls"])
+        #expect(depth.warnings.isEmpty && plain.message.contains("Controls (") && second.message.contains("Controls 2 (") && second.warnings.contains { $0.contains("called “Controls 2”") && $0.contains("\"\(id)\"") }, "\(second.message) \(second.warnings)")
+        #expect(b.ok(["op": "get_project"]).message.contains("\(id) “Speed” (Controls)"))
+        b.ok(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "thisComp.layer(\"c1\").effect(\"Speed\")(\"Slider\")"])
+        #expect(try turned() == 30)
+        for (n, command) in [("Speed", ["op": "set_effect", "clip": "c1", "effect": "speed", "settings": ["slider": 45]]), ("Pace", ["op": "set_effect", "clip": "c1", "effect": "Speed", "called": "Pace"]), ("Tempo", ["op": "rename_effect", "clip": "c1", "effect": "Pace", "name": "Tempo"])] as [(String, JSON)] {
+            #expect(b.ok(command).message.contains("“\(n)” (\(id), Controls)"))
+            #expect(try turned() == 45 && b.clip("c1").effects.first?.title == n)
+        }
+        // Its settings are properties by that name, too.
+        b.ok(["op": "animate", "clip": "c1", "property": "Tempo.slider", "from": 0, "to": 90, "start": 0, "end": 2])
+        b.ok(["op": "set", "clip": "c1", "set": ["Controls 2.slider": 7]])
+        #expect(try b.clip("c1").effects.map { $0.params["slider"]?.keys.count ?? 0 } == [2, 0, 0, 0] && b.clip("c1").effects[3].params["slider"]?.value == .number(7))
+        // By its usual name it is one of three. The others keep theirs.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "Depth", "called": "controls"])
+        #expect(try b.clip("c1").effects.map(b.clip("c1").called) == ["Tempo", "Controls 3", "Controls", "Controls 2"])
+        b.no(["op": "set_effect", "clip": "c1", "effect": "Nothing", "settings": ["slider": 1]], "“Tempo” (Controls)")
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": "Tempo"])
+        #expect(try b.clip("c1").effects.count == 3)
+    }
+
     /// Expressions become keyframes that do the same at every frame, as one step.
     @Test func bakesExpressions() throws {
         let b = try Bench.colors()

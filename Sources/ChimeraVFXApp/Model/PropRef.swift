@@ -106,7 +106,7 @@ extension Clip {
     func owner(_ r: PropRef) -> String? {
         switch r.owner {
         case .clip: return nil
-        case .effect(let e): return effect(e).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "Effect"
+        case .effect(let e): return effect(e).map(called) ?? "Effect"
         case .mask(let m): return mask(m)?.name ?? "Mask"
         case .transitionIn: return "Transition In"
         case .transitionOut: return "Transition Out"

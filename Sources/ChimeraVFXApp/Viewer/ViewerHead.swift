@@ -159,7 +159,7 @@ private struct Problem: Identifiable {
             let text = text.prefix(1).uppercased() + text.dropFirst()
             // By clip, or by the effect of a clip.
             if let k = m.comp.clip(id) { return Problem(id: id, name: k.name, text: text, clip: id) }
-            for k in m.comp.clips { if let e = k.effect(id) { return Problem(id: id, name: "\(EffectRegistry.shared[e.type]?.name ?? e.type) on \(k.name)", text: text, clip: k.id) } }
+            for k in m.comp.clips { if let e = k.effect(id) { return Problem(id: id, name: "\(k.called(e)) on \(k.name)", text: text, clip: k.id) } }
             return Problem(id: id, name: m.project?.comps.lazy.compactMap { $0.clip(id)?.name }.first ?? m.comp.name, text: text, clip: nil)
         }
     }

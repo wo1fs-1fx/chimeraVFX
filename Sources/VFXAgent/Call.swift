@@ -38,7 +38,8 @@ final class Call {
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
-            if Easing.key(k) == "name", op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
+            let isName = Easing.key(k) == "name"
+            if isName, op.arg("called") != nil { given["called"] = given["called"] ?? v } else if isName, op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
         }
         // Names that are certain go first, so a guess never takes their place.
         let order = flat.map { (key: $0.key, value: $0.value, rank: op.arg($0.key)?.rank(Easing.key($0.key)) ?? .max) }.sorted { ($0.rank, $0.key) < ($1.rank, $1.key) }

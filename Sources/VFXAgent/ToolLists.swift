@@ -73,8 +73,8 @@ enum ToolLists {
     track: point rotation from to null
     list_effects:
     describe_effect:
-    add_effect: mask
-    set_effect: at mask
+    add_effect: mask called
+    set_effect: at mask called
     remove_effect:
     style: exact
     apply_look: fade glow teal_orange

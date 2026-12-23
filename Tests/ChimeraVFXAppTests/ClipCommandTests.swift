@@ -96,6 +96,68 @@ struct ClipCommandTests {
         #expect(m.unnestable.isEmpty)
     }
 
+    /// What expressions read of other clips, of markers and of the length stays what it is when one of them goes into a nested clip, and when it comes out.
+    @Test func nestingKeepsWhatExpressionsRead() throws {
+        func by(_ code: String) -> Prop { var q = Prop(0); q.expression = code; return q }
+        let m = try ModelBench.open { p in
+            p.mainComp.markers = [Marker(id: "m1", t: 5, name: "Hit")]
+            p.mainComp.clips = [.plain("a", 0, 8), .plain("lead", 3, 8, .shape, lane: 1) { $0.props["rotation"] = Prop(0, keys: [Keyframe(0, 0), Keyframe(4, 90)]) },
+                                .plain("tail", 4, 8, .text, lane: 2) { $0.props["rotation"] = by(#"thisComp.layer("LEAD").rotation.valueAtTime(time - 0.5)"#) },
+                                .plain("mark", 2, 6, .shape, lane: 3) { $0.props["rotation"] = by(#"thisComp.marker.key("Hit").time * 100 + thisComp.duration + time"#) }]
+        }
+        func values() -> [[Double]] {
+            let p = m.project!
+            return ["tail", "mark"].map { id in
+                let c = p.comps.first { $0.clip(id) != nil }!, k = c.clip(id)!, e = Evaluator(project: p, comp: c)
+                return [0.2, 1.5, 3].map { (e.value(k, "rotation", at: $0).number * 1000).rounded() / 1000 }
+            }
+        }
+        let was = values(), clips = m.comp.clips
+        #expect(was[1] == [308.2, 309.5, 311] && was[0][0] > 1 && was[0] == was[0].sorted() && was[0][2] < 90, "\(was)")
+        for ids in [["lead"], ["tail"], ["mark"], ["lead", "tail"], ["tail", "mark"], ["a", "lead", "tail", "mark"]] as [Set<ID>] {
+            m.select(ids); m.nest()
+            let k = try #require(m.clip), inner = try #require(m.project?.comp(k.comp))
+            // Those that only read each other begin at 0 in there.
+            #expect(k.sourceIn == (ids == ["lead", "tail"] ? 0 : k.start) && k.start == clips.filter { ids.contains($0.id) }.map(\.start).min(), "\(ids)")
+            #expect(inner.clips.map(\.start).min() == k.sourceIn && values() == was, "\(ids): \(values())")
+            m.unnest()
+            #expect(values() == was && m.comp.clips.map(\.start).sorted() == clips.map(\.start).sorted() && m.project!.comps.count == 1, "\(ids)")
+            m.undo(); m.undo()
+            #expect(m.comp.clips == clips)
+        }
+    }
+
+    /// An effect gets a name of its own from its card. Rows, menus and expressions go by it.
+    @Test func effectsCanBeRenamed() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 4) { $0.effects = [Effect(id: "e1", type: "controls", params: ["slider": Prop(30)]), Effect(id: "e2", type: "controls", params: ["slider": Prop(40)])] },
+                                .plain("b", 0, 4, .text, lane: 1) { var q = Prop(0); q.expression = #"thisComp.layer("A").effect("Controls 2")("Slider")"#; $0.props["rotation"] = q }]
+        }
+        let desk = Desk(m), r = PropRef("a", "slider", .effect("e2"))
+        func choose(_ t: String) throws { try #require(desk.menu(effect: "e2").first { $0.title == t }?.run)() }
+        func title() -> String { m.comp.clip("a")!.title(r) }
+        func turned() -> Double { m.evaluator.value(m.comp.clip("b")!, "rotation", at: 0).number }
+        func effect() -> Effect { m.comp.clip("a")!.effects[1] }
+        m.select("a")
+        #expect(title() == "Controls 2 · Slider" && turned() == 40 && !desk.menu(effect: "e2").contains { $0.title == "Usual Name" })
+        try choose("Rename")
+        #expect(desk.naming == "e2")
+        desk.name(effect(), "  Bounce ")
+        #expect(desk.naming == nil && title() == "Bounce · Slider" && turned() == 40)
+        #expect(m.comp.clip("b")?.props["rotation"]?.expression == #"thisComp.layer("A").effect("Bounce")("Slider")"#)
+        // Given up, and typed as it was: that is no step.
+        let steps = m.done.count
+        for s in [nil, "Bounce"] as [String?] { try choose("Rename"); desk.name(effect(), s) }
+        #expect(m.done.count == steps && title() == "Bounce · Slider")
+        try choose("Usual Name")
+        #expect(effect().name == nil && title() == "Controls 2 · Slider" && turned() == 40)
+        m.undo(); m.undo()
+        #expect(effect().name == nil && m.comp.clip("b")?.props["rotation"]?.expression == #"thisComp.layer("A").effect("Controls 2")("Slider")"#)
+        // What is typed when another project is opened is given up.
+        try choose("Rename")
+        #expect(desk.naming == "e2")
+    }
+
     /// What lay outside of the part that was shown is gone. Nothing follows it any more, and what wasn't to be seen because of it still isn't.
     @Test func unnestingAPart() throws {
         let m = try ModelBench.open { p in

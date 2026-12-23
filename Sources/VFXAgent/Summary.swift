@@ -30,6 +30,16 @@ extension MediaItem {
 
 /// How things are written in answers: short, and in words people and small models read easily.
 enum Show {
+    /// An effect in a list: "e5 Glow", "e7 Glow 2", and "e8 “Bounce” (Controls)" for one with a name of its own.
+    static func effect(_ e: Effect, _ k: Clip) -> String { let n = names(e, k); return n.kind.map { "\(e.id) “\(n.name)” (\($0))" } ?? "\(e.id) \(n.name)" }
+    /// And in a sentence: "Glow (e5)", "“Bounce” (e8, Controls)".
+    static func named(_ e: Effect, _ k: Clip) -> String { let n = names(e, k); return n.kind.map { "“\(n.name)” (\(e.id), \($0))" } ?? "\(n.name) (\(e.id))" }
+    /// What it is called on this clip, and what it is, when that doesn't say so.
+    private static func names(_ e: Effect, _ k: Clip) -> (name: String, kind: String?) {
+        let own = k.called(e), plain = EffectRegistry.shared[e.type]?.name ?? e.type
+        return (own, own == plain || own.hasPrefix(plain + " ") && Int(own.dropFirst(plain.count + 1)) != nil ? nil : plain)
+    }
+
     /// Names are quoted in answers, and strangers' files have some that are as long as a book: of those the beginning has to do.
     static func brief(_ s: String) -> String {
         guard s.utf8.count > 5000 else { return s }
@@ -148,7 +158,7 @@ enum Show {
     static func extras(_ c: Clip, _ comp: Comp, full: Bool = false) -> String {
         var out: [String] = [], flags: [String] = []
         let fx = c.effects.map { e -> String in
-            let d = EffectRegistry.shared[e.type], n = "\(e.id) \(d?.name ?? e.type)\(e.enabled ? "" : " (off)")"
+            let d = EffectRegistry.shared[e.type], n = "\(effect(e, c))\(e.enabled ? "" : " (off)")"
             guard full, let d, !e.params.isEmpty else { return n }
             return n + ": " + e.params.sorted { $0.key < $1.key }.compactMap { k, p in d.param(k).map { s in "\(k) \(prop(p, s))" } }.joined(separator: ", ")
         }

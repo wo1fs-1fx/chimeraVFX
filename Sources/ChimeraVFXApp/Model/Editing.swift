@@ -665,14 +665,17 @@ extension AppModel {
             let down = list.contains { $0.lane >= 0 } ? max(0, base) : base, open = list.map(\.lane).filter { !c.lane($0).hidden && !c.lane($0).muted }
             // (On the magnetic lane the others make room.)
             let from = onMain ? 0 : open.max() ?? list.map(\.lane).max()!, lane = onMain && c.magnetic ? 0 : Timeline.freeLane(from: from, a, b, in: c, down: from < 0, except: ids)
-            inner.clips = list.map { var k = $0; k.start -= a; k.lane -= down; return k }
+            // They begin at 0 in there, unless something goes by when they are.
+            let zero = Timeline.needClock(ids, in: id, p) ? 0 : a
+            inner.clips = list.map { var k = $0; k.start -= zero; k.lane -= down; return k }
             inner.lanes = Timeline.lanes(for: list, down: down, on: lane, in: c)
             var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: lane, start: a, duration: b - a)
+            k.sourceIn = a - zero
             // The main lane stays magnetic when that moves nothing, and transitions to clips that aren't in it stay outside.
             let row = Timeline.lane(0, of: inner), starts = [0] + row.map(\.end)
             inner.magnetic = c.magnetic && onMain && zip(row, starts).allSatisfy { abs($0.start - $1) < c.frame / 2 }
-            if onMain, let f = row.first, f.start < c.frame / 2, let i = inner.index(f.id) { k.transitionIn = f.transitionIn; inner.clips[i].transitionIn = nil }
-            if onMain, let l = row.last, l.end > b - a - c.frame / 2, let i = inner.index(l.id) { k.transitionOut = l.transitionOut; inner.clips[i].transitionOut = nil }
+            if onMain, let f = row.first, f.start < a - zero + c.frame / 2, let i = inner.index(f.id) { k.transitionIn = f.transitionIn; inner.clips[i].transitionIn = nil }
+            if onMain, let l = row.last, l.end > b - zero - c.frame / 2, let i = inner.index(l.id) { k.transitionOut = l.transitionOut; inner.clips[i].transitionOut = nil }
             // Nobody can follow, or show through, a clip in another composition.
             let rest = Set(c.clips.map(\.id)).subtracting(ids)
             alone = c.clips.filter { k in let gone = ids.contains(k.id) ? rest : ids; return k.parent.map(gone.contains) ?? false || k.matte.map { gone.contains($0.clip) } ?? false }

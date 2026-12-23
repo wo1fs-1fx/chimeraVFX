@@ -144,7 +144,9 @@ struct ClipPainter {
     /// before the name: that gives way to them. `r` is the clip's `bar`.
     static func badges(_ b: Block, _ r: CGRect, in scene: LaneScene, view: CGRect) -> (signs: [Sign], symbol: Bool) {
         let lost: [Block.Badge] = scene.isLost(b.clip) ? [.lost] : [], lane = scene.comp.lane(b.clip.lane)
-        let badges = lost + (lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []) + (b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []) + b.badges
+        let locked: [Block.Badge] = lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []
+        let matte: [Block.Badge] = b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []
+        let badges = lost + locked + matte + b.badges
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view), symbol = b.symbol != nil && end - start > 40
         guard !badges.isEmpty else { return ([], symbol) }
         let name = b.title.width

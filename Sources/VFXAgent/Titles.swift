@@ -117,7 +117,7 @@ enum Titles {
 
     /// What somebody added to a part of it.
     private static func marks(_ k: Clip) -> String {
-        let fx = k.effects.map { "\($0.id) \(EffectRegistry.shared[$0.type]?.name ?? $0.type)\($0.enabled ? "" : " (off)")" }
+        let fx = k.effects.map { "\(Show.effect($0, k))\($0.enabled ? "" : " (off)")" }
         return (fx.isEmpty ? "" : " [effects: \(fx.joined(separator: ", "))]") + (k.enabled ? "" : " {switched off}") + (k.locked ? " {locked}" : "")
     }
 

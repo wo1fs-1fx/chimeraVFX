@@ -121,6 +121,8 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
     public var id: ID
     /// An `EffectDef.id`.
     public var type: String
+    /// What it is called, when that isn't what it is in the library. Expressions find it by that.
+    public var name: String?
     public var enabled: Bool
     public var params: [String: Prop]
     /// Only inside this mask of the clip.
@@ -141,11 +143,12 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
         return e
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, type, enabled, params, mask, ahead, seed }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, type, name, enabled, params, mask, ahead, seed }
     /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
         self.init(id: f.opt(ID.self, .id) ?? "", type: type, enabled: f.opt(Bool.self, .enabled) ?? true, params: f.props(.params) { def?.param($0) }, mask: f.opt(ID.self, .mask))
+        name = f.opt(String.self, .name).flatMap { $0.isEmpty ? nil : $0 }
         ahead = f.opt(Double.self, .ahead)?.asTime ?? 0
         seed = f.opt(ID.self, .seed)
     }
@@ -154,6 +157,7 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(type, forKey: .type)
+        try c.encodeIfPresent(name, forKey: .name)
         if !enabled { try c.encode(false, forKey: .enabled) }
         if !params.isEmpty { try c.encode(params, forKey: .params) }
         try c.encodeIfPresent(mask, forKey: .mask)

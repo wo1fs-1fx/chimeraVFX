@@ -161,13 +161,13 @@ private struct ProjectName: View {
 
 /// A name while it is typed. Whatever ends typing, except for Escape, takes it over at once: closing the project or quitting doesn't lose it.
 struct NameLine: View {
-    private let font: NSFont, align: NSTextAlignment
+    private let font: NSFont, align: NSTextAlignment, prompt: String
     private let done: (String?) -> Void
     @State private var text: String
-    init(_ name: String, _ font: NSFont, align: NSTextAlignment = .left, done: @escaping (String?) -> Void) { self.font = font; self.align = align; self.done = done; _text = State(initialValue: name) }
+    init(_ name: String, _ font: NSFont, align: NSTextAlignment = .left, prompt: String = "", done: @escaping (String?) -> Void) { self.font = font; self.align = align; self.prompt = prompt; self.done = done; _text = State(initialValue: name) }
 
     var body: some View {
-        TypeLine(text: $text, font: font, align: align) { how in done(how == .escape ? nil : text) }.fixedSize(horizontal: false, vertical: true).accessibilityLabel("Name")
+        TypeLine(text: $text, font: font, align: align, prompt: prompt) { how in done(how == .escape ? nil : text) }.fixedSize(horizontal: false, vertical: true).accessibilityLabel("Name")
     }
 }
 

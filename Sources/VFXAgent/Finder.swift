@@ -504,10 +504,13 @@ final class Finder {
 
     private static func isColor(_ v: JSON?) -> Bool { v.map { Read.number($0) == nil && Read.color($0) != nil } ?? false }
 
-    /// An effect of a clip by its id, type or name.
+    /// An effect of a clip by its id, by what it is called there, or by its type.
     static func effect(_ s: String, _ c: Clip) -> Effect? {
         let k = Easing.key(s)
         if let e = c.effects.first(where: { $0.id == s || $0.id == s.lowercased() }) { return e }
+        // "Bounce", which somebody called it, and "Glow 2".
+        let names = c.effectNames
+        if let e = c.effects.first(where: { e in names[e.id].map { Easing.key($0) == k && (e.name != nil || $0 != e.title) } ?? false }) { return e }
         // The one added last is the one people talk about.
         if let e = c.effects.last(where: { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }

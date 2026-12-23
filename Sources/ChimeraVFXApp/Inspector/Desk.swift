@@ -61,7 +61,7 @@ final class Desk {
     private func meet(_ id: ID?) {
         guard id != home else { return }
         home = id
-        folded = []; expressions = []; curves = [:]; unusual = []; explained = []
+        folded = []; expressions = []; curves = [:]; unusual = []; explained = []; naming = nil
     }
 
     /// Where the panel is in the window, from its top left.
@@ -192,6 +192,8 @@ final class Desk {
     var unusual: Set<PropRef> = []
     /// Effects that tell what they do.
     var explained: Set<ID> = []
+    /// The effect whose name is being typed.
+    var naming: ID?
     /// The clip whose picture is being made for ChimeraFX Studio.
     var grading: ID?
     /// Draws clips by themselves, away from the main thread.

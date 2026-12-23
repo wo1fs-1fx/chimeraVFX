@@ -38,7 +38,7 @@ extension Guide {
     - opacity: `comp("Main").layer("Card").opacity` reads a clip of any composition
 
     ## One slider for many
-    add_effect "Controls" puts a slider, an angle, a checkbox, a color and a point on a clip. It shows nothing; expressions read it, and one keyframe on it moves them all. Settings of any other effect are read in the same way.
+    add_effect "Controls" puts a slider, an angle, a checkbox, a color and a point on a clip. It shows nothing; expressions read it, and one keyframe on it moves them all. Settings of any other effect are read in the same way. The second Controls of a clip is effect("Controls 2"); with "called": "Speed" it is effect("Speed"). Expressions go on reading a clip or an effect that gets another name.
     - rotation: `thisComp.layer("Card").effect("Controls")("Slider") * index`
     - position: `value + thisComp.layer("Card").effect("Controls")("Point")`
     - fill: `thisComp.layer("Card").effect("Controls")("Color")`

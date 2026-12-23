@@ -165,11 +165,11 @@ extension Desk {
         var out: [Menus.Item] = []
         for c in model.comp.clips {
             let own = c.id == clip?.id, held = c.effects.filter { EffectRegistry.shared[$0.type]?.onlyHolds ?? false }
-            for (i, e) in held.enumerated() {
+            for e in held {
                 guard let d = EffectRegistry.shared[e.type] else { continue }
-                let name = d.name + (i > 0 ? " \(i + 1)" : "")
+                let name = c.called(e), code = name.contains("\"") || name.contains("\\") ? e.id : name
                 for p in d.params where p.kind == s.kind || [p.kind, s.kind].allSatisfy({ $0 == .number || $0 == .angle }) {
-                    out.append(use((own ? "" : (c.name.isEmpty ? c.id : c.name) + ": ") + name + ", " + p.name, (own ? "" : "thisComp.layer(\"\(called(c))\").") + "effect(\"\(name)\")(\"\(p.name)\")"))
+                    out.append(use((own ? "" : (c.name.isEmpty ? c.id : c.name) + ": ") + name + ", " + p.name, (own ? "" : "thisComp.layer(\"\(called(c))\").") + "effect(\"\(code)\")(\"\(p.name)\")"))
                 }
             }
         }
@@ -308,7 +308,7 @@ extension Desk {
         if !k.name.isEmpty { t += " (\(k.name))" }
         switch r.ref.owner {
         case .clip: break
-        case .effect(let e): t += ", effect \"\(e)\" (\(k.effect(e).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "unknown"))"
+        case .effect(let e): t += ", effect \"\(e)\" (\(k.effect(e).map(k.called) ?? "unknown"))"
         case .mask(let m): t += ", mask \"\(m)\" (\(k.mask(m)?.name ?? "Mask"))"
         case .transitionIn: t += ", its transition at the start"
         case .transitionOut: t += ", its transition at the end"
