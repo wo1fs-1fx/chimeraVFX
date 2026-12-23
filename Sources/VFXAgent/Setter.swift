@@ -30,22 +30,18 @@ struct Setter {
         // Several go to a lane together. One by one the main lane would close up behind each that leaves it and take along what is above it by then, and
         // each would go in front of the one before it, every time anew.
         func isLane(_ s: (name: String, value: JSON)) -> Bool { ["lane", "track", "layer"].contains(Easing.key(s.name)) }
-        var order = ids, gone: Set<ID> = []
-        if ids.count > 1, let c = before, let i = all.firstIndex(where: isLane), let n = Setter.lane(all[i].value, c, own: Set(ids).union(Edits.partners(Set(ids), c))) {
+        var order = ids, gone: Set<ID> = [], went = 0
+        // (Beside a new start the lane is a part of that.)
+        if ids.count > 1, let c = before, let i = all.firstIndex(where: { isLane($0) || $0.value["lane"] != nil }), case let goal = all[i].value["lane"] ?? all[i].value, let n = Setter.lane(goal, c, own: Set(ids).union(Edits.partners(Set(ids), c))) {
             // (Those that are in front of all others already stay there.)
-            if n != Setter.lane(all[i].value, c) { all.remove(at: i) } else { all[i].value = .num(n) }
+            if let place = all[i].value.object { all[i].value = .object(place.merging(["lane": .num(n)]) { $1 }) } else if n != Setter.lane(goal, c) { all.remove(at: i) } else { all[i].value = .num(n) }
             let row = n == 0 ? [] : Timeline.lane(0, of: c).filter { ids.contains($0.id) && Titles.parts($0.id, c).isEmpty }
             if row.count > 1 {
                 try Finder.open(n, c, p)
-                gone = Set(row.map(\.id))
+                (gone, went) = (Set(row.map(\.id)), n)
                 Timeline.move(gone.union(Edits.partners(gone, c).subtracting(ids)), by: 0, lanes: n, comp: comp, in: &p)
-                // (Pictures go under the words of that lane, like one alone.)
-                if n > 0, let c = p.comp(comp), row.contains(where: { k in c.clip(k.id).map { $0.lane > n && Check.hides($0, at: $0.start + $0.duration / 2, p, c) } ?? false }) { Spot.slideUnder(row.map(\.id), from: n, call, comp, in: &p) }
-                for k in row {
-                    guard let now = p.comp(comp)?.clip(k.id) else { continue }
-                    if now.lane != n { call.warn(Setter.missed(n, now)) }
-                    out.append((k.id, ["moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([k.id], c).subtracting(ids)))"]))
-                }
+                // (Pictures go under the words of that lane, like one alone. In front of all others they are meant to lie over the words, too.)
+                if n < Edits.top(c) { Spot.settle(row, up: n, call, comp, in: &p) }
             }
             // (What lay in front of another one still does.)
             func height(_ id: ID) -> Int { (c.clip(id)?.lane ?? 0) * (n < 0 ? -1 : 1) }
@@ -93,6 +89,10 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
+            if gone.contains(id), !changes.contains(where: { $0.hasPrefix("moved to ") }), let c = p.comp(comp), let now = c.clip(id) {
+                if now.lane != went { call.warn(Setter.missed(went, now)) }
+                changes.insert("moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([id], c).subtracting(ids)))", at: 0)
+            }
             if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.playsVideo(in: p), k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
                 call.warn("\(k.label) \(k.kind == .comp ? "plays its own frames" : "shows a frame of its own every time") at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
             }
@@ -824,7 +824,8 @@ struct Setter {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
-        if k.lane == 0 || lane ?? k.lane <= k.lane { Spot.settle(k, on: lane, call, comp, in: &p) }
+        // (In front of all others it is meant to lie over the words, too.)
+        if k.lane == 0 || lane ?? k.lane <= k.lane, lane ?? 0 < Edits.top(c) { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, k.lane != 0 || at != k.start { call.due[k.id] = at }
