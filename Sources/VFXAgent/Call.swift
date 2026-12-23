@@ -122,10 +122,10 @@ final class Call {
         }
     }
 
-    /// “Golden hour at 40 percent” and “40% golden hour” in the place of a name are “golden hour 40%”.
+    /// “Golden hour at 40 percent” and “40% golden hour” in the place of a name are “golden hour 40%”. (A file is called what it is called.)
     static func percents(_ j: JSON) -> JSON {
         if let a = j.array { return .array(a.map(percents)) }
-        guard case .string(let s) = j, s.range(of: #"(?i)\d\s*(%|percent|per cent|pct)"#, options: .regularExpression) != nil else { return j }
+        guard case .string(let s) = j, !"/~".contains(s.prefix(1)), !s.lowercased().hasSuffix(".cube"), s.range(of: #"(?i)\d\s*(%|percent|per cent|pct)"#, options: .regularExpression) != nil else { return j }
         return .string(s.replacingOccurrences(of: #"(?i)(\d)\s*(percent|per cent|pct)\b"#, with: "$1%", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\s+(at|with|by)\s+(\d+(\.\d+)?\s*%)"#, with: " $2", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)^\s*(\d+(\.\d+)?\s*%)\s+(of\s+)?([^,;%]+?)\s*$"#, with: "$4 $1", options: .regularExpression))

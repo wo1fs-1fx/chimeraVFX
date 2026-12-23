@@ -1856,6 +1856,11 @@ public enum Effects {
         }
         if u.object != nil || u.array != nil {
             let whole: JSON = u.array.map { ["format": "chimerafx.look", "version": 2, "name": "Look", "passes": [["name": "Base", "tools": .array($0)]]] } ?? u
+            // {"name": "Teal Punch", "strength": 50} is a look by its name, and how much of it. (With values it is one of its own that is called so.)
+            if let n = whole["name"]?.text, case let o = (whole.object ?? [:]).filter({ $0.key != "name" }), o.keys.allSatisfy({ ["strength", "amount", "intensity"].contains(Easing.key($0)) }) {
+                let l = try look(named: .string(n), note: note)
+                return o.isEmpty ? l : (try ChimeraFX.build(from: .object(try described(["look": .string(l.name), "name": .string(l.name), "strength": o.first?.value ?? 100], note))), l.name)
+            }
             // {"exposure": 10, "grain": 20} in “look” is a description, not a look.
             if whole["passes"] == nil, whole["tools"] == nil { return (try ChimeraFX.build(from: .object(try described(whole.object ?? [:], note))), whole["name"]?.text ?? "Grade") }
             let c = try ChimeraFX.check(whole.string())

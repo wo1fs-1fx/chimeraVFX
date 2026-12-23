@@ -388,6 +388,9 @@ import VFXRender
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")
         // Named alone, a title is graded too.
         b.ok(["op": "apply_look", "clip": "c4", "look": ["exposure": 10, "grain": 20]])
+        // A name and how much of it is that look, and not an empty one that is called so.
+        let half = b.ok(["op": "apply_look", "clip": "c4", "look": ["name": "teal punch", "strength": 50]]).message
+        #expect(half.contains("has the look “Teal Punch”: Teal & Orange") && half.contains(" at 50%"), "\(half)")
     }
 
     /// More light after a look took the look away again, and "a bit warmer" did, too.
