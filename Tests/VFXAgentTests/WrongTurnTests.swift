@@ -682,7 +682,7 @@ import VFXRender
         #expect(b.k("c5").effects.map(\.type) == ["chimeraFX", "vhs"])
         b.no(["op": "apply_look", "clip": "c5", "effects": ["Golden Reel", "Honey Hour", "vhs"]], "A clip has one look", #"apply_look {"clip": "c5", "look": "Golden Reel"} or apply_look {"clip": "c5", "look": "Honey Hour"}"#)
         b.no(["op": "apply_look", "clip": "c5", "look": "Silver", "effect": "blorp"], "There is no effect “blorp”")
-        #expect(b.k("c5").effects.compactMap(Effects.lookName) == ["Honey Hour"])
+        #expect(b.k("c5").effects.compactMap { Show.look($0) } == ["Honey Hour"])
         b.no(["op": "apply_look", "clip": "c5", "effect": "chimeraFX"], "which “look”")
     }
 
