@@ -484,7 +484,10 @@ enum Words {
 
     /// The title design that is usually meant by a word like "lower third".
     static func title(_ word: String) -> TitlePreset? {
-        pick(word, PresetRegistry.shared.titles, titlesByWord, \.id, \.name, \.tags, ["title", "text", "caption", "captions", "design", "style", "template"]) ?? PresetRegistry.shared.title(word)
+        pick(word, PresetRegistry.shared.titles, titlesByWord, \.id, \.name, \.tags, ["title", "text", "caption", "captions", "design", "style", "template"]) ?? PresetRegistry.shared.title(word).flatMap { t in
+            // “Rome” stands in “Chrome Y2K”, and isn't meant by it.
+            Op.words(t.name).contains { w in Op.words(word).first.map(w.hasPrefix) ?? false } ? t : nil
+        }
     }
 
     /// The same for captions: their own designs go first.

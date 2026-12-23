@@ -312,6 +312,34 @@ import VFXCore
         b.no(["op": "add_title", "title": "lower third"], "What should it say?")
     }
 
+    /// "style": "bold" beside a design took its place, and the name of the design was written on the picture.
+    @Test func aStyleBesideATitle() throws {
+        let b = try bench()
+        func made(_ j: [String: JSON]) throws -> (design: String, texts: [String], notes: [String]) {
+            let r = b.ok(.object(j.merging(["op": "add_title", "at": 1]) { a, _ in a }))
+            defer { b.ok(["op": "undo"]) }
+            return (r.message.components(separatedBy: "“")[1].components(separatedBy: "”")[0], try r.clips.map { try b.clip($0) }.filter { $0.kind == .text }.map { $0.prop("text").value.text }, r.warnings)
+        }
+        for (name, word) in [("style", "bold"), ("type", "modern"), ("preset", "elegant"), ("template", "simple")] {
+            let m = try made(["title": "Lower Third", "texts": ["Ada", "Mathematician"], name: .string(word)])
+            #expect(m.design == "Clean Line" && m.texts == ["Ada", "Mathematician"] && m.notes == ["“\(name)” means the same as “title”, which was given too, so it was ignored."], "\(m)")
+        }
+        let two = try made(["title": "Lower Third", "name": "Ada", "role": "Mathematician", "style": "Neon Sign"])
+        #expect(two.design == "Clean Line" && two.texts == ["Ada", "Mathematician"] && two.notes.count == 1 && two.notes[0].contains("If the design Neon Sign was meant: undo, then add_title {\"title\": \"Neon Sign\", \"texts\": [\"Ada\", \"Mathematician\"]"), "\(two)")
+        // What is no design is the first line, before those in “texts”.
+        for texts: JSON in [["Mathematician"], "Mathematician", [["text": "Mathematician"]], ["Role": "Mathematician"]] {
+            let m = try made(["title": "Ada Lovelace", "texts": texts, "style": "lower third"])
+            #expect(m.design == "Clean Line" && m.texts == ["Ada Lovelace", "Mathematician"] && m.notes.isEmpty, "\(texts) \(m)")
+        }
+        #expect(try made(["title": "Rome", "texts": ["Summer 2024"], "style": "modern"]).texts == ["Rome", "Summer 2024"])
+        #expect(try made(["title": "The End", "style": "cinematic"]).texts == ["The End"])
+        // Words with no place left are told by themselves, not by a name that nobody sent.
+        #expect(try made(["title": "Speaker intro", "texts": ["Name": "Ada", "Role": "Poet"], "style": "lower third"]).notes == ["Every field of “Clean Line” has its words already, so “Speaker intro” was left out."])
+        // The name of a design is nothing to show.
+        b.no(["op": "add_title", "title": "Neon Sign", "style": "bold"], "What should it say?", "\"title\": \"Neon Sign\"")
+        #expect(try made(["title": "Countdown", "style": "bold"]).design == "Countdown")
+    }
+
     @Test func captionsAsManyToolsWriteThem() throws {
         let b = try bench()
         let r = b.ok(["op": "add_captions", "captions": [["start": 0, "end": 1.5, "text": "One"], ["start_time": 1.5, "end_time": "0:03", "content": "Two"], ["timestamp": [3.2, 4], "text": " Three"], ["start_ms": 4500, "duration": 1, "text": "Four"], [6, 7, "Five"]]])
