@@ -609,9 +609,9 @@ final class Draft {
 
     func add(_ p: Project) { entries[p.id] = Entry(base: nil, now: p, empty: p); made.append(p.id) }
 
-    /// Whether it makes or changes a project, and whether undo finds something to take back then.
+    /// Whether it makes or changes a project, and in which ones undo finds something to take back then.
     var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
-    var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
+    var undoable: [ID] { entries.filter { _, e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) }.keys.sorted() }
     /// The project it was sent for, or when only others were changed, one of them: that is where undo takes it back.
     func about(_ id: ID?) -> ID? { let l = entries.filter { $0.value.base != $0.value.now }.keys.sorted(); return l.isEmpty || l.contains(id ?? "") ? id : l[0] }
 
