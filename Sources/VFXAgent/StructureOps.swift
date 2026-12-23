@@ -249,9 +249,10 @@ enum Structure {
         let more = call.takeRest()
         let (ids, comp, new, gone): ([ID], ID, Project, Int) = try call.edit { p in
             Speech.remember(known, in: &p)
-            let f = try call.finder(p), old = replace ? Set(f.comp.clips.filter { $0.notes == note }.map(\.id)) : [], gone = old.count
-            if gone > 0 { Timeline.remove(old, comp: f.comp.id, in: &p) }
-            guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p, gone), "") }
+            // (Their times can be those of a clip in a group.)
+            let at = before.comp.id, old = replace ? Set(p.comp(at)?.clips.filter { $0.notes == note }.map(\.id) ?? []) : [], gone = old.count
+            if gone > 0 { Timeline.remove(old, comp: at, in: &p) }
+            guard let c = p.comp(at), let first = list.first, let last = list.last else { return (([], at, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
             var lane = Edits.front(first.start, last.end, p, c)
             while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked || c.lane(lane).hidden { lane += 1 }

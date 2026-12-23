@@ -482,6 +482,11 @@ struct StyleTests {
         let less = style("less snow"), no = style("no snow")
         #expect(try snow().map(\.amount).sorted() == [33, 40] && less.all.contains(#"To unlock it: set {"clip": "\#(id)", "set": {"locked": false}}"#), "\(less.all)")
         #expect(no.all.contains(#""locked": false}}, then delete_clips {"clip": ""#) && two.allSatisfy { no.all.contains($0.id) }, "\(no.all)")
+        // Over a clip in a group it is in there, and named like any other.
+        b.ok(["op": "group", "clip": "c2, c3", "name": "Middle"])
+        let in3 = b.ok(["op": "style", "clip": "c3", "style": "rain, warm"]), rain = try #require(b.project.comps.last?.clips.first { $0.effects.first?.type == "rain" })
+        #expect(rain.start == 2 && rain.end == 4 && in3.message.hasSuffix(" and \(rain.id) “Rain”."), "\(in3.all)")
+        #expect(b.ok(["op": "style", "clip": "c3", "style": "rain"]).message.hasPrefix("Nothing was changed: c3 “Solid” has all of that already"))
     }
 
     /// A song has no picture for a tape. There the same word is a sound.

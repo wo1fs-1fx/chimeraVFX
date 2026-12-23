@@ -1611,7 +1611,8 @@ enum Style {
             var o = more
             o["op"] = .string(op)
             if !to.isEmpty { o["clip"] = to.count == 1 ? .string(to[0].id) : .list(to.map(\.id)) }
-            if let c = call["comp"] { o["comp"] = c }
+            // (What has no clip to go by has to know which group these are in.)
+            if to.isEmpty, f.comp.id != f.project.main { o["comp"] = .string(f.comp.id) } else if let c = call["comp"] { o["comp"] = c }
             ops.append(.object(o))
         }
 

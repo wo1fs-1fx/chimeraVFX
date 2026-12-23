@@ -501,24 +501,25 @@ public enum Effects {
         guard b > a, a > f.comp.frame || b < k.duration - f.comp.frame else { return nil }
         // Right over the clip, so that titles above it stay as they are.
         let lane = Timeline.isFree(k.lane + 1, k.start + a, k.start + b, in: f.comp) ? k.lane + 1 : nil
-        return over(list[0], settings, preset, k.start + a, k.start + b, lane: lane, call, "An effect lasts as long as its clip. For \(Show.span(k.start + a, k.start + b)) it is an adjustment clip over \(k.id).")
+        return over(list[0], settings, preset, k.start + a, k.start + b, lane: lane, f, call, "An effect lasts as long as its clip. For \(Show.span(k.start + a, k.start + b)) it is an adjustment clip over \(k.id).")
     }
 
     /// Bars and the display of a camera belong to the whole picture: on every clip they would move along with it, and cut off its texts.
     private static func whole(_ list: [Wanted], _ settings: [String: JSON], _ preset: String?, _ call: Call) throws -> Detour? {
         guard list.count == 1, let d = Words.known(list[0].name, [.filter]), ["cinemaBars", "viewfinder"].contains(d.id), !call.has("mask"), case let f = try call.finder(try call.project()), case let on = try f.editable().filter(\.kind.isVisual), on.count > 1 else { return nil }
         let a = on.map(\.start).min() ?? 0, b = on.map(\.end).max() ?? 0
-        return over(list[0], settings, preset, a, b, lane: nil, call, "“\(d.name)” belongs to the whole picture, so it lies over these \(on.count) clips once, as an adjustment clip.")
+        return over(list[0], settings, preset, a, b, lane: nil, f, call, "“\(d.name)” belongs to the whole picture, so it lies over these \(on.count) clips once, as an adjustment clip.")
     }
 
     /// The same effect as an adjustment clip over a stretch of the timeline.
-    private static func over(_ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ a: Double, _ b: Double, lane: Int?, _ call: Call, _ note: String) -> Detour? {
+    private static func over(_ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ a: Double, _ b: Double, lane: Int?, _ f: Finder, _ call: Call, _ note: String) -> Detour? {
         var one: [String: JSON] = ["type": .string(w.name), "settings": .object(w.settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a })]
         if let n = w.preset ?? preset { one["preset"] = .string(n) }
         for n in call.rest.keys { _ = call.takeRest { $0 == n } }
         for n in ["settings", "preset", "effect", "except"] { call.forget(n) }
         var more: [String: JSON] = ["effect": .object(one), "at": .number(a.tidy), "duration": .number((b - a).tidy)]
         if let lane { more["lane"] = .num(lane) }
+        if f.comp.id != f.project.main { more["comp"] = .string(f.comp.id) }
         return call.handed(to: "add_adjustment", without: "clip", more, note)
     }
 
@@ -761,7 +762,7 @@ public enum Effects {
             if let x = moved(d, as: d.id, named: list[0].name, own.merging(beside) { a, _ in a }, list[0].preset ?? preset, on: on, call) { throw x }
         }
         if let d = try part(list, settings, preset, call) ?? whole(list, settings, preset, call) { throw d }
-        let on = try call.finder(try call.project()).editable(), mask = try call.text("mask"), called = try call.text("called")
+        let finder = try call.finder(try call.project()), on = try finder.editable(), mask = try call.text("mask"), called = try call.text("called")
         if list.count > 1, let called { call.warn("“called” names one effect, and these are \(list.count), so “\(called)” was ignored.") }
         // One name is one effect for all of them, and "grain" is for the pictures when there are any.
         let first = on.first { $0.kind.isVisual } ?? on.first
@@ -769,7 +770,7 @@ public enum Effects {
             // A clip of one color shows the picture of a generator; over others it lies as a clip of its own.
             if on.allSatisfy({ $0.kind == .solid }) { kinds.insert(.generator) }
             do { _ = try def(list[0].name, kinds, "effect", over: first) } catch let e as Elsewhere {
-                if e.place.command == "add_generator" { throw over(on, e.place, list[0], settings.merging(call.rest) { a, _ in a }, preset, call) }
+                if e.place.command == "add_generator" { throw over(on, finder, e.place, list[0], settings.merging(call.rest) { a, _ in a }, preset, call) }
                 if let d = handed(over: e.place, list[0].settings.merging(settings) { a, _ in a }, list[0].preset ?? preset, call) { throw d }
                 throw CommandError(e.description)
             } catch let e as CommandError where on.count > 1 && !["freeze_frame", first?.label ?? ""].contains(where: e.message.contains) && (isAll(call) || on.allSatisfy { $0.kind == first?.kind }) {
@@ -1218,12 +1219,12 @@ public enum Effects {
     }
 
     /// A generator over clips, for as long as they last.
-    private static func over(_ on: [Clip], _ g: Words.Place, _ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ call: Call) -> Detour {
-        let a = on.map(\.start).min() ?? 0, b = on.map(\.end).max() ?? a
-        var args: [String: JSON] = ["generator": .string(g.said), "settings": .object(w.settings.merging(settings) { x, _ in x }), "at": .number(a), "duration": .number(b - a), "lane": .num((on.map(\.lane).max() ?? 0) + 1), "comp": call["comp"] ?? .null]
+    private static func over(_ on: [Clip], _ f: Finder, _ g: Words.Place, _ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ call: Call) -> Detour {
+        let a = on.map(\.start).min() ?? 0, b = on.map(\.end).max() ?? a, group = f.comp.id == f.project.main ? nil : f.comp
+        var args: [String: JSON] = ["generator": .string(g.said), "settings": .object(w.settings.merging(settings) { x, _ in x }), "at": .number(a), "duration": .number(b - a), "lane": .num((on.map(\.lane).max() ?? 0) + 1), "comp": .str(group?.id)]
         args["project"] = (try? call.projectID()).map { .string($0) }
         args["preset"] = .str(w.preset ?? preset)
-        return Detour(op: Op.find("add_generator") ?? call.op, args: args, note: "“\(g.name)” is a generator: it makes a picture of its own, so it is a clip that lies over \(Finder.some(on, 4)).")
+        return Detour(op: Op.find("add_generator") ?? call.op, args: args, note: "“\(g.name)” is a generator: it makes a picture of its own, so it is a clip that lies over \(Finder.some(on, 4))\(group.map { " in the group “\($0.name)”" } ?? "").")
     }
 
     /// The call for the command that puts such a thing in place, with all that was said beside its name.

@@ -127,7 +127,7 @@ struct Spot {
     /// Puts a clip where the arguments say, or where its kind usually goes. Explains what turned out differently from what was asked.
     /// - Parameter hides: It fills the frame, so words that are there have to stay in front of it.
     static func place(_ clip: Clip, _ usual: Usual, hides: Bool = false, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
-        guard let c = p.comp(f.comp.id) else { return clip }
+        guard let c = p.comp(home(call, f).id) else { return clip }
         var k = clip
         var how = try way(call)
         var lane = try call.lane(c)
@@ -189,6 +189,16 @@ struct Spot {
         let later = c.clips.filter { k in now.clip(k.id).map { $0.start > k.start + c.frame * 0.6 } ?? false }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
         guard let k = later.first, let new = now.clip(k.id) else { return }
         call.warn("\(Finder.some(later, 4)) \(later.count == 1 ? "begins" : "begin") \((new.start - k.start).short) s later now, to make room for \(count == 1 ? "it" : "them").")
+    }
+
+    /// The composition it goes to. A clip that is named, or a moment of one, can be in a group, and a finder is there once it has looked for it: so that
+    /// comes before anything is read or put in place.
+    static func home(_ call: Call, _ f: Finder) -> Comp {
+        let told = call.warnings, given = call.asked
+        if let j = given["after"] ?? given["before"] { _ = try? f.clip(j) }
+        for n in ["at", "end"] { if let j = given[n] { _ = try? f.time(j, n) } }
+        call.hush(to: told)
+        return f.comp
     }
 
     /// Where that will be, for those who count the time until an “end”. What nothing is said about goes behind the others in its lane.
@@ -519,7 +529,12 @@ public enum Adding {
         // (A song in the same call has nothing of what the pictures got.)
         let seen = clips.filter { $0.kind != .audio }, who = clips.count == 1 ? "It" : seen.isEmpty || seen.count == clips.count ? "Each" : seen.count == 1 ? seen[0].id : "Each picture"
         if title == nil, !call.got.isEmpty { text += " \(who) \(Read.list(call.got))." }
-        text += " The timeline is \(Show.time(c.duration)) long."
+        text += " \(comp == p.main ? "The timeline" : "“\(c.name)”") is \(Show.time(c.duration)) long."
+        // (The clip of a group stays as long as it was, whatever comes into it.)
+        if comp != p.main, case let uses = p.comps.flatMap(\.clips).filter({ $0.comp == comp }), uses.count == 1, case let g = uses[0], !g.reversed, !g.hasTimeCurve,
+           case let shown = g.sourceIn + g.sourceDuration, case let late = clips.filter({ $0.end > shown + c.frame }), !late.isEmpty {
+            call.warn("\(g.label) is still \(Show.seconds(g.duration)) long, so \(Show.ids(late.map(\.id))) \(late.count == 1 ? "isn't" : "aren't") \(late.allSatisfy { $0.kind == .audio } ? "heard" : "seen") \(late.allSatisfy { $0.start > shown - c.frame } ? "yet" : "to the end"). To make it longer: \(Show.call("set", ["clip": .string(g.id), "set": ["duration": .number(((c.duration - g.sourceIn) / g.speed).tidy)]])).")
+        }
         if call.draft == nil {
             let music = clips.filter { $0.kind == .audio }
             if let s = music.lazy.compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) } else if let k = music.last, k.end <= pictures + c.frame, let s = Tune.end(k, p, c) { call.warn(s) }
@@ -554,7 +569,7 @@ public enum Adding {
         let sounds = items.contains { $0.kind != .audio } ? items.filter { $0.kind == .audio } : [], others = sounds.isEmpty ? items : items.filter { $0.kind != .audio }, notes = call.warnings.count
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             var f = try call.finder(p)
-            let comp = f.comp.id, was = p
+            let comp = Spot.home(call, f).id, was = p
             // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
             let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
             var ids: [ID] = [], last: ID?
@@ -591,7 +606,7 @@ public enum Adding {
                 if placed.lane > 0, m.kind != .audio, hides, Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
                     call.warn("\(placed.label) lies on top and hides the main lane from \(Show.time(placed.start)) to \(Show.time(placed.end)). For a small picture in the picture set “scale” and “position”; to put it between the other clips use \"how\": \"insert\".")
                 }
-                f = try call.finder(p)
+                f = Finder(project: p, comp: p.comp(comp) ?? f.comp, open: call.open, call: call)
                 placed = p.comp(comp)?.clip(placed.id) ?? placed
             }
             try finish(ids, more, call, comp, in: &p)
@@ -670,7 +685,7 @@ public enum Adding {
     /// Sound that comes in one call with pictures: under them, and at most until they end, several one after the other. What was said about
     /// places and lengths is about the pictures.
     private static func lay(_ sounds: [MediaItem], under row: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws -> [ID] {
-        let f = try call.finder(p), clips = row.compactMap { f.comp.clip($0) }, own = more.filter { ["fadein", "fadeout", "pan", "muted"].contains(Easing.key($0.name)) }
+        let f = Finder(project: p, comp: p.comp(comp) ?? p.mainComp, open: call.open, call: call), clips = row.compactMap { f.comp.clip($0) }, own = more.filter { ["fadein", "fadeout", "pan", "muted"].contains(Easing.key($0.name)) }
         guard var at = clips.map(\.start).min(), let end = clips.map(\.end).max() else { return [] }
         // The first sound of a video is under all of it, as when it comes alone.
         if !["at", "after", "before"].contains(where: call.has), !f.comp.clips.contains(where: { $0.kind == .audio }) { at = 0 }
@@ -1027,7 +1042,7 @@ public enum Adding {
     static func adjustment(_ call: Call) throws -> CommandResult {
         let more = call.takeRest().flatMap { Spoken.several($0.name, $0.value) ?? [$0] }
         let (id, comp, new, old): (ID, ID, Project, Clip?) = try call.edit { p in
-            let was = p, told = call.warnings, f = try call.finder(p), c = f.comp, start = try f.moment("at") ?? 0
+            let was = p, told = call.warnings, f = try call.finder(p), c = Spot.home(call, f), start = try f.moment("at") ?? 0
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty, so there is nothing to adjust. Add clips first.") }
             let long = max(c.frame, c.duration - start)
             var k = Clip(id: p.newID("c"), kind: .adjustment, name: "Adjustment", lane: Edits.top(c), start: start, duration: try length(call, f, usual: long, start: start, clip: false))
@@ -1117,7 +1132,7 @@ public enum Adding {
         // One that would hide the video follows it, unless it is told where to go.
         let follows = filling.contains(def.id) && !clear && !call.has("at") && !call.has("lane") && !call.has("how")
         let (id, said, comp, new, old): (ID, String, ID, Project, Clip?) = try call.edit { p in
-            let was = p, told = call.warnings, f = try call.finder(p), c = f.comp, end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
+            let was = p, told = call.warnings, f = try call.finder(p), c = Spot.home(call, f), end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
             // "lane": 0 is filled in without a thought. What can be seen through belongs over the picture that is there at that time, not after the last one.
             // (A tunnel at 30 % was put in front of the sunset it was to shine through, and the video got twice as long.)
             if !empty, clear || !filling.contains(def.id), let at, at < end - c.frame, try call.lane(c) == 0, !["after", "before", "how"].contains(where: call.has) {
