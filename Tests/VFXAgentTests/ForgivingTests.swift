@@ -655,6 +655,11 @@ import VFXCore
         for (n, j) in ([["setting": "noise", "value": 31], ["settings": ["name": "noise", "value": 32]], ["settings": [["name": "noise", "value": 33]]], ["settings": "noise: 34, wear=40"], ["property": "vhs.noise", "to": 35]] as [JSON]).enumerated() { b.ok(.object((j.object ?? [:]).merging(["op": "set_effect", "clip": "c1", "effect": n == 4 ? .null : "vhs"]) { a, _ in a })); #expect(try now("noise") == [Double(n + 31), nil], "\(j)") }
         b.ok(["op": "set_effect", "clip": "c1", "effect": "vhs.mix", "value": 14]); b.ok(["op": "set_effect", "clip": "c1", "settings": ["vhs.noise": 15, "glow.mix": 16]])
         #expect(try now("mix") == [14, 16] && now("noise") == [15, nil])
+        // Given twice, one of them counts, always the same one, and it is told.
+        for (op, clip) in [("set_effect", "c1"), ("add_effect", b.ok(["op": "add_solid", "color": "navy", "duration": 1]).clip)] {
+            let r = b.ok(["op": .string(op), "clip": .string(clip), "effect": "vhs", "settings": ["vhs": 80, "wear": 24]])
+            #expect(try r.all.contains("“wear” was given twice, so 24 was taken and 80 was left out.") && b.clip(clip).effects.first?.params["wear"]?.value.number == 24, "\(r.all)")
+        }
         b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["vhs.mix": 85]], "“effect” says “glow”", "\"effect\": \"vhs\", \"settings\": {\"mix\": 85}}", "\"effect\": \"glow\", \"settings\": {\"mix\": 85}}")
         let only = b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["vhs.noise": 85]], "For vhs: set_effect {").message
         #expect(!only.contains("For glow"), "\(only)")
