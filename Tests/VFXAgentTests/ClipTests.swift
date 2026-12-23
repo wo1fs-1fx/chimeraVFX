@@ -1421,6 +1421,12 @@ import VFXCore
             b.ok(.string(way))
             #expect(try b.clip(r.clip).prop("scale").value.point.x == 20)
         }
+        // A size that is larger than the frame in percent is one in pixels. In the row it comes after the video, as with any other size.
+        for (size, says) in [(200, "“size” 200 was read as 200 px wide: "), ("200px", "It comes after the other pictures")] as [(JSON, String)] {
+            let r = b.ok(["op": "add_clip", "media": .string(logo.path), "position": "top right", "size": size]), at = try box(r.clip)
+            #expect(try abs(at.max.x - at.min.x - 200) < 1 && at.max.x < b.comp.size.x / 2 && at.min.y > -b.comp.size.y / 2 && r.warnings.contains { $0.hasPrefix(says) } && r.warnings.contains { $0.hasPrefix("It comes after the other pictures") }, "\(at) \(r.all)")
+            b.ok(["op": "undo"])
+        }
         // With a size, or at a side, it is as it was told to be.
         for more in [["position": "bottom right", "scale": 90], ["position": "bottom"], ["position": "top left", "fit": "fill"], ["position": "center"]] as [[String: JSON]] {
             let r = b.ok(.object(["op": "add_clip", "media": .string(logo.path), "lane": 2, "at": 12].merging(more) { $1 }))
@@ -1524,6 +1530,23 @@ import VFXCore
         let still = b.ok(["op": "freeze_frame", "clip": "c1", "at": 2, "duration": 4]).clip
         b.ok(["op": "replace_media", "clip": .string(still), "media": "street.mov", "in": 1])
         #expect(try Edits.shown(b.clip(still)) == (1, 1, true) && b.clip(still).duration == 4)
+    }
+
+    /// A photo filled the frame, and the wordmark in its place was cut off at both ends.
+    @Test func aPictureOfAnotherShapeIsCutOff() throws {
+        for (how, says, way) in [(["fit": "fill"], "fills the frame", "\"fit\": \"fit\""), (["scale": 120], "is 120% large", "\"scale\": 100"), (["fit": "fill", "position": [0, 20], "scale": 120], "fills the frame", "\"fit\": \"fit\", \"position\": \"center\", \"scale\": 100")] as [(JSON, String, String)] {
+            let b = try Bench.trip(), id = b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "duration": 3]).clip, word = b.folder.appendingPathComponent("wordmark.png")
+            try Material.picture(word, 600, 120, hue: 0.7)
+            b.ok(["op": "set", "clip": .string(id), "set": how])
+            let swap: JSON = ["op": "replace_media", "clip": .string(id), "media": .string(word.path)], call = "set {\"clip\": \"\(id)\", \"set\": {\(way)}}"
+            let r = b.ok(swap), note = r.warnings.first { $0.contains("cut off") } ?? "nothing"
+            #expect(note.hasPrefix("\(id) “wordmark” \(says) like the picture before it, so ") && note.hasSuffix("To show all of it: \(call)."), "\(r.all)")
+            // In a batch, too, if no later step takes care of it. Of a picture with the same shape as the one before nothing more is lost.
+            b.ok(["op": "undo"])
+            #expect(b.ok(["op": "batch", "ops": [swap]]).warnings.contains(note)); b.ok(["op": "undo"])
+            #expect(!b.ok(["op": "batch", "ops": [swap, .string(call)]]).all.contains("cut off")); b.ok(["op": "undo"])
+            #expect(!b.ok(["op": "replace_media", "clip": .string(id), "media": .string(Material.beach.path)]).all.contains("cut off"))
+        }
     }
 
     /// A logo in a corner is meant to lie over the video. In the row it comes after it, and the call puts it where it belongs.

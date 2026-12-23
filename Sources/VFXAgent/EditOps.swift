@@ -1918,6 +1918,26 @@ enum Editing {
             return (("\(n.label) shows \(m.label) now, with the movement and effects it had\(lost ? ", but without its speed ramp: that needs \(Show.seconds(part.to - part.from)) of the file. A new one: \(Show.call("speed_ramp", ["clip": .string(k.id), "style": "hero"]))" : "").", k.id), "Replace the file of “\(k.name)”")
         }
         if let c = call.edited?.comps.first(where: { $0.clip(id) != nil }) { Edits.tellMoved(call.base?.comp(c.id), c, but: [id], call) }
+        // (It fills the frame because the picture before it did, and of one with another shape much can be lost.)
+        if let was = call.base.flatMap({ beyond(id, $0) }), was.fills {
+            func cut(_ p: Project) -> String? {
+                guard let k = p.comps.lazy.compactMap({ $0.clip(id) }).first, let now = beyond(id, p), now.lost > 0.1, abs(now.shape / was.shape - 1) > 0.03 else { return nil }
+                let at = k.prop("position"), size = k.prop("scale"), large = !size.isAnimated && size.value.point.x > 100
+                guard k.fit == .fill || large else { return nil }
+                var set: [String: JSON] = large ? ["scale": 100] : [:]
+                if k.fit == .fill { set["fit"] = "fit" }
+                if !at.isAnimated, at.value.point != .zero { set["position"] = "center" }
+                return "\(k.label) \(k.fit == .fill ? "fills the frame" : "is \(size.value.point.x.short)% large") like the picture before it, so \(Int((now.lost * 100).rounded()))% of it is cut off. To show all of it: \(Show.call("set", ["clip": .string(id), "set": .object(set)]))."
+            }
+            if let d = call.draft { if let p = try? call.projectID() { d.late.append((p, cut)) } } else if let s = call.edited.flatMap(cut) { call.warn(s) }
+        }
         return CommandResult(text, data: data([id]))
+    }
+
+    /// Whether a picture fills the frame in the middle of its time, how much of it lies outside then, and its width by its height.
+    private static func beyond(_ id: ID, _ p: Project) -> (fills: Bool, lost: Double, shape: Double)? {
+        guard let c = p.comps.first(where: { $0.clip(id) != nil }), let k = c.clip(id), k.kind.isVisual, let b = Sizing.box(k, p, c, at: k.start + k.duration / 2) else { return nil }
+        let w = c.size.x, h = c.size.y, x = min(b.max.x, w / 2) - max(b.min.x, -w / 2), y = min(b.max.y, h / 2) - max(b.min.y, -h / 2), all = (b.max.x - b.min.x) * (b.max.y - b.min.y)
+        return all > 1 ? (x > w - 2 && y > h - 2, 1 - max(0, x) * max(0, y) / all, (b.max.x - b.min.x) / (b.max.y - b.min.y)) : nil
     }
 }

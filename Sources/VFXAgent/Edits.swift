@@ -95,16 +95,25 @@ enum Edits {
             if s.hasPrefix("Lane \(k.lane) has") || s.contains("in the way on \(Show.lane(k.lane)),") || !told.insert(k.id).inserted { return nil }
             return s.replacingCharacters(in: r, with: s[r].replacingOccurrences(of: #"lane -?\d+$"#, with: Show.lane(k.lane), options: .regularExpression))
         })
-        // (In a batch the next step is fixed already.)
-        guard call.draft == nil, let was, let c = now, case let own = ids.union(partners(ids, was)) else { return }
-        // (What only lost its beginning stayed where it is.)
-        let pushed = was.clips.filter { o in !own.contains(o.id) && c.clip(o.id).map { min(abs($0.start - o.start), abs($0.end - o.end)) > c.frame / 2 } ?? false }.compactMap { c.clip($0.id) }
+        guard let was, let c = now, case let own = ids.union(partners(ids, was)) else { return }
+        let pushed = elsewhere(was, c).filter { !own.contains($0.id) }
+        // (In a batch the next step is fixed already, so at its end those are told that lie elsewhere then.)
+        if let d = call.draft { return d.pushed(Set(pushed.map(\.id)), but: own.filter { was.clip($0)?.start != c.clip($0)?.start || was.clip($0)?.end != c.clip($0)?.end }, c.id, try? call.projectID()) }
+        if let s = along(pushed, c) { call.warn(s) }
+    }
+
+    /// Clips that play at another time than before. (What only lost its beginning stayed where it is.)
+    static func elsewhere(_ was: Comp, _ c: Comp) -> [Clip] {
+        was.clips.filter { o in c.clip(o.id).map { min(abs($0.start - o.start), abs($0.end - o.end)) > c.frame / 2 } ?? false }.compactMap { c.clip($0.id) }
+    }
+
+    static func along(_ pushed: [Clip], _ c: Comp) -> String? {
         // A title is one thing.
         let all = Titles.each(pushed, c).flatMap { title, some -> [(lane: Int, start: Double, name: String)] in
             guard let main = Titles.main(title), let from = title.map(\.start).min(), some.count == title.count else { return some.map { ($0.lane, $0.start, $0.label) } }
             return [(main.lane, from, "the title \(Titles.ids(title)) “\(main.says)”")]
         }.sorted { ($0.lane == 0 ? 0 : 1, $0.start) < ($1.lane == 0 ? 0 : 1, $1.start) }
-        if !all.isEmpty { call.warn("Because of that others moved as well: \(all.prefix(3).map { "\($0.name) to \(Show.time($0.start))" }.joined(separator: ", "))\(all.count > 3 ? " and \(all.count - 3) more" : "").") }
+        return all.isEmpty ? nil : "Because of that others moved as well: \(all.prefix(3).map { "\($0.name) to \(Show.time($0.start))" }.joined(separator: ", "))\(all.count > 3 ? " and \(all.count - 3) more" : "")."
     }
 
     /// Says what clips that were put over others took from them.

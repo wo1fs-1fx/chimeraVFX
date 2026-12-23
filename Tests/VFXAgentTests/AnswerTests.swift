@@ -587,8 +587,8 @@ import VFXRender
             #expect(r.warnings.contains { $0.hasPrefix("Because of that others moved as well: ") && $0.contains(x.says) }, "\(j): \(r.all)")
             b.ok(["op": "undo"])
         }
-        // Where nobody else moved there is nothing to say; and in a batch the next step is written already.
-        for j in [["op": "set", "clip": .string(two), "duration": 2], ["op": "duplicate", "clip": .string(word), "to": 7], ["op": "delete_clips", "clip": .string(word)], ["op": "batch", "commands": [["op": "duplicate", "clip": .string(one)]]]] as [JSON] {
+        // Where nobody else moved there is nothing to say.
+        for j in [["op": "set", "clip": .string(two), "duration": 2], ["op": "duplicate", "clip": .string(word), "to": 7], ["op": "delete_clips", "clip": .string(word)]] as [JSON] {
             #expect(!b.ok(j).all.contains("others moved"), "\(j.string())")
             b.ok(["op": "undo"])
         }

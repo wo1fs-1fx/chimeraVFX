@@ -551,6 +551,7 @@ import VFXRender
         b.ok(["op": "set_effect", "clip": "c2", "effect": "border", "settings": ["radius": 10]]); b.ok(["op": "set_effect", "clip": "c2", "effect": "roundCorners", "settings": ["radius": 50]]); #expect(isJoined("c2", 10))
         b.ok(["op": "add_effect", "clip": "c5", "effect": "rounded corners"]); b.ok(["op": "add_effect", "clip": "c5", "effect": "border", "settings": ["inset": -20]])
         #expect(b.k("c5").effects.map(\.type) == ["roundCorners", "border"] && b.k("c5").effects[1].params["radius"]?.value.number == 110)
+        b.ok(["op": "remove_effect", "clip": "c5", "effect": "border"]); b.ok(["op": "add_effect", "clip": "c5", "effect": "border", "settings": ["radius": 0]]); #expect(b.k("c5").effects[0].type == "border" && b.k("c5").effects[0].params["radius"] == nil)
     }
 
     // MARK: Masks and mattes

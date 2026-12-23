@@ -668,7 +668,7 @@ public enum Effects {
         if let wanted { settings["preset"] = .string(wanted) }
         let f = Finder(project: p, comp: c, open: call.open, call: call)
         var said = try fill(&e, d, settings, f.scene(k), name: name, on: id, second: second || k.effects.contains { $0.type == d.id }, call)
-        if d.id == "border", mask == nil, e.params["radius"] == nil, let r = round(e, k), r > 0, let s = d.param("radius") { e.params["radius"] = Prop(.number(r)); said.append(("radius", "radius \(Show.value(.number(r), s))")) }
+        if d.id == "border", mask == nil, e.params["radius"] == nil, !said.contains(where: { $0.id == "radius" }), let r = round(e, k), r > 0, let s = d.param("radius") { e.params["radius"] = Prop(.number(r)); said.append(("radius", "radius \(Show.value(.number(r), s))")) }
         // (By chance it does something or not, about three times a second: in a short clip that can be never.)
         let isRare = k.duration < 1.01 && !said.contains { $0.id == "often" } && d.param("often").map { $0.kind == .number && (e.params["often"]?.value ?? $0.def).number < 100 } ?? false
         if isRare { e.params["often"] = Prop(.number(100)); said.append(("often", "often 100%")) }

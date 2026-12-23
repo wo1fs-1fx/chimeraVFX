@@ -605,6 +605,11 @@ public enum Adding {
     /// Who names a corner and no size means a small picture there: a logo, or a face. As large as the frame it would hide the video.
     private static func sized(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, _ p: Project) -> [(name: String, value: JSON)] {
         let sizes: Set<String> = ["scale", "size", "width", "height", "zoom", "fit"]
+        // (Twice the frame has no corner.)
+        if let i = more.firstIndex(where: { Easing.key($0.name) == "size" }), let n = Read.number(more[i].value), n.unit == "px" || n.unit.isEmpty && n.value > 100, more.contains(where: { $0.value.text.flatMap(ParamSpec.namedSpot).map { $0.x != 50 || $0.y != 50 } ?? false }), ids.allSatisfy({ p.comp(comp)?.clip($0).map { [.video, .image].contains($0.kind) } ?? false }) {
+            if n.unit.isEmpty { call.warn("“size” \(n.value.short) was read as \(n.value.short) px wide: in percent of the frame it would be larger than that.") }
+            return more.enumerated().map { $0.offset == i ? ("width", .number(n.value)) : $0.element }
+        }
         guard !call.has("fit"), !more.contains(where: { sizes.contains(Easing.key($0.name)) }), let word = more.first(where: { ["position", "pos", "place", "placement", "corner", "location"].contains(Easing.key($0.name)) })?.value.text,
               let c = p.comp(comp), case let f = Finder(project: p, comp: c, open: call.open, call: call), case let large = ids.compactMap(c.clip).filter({ Setter.fillsCorner($0, word, f.scene($0)) }), !large.isEmpty, large.count == ids.count else { return more }
         call.warn("No size was given, so \(large.count == 1 ? "\(large[0].label) is" : "\(Finder.some(large)) are") 32% large, to fit into the corner. For another size: \(Show.call("set", ["clip": .string(ids.joined(separator: ", ")), "set": ["scale": 20, "position": .string(word)]])).")
