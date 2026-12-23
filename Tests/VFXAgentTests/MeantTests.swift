@@ -415,6 +415,16 @@ import VFXCore
         #expect(b.ok(["op": "check"]).message.contains("covers all of it. → \(front)"))
         b.ok(["op": "move", "clip": .string(t), "lane": "front"])
         #expect(!b.ok(["op": "check"]).message.contains("covers"))
+        // Once is enough: it doesn't go one lane higher each time. The same for both together, for the back, and for a title of several clips.
+        let high = try b.clip(t).lane, both = JSON.string("\(t), \(s.clip)")
+        #expect(b.ok(["op": "move", "clip": .string(t), "lane": "front"]).message.hasSuffix("on lane \(high) as before, in front of everything else."))
+        for call: JSON in [["op": "set", "clip": .string(t), "set": ["lane": "top"]], ["op": "move", "clip": both, "lane": "front"]] { #expect(b.ok(call).message.hasPrefix("Nothing")) }
+        #expect(try b.clip(t).lane == high)
+        let title = b.ok(["op": "add_title", "title": "lowerThird", "texts": ["Ada", "Guide"], "at": 1, "duration": 3]).clip
+        for (id, end) in [(t, "back"), (title, "back"), (title, "front"), (t, "front")] {
+            #expect(!b.ok(["op": "move", "clip": .string(id), "lane": .string(end)]).message.hasPrefix("Nothing"))
+            #expect(b.ok(["op": "move", "clip": .string(id), "lane": .string(end)]).message.hasPrefix("Nothing moved"))
+        }
         #expect(b.ok(["op": "add_solid", "color": "black", "duration": 3, "end": "end"]).warnings.contains { $0.contains("hides the main lane") })
         // Signs are words, too: "!!!" isn't "???".
         let c = try film(words: false, song: false)
@@ -559,7 +569,7 @@ import VFXCore
         for call: JSON in [["op": "move", "clip": "Ada", "lane": "back"], ["op": "set", "clip": "Ada", "set": ["lane": -1]]] {
             let r = b.ok(call)
             #expect(try row() == [0, 6] && title.allSatisfy { try b.clip($0).lane < 0 }, "\(call.string())")
-            #expect(r.warnings.contains { $0.hasPrefix("The title \(title[0])–\(title[title.count - 1]) “Ada” can't be seen any more") && $0.contains(#"move {"clip": "\#(ada)", "lane": "front"}"#) }, "\(r.all)")
+            #expect(r.warnings.contains { $0.hasPrefix("The title \(title[0])–\(title[title.count - 1]) “Ada” can't be seen: ") && $0.contains(#"move {"clip": "\#(ada)", "lane": "front"}"#) }, "\(r.all)")
             let back = b.ok(["op": "move", "clip": .string(ada), "lane": "front"])
             #expect(try title.allSatisfy { try b.clip($0).lane > 0 } && !back.all.contains("can't be seen"), "\(back.all)")
         }
@@ -596,6 +606,6 @@ import VFXCore
         let r = b.ok(["op": "reverse", "clip": "all"])
         #expect(try b.clip(song).playsBackwards && r.warnings.contains { $0.contains("are text clips") }, "\(r.all)")
         #expect(b.ok(["op": "set", "clip": "all", "set": ["speed": 2]]).warnings.contains { $0.contains("Change their “duration” instead") })
-        #expect(b.ok(["op": "set", "clip": "beach", "set": ["color": "blue"]]).warnings.contains { $0.contains("nobody sees it in the video") })
+        #expect(b.ok(["op": "set", "clip": "beach", "set": ["color": "blue"]]).warnings.contains { $0.contains("the picture looks as before") })
     }
 }

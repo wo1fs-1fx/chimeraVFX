@@ -184,8 +184,8 @@ extension Op {
             if let s = f.open { text += "\nopen in the app at \(Show.time(s.playhead))\(s.selection.isEmpty ? "" : ", selected: \(s.selection.joined(separator: ", "))")" }
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }
             if let n = Show.next(p) { text += "\n\(n)" }
-            let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), missing = p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }
-            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "lacks": .array(Contents.lacks(p).map { ["what": .string($0.what), "call": .string($0.call)] }), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "authors": .list(p.log.suffix(30).map(\.who)), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
+            let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), missing = p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }, steps = p.log.filter { !$0.what.hasPrefix(Media.looked) }.suffix(30)
+            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "lacks": .array(Contents.lacks(p).map { ["what": .string($0.what), "call": .string($0.call)] }), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "authors": .list(steps.map(\.who)), "times": .array(steps.map { .number($0.at.timeIntervalSince1970) }), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
         },
         Op("update_project", .projects, .changes, "Changes a project: frame size, name, frame rate, background…", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), Arg("format", .text, "vertical, landscape, square, or a size like 1080x1920", aliases: format.aliases), width, height,
@@ -235,6 +235,7 @@ extension Op {
                     if ["all", "none", "off", "everything", ""].contains(r.lowercased()) { if c.rangeIn != nil || c.rangeOut != nil { c.rangeIn = nil; c.rangeOut = nil; said.append("range: everything") } } else if case let (a, b) = try range(r, f), a != c.rangeIn || b != c.rangeOut {
                         c.rangeIn = a; c.rangeOut = b
                         said.append("range \(Show.span(a, b))")
+                        if !c.clips.isEmpty, a > c.duration - c.frame { call.warn("The video ends at \(Show.time(c.duration)), so there is nothing in that part yet.") }
                     }
                 }
                 p.mainComp = c
@@ -247,6 +248,8 @@ extension Op {
                 if given.isEmpty { throw CommandError("Say what to change: “name”, “format” (the size of the frame), “fps”, “background”, “range” (the part to export) or “notes”. What clips have is changed with set.") }
                 return CommandResult("Nothing to change: it is like that already.")
             }
+            // (Switched on, it closes its gaps at once.)
+            if changes.contains(where: { $0.hasPrefix("magnetic") }) { Edits.tellMoved(call.base?.mainComp, call.edited?.mainComp, call) }
             return CommandResult("Changed \(changes.joined(separator: "; ")).")
         },
         Op("duplicate_project", .projects, .changes, "Copies a project, to try something without touching the original", [Arg("name", .text, "Name of the copy", aliases: ["title", "new_name"])], aliases: ["copy_project"], order: ["name"], example: ["name": "Trip, short version"]) { call in

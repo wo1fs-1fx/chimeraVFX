@@ -101,7 +101,7 @@ function differences(name, was, is, may) {
   if (!is) return !was || may('gone') ? [] : [`“${name}” is gone`]
   if (!was && !may('new')) return [`“${name}” was added`]
   // (A hundredth more or less can't be seen.)
-  const old = was?.about || {}, value = (about, k) => about[k]?.is ?? usual[k] ?? 0, same = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.every((v, i) => same(v, b[i])) || typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) / 100
+  const old = was?.about || {}, value = (about, k) => about[k]?.is ?? usual[k] ?? 0, same = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => same(v, b[i])) || typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) / 100
   const keys = [...new Set([...Object.keys(old), ...Object.keys(is.about)])].filter(k => !may(k) && !same(value(old, k), value(is.about, k)))
   return [
     ...was && Math.abs(is.second - was.second) > 0.1 && !may('second') ? [`“${name}” plays another part of its file`] : [],

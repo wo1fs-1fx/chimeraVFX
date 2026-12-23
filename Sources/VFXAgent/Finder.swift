@@ -160,13 +160,12 @@ final class Finder {
         return out
     }
 
-    /// The clips that are to stay as they are, if any: with all of their title, and the sound that is linked to them.
+    /// The clips that are to stay as they are, if any. (All of their title and the sound that is linked to them stay with them: see `Timeline.kept`.)
     func kept() throws -> Set<ID> {
         guard let j = call["keep"], j != .array([]) else { return [] }
         isBut = true
         defer { isBut = false }
-        let some = Titles.whole(try clips(j), comp), links = Set(some.compactMap(\.link))
-        return Set((some + comp.clips.filter { $0.link.map(links.contains) ?? false }).map(\.id))
+        return Set(try clips(j).map(\.id))
     }
 
     /// Clips that can be changed: people lock what is finished.
@@ -392,7 +391,7 @@ final class Finder {
     func none(_ w: String) -> String? {
         let k = Easing.key(w), one = k.hasSuffix("s") ? String(k.dropLast()) : k, made = ["generator", "caption", "subtitle"].contains(one)
         guard made || Finder.kinds[one] != nil, (try? find(w))?.clips.isEmpty ?? true else { return nil }
-        return Finder.kinds[one] == .audio ? "There is no sound on the timeline." : "There are no \(one == "adjustmentlayer" ? "adjustment layer" : one == "null" ? "null object" : one)s on the timeline."
+        return Finder.kinds[one] == .audio ? "There is no clip on the timeline that is only a sound." : "There are no \(one == "adjustmentlayer" ? "adjustment layer" : one == "null" ? "null object" : one)s on the timeline."
     }
 
     /// A file of the project that no clip shows, by its name.
@@ -525,7 +524,8 @@ final class Finder {
         // "hills60.mp4" is a file, and where it is nobody said.
         if !w.hasPrefix("/"), !w.hasPrefix("~"), MediaProbe.kind(ending: (w as NSString).pathExtension) != nil {
             let stem = Easing.key((w as NSString).deletingPathExtension), other = project.media.first { Easing.key((($0.place as NSString).lastPathComponent as NSString).deletingPathExtension) == stem }
-            return "The file “\(w)” isn't in this project yet\(other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""), and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
+            let near = other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""
+            return "The file “\(w)” isn't in this project\(call.op.takesAway ? "\(near)." : " yet\(near), and its name alone doesn't say where it is. Send its full path, from the first / on.") \(stock())"
         }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }
