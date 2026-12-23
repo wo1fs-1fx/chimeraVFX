@@ -613,6 +613,29 @@ import VFXRender
         #expect(t.call("add_text", ["text": "New", "at": 5]).text.contains("goes on with “rest”"))
     }
 
+    /// The project that is named is the one that changes, wherever its name stands: in a box with the other arguments, in a step of a batch, beside a fade that
+    /// is two steps.
+    @Test func theProjectThatIsNamed() throws {
+        let b = try Bench.colors(), t = Talk(b)
+        _ = t.call("duplicate_project", ["project": "trip", "name": "Other"])
+        func clips(_ id: ID) throws -> [Clip] { try b.store.load(id).mainComp.clips }
+        for (i, c) in ([("add_text", ["arguments": ["project": "trip", "text": "A", "at": 20]]), ("add_text", ["input": #"{"project": "trip", "text": "B", "at": 25}"#]), ("command", ["command": "add_text", "args": ["projectId": "trip", "text": "C", "at": 30]]),
+                        ("batch", ["ops": [["name": "add_text", "arguments": ["project": "trip", "text": "D", "at": 35]]]]), ("batch", ["project": "other", "ops": [["op": "add_text", "params": ["project": "trip", "text": "E", "at": 40]]]])] as [(String, JSON)]).enumerated() {
+            _ = t.call("read_project", ["project": "other"])
+            let r = t.call(c.0, c.1)
+            #expect(try !r.bad && !r.text.contains("Without “project”") && clips("trip").count == 7 + i && clips("other").count == 6, "\(c): \(r.text)")
+        }
+        // Without one a step goes on with the last one used, and after a step that names another with that.
+        _ = t.call("read_project", ["project": "other"])
+        let r = t.call("batch", ["ops": [["op": "add_text", "text": "F", "at": 20], ["op": "add_text", "project": "trip", "text": "G", "at": 45], ["op": "add_text", "text": "H", "at": 50]]])
+        #expect(try !r.bad && clips("other").count == 7 && clips("trip").count == 13, "\(r.text)")
+        _ = t.call("read_project", ["project": "other"])
+        let one = t.call("fade", ["project": "trip", "in": 0.5, "out": 1]), isLeft = try clips("other").allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil }
+        #expect(try !one.bad && isLeft && clips("trip").contains { $0.transitionIn?.duration == 0.5 } && clips("trip").contains { $0.transitionOut?.duration == 1 }, "\(one.text)")
+        let two = t.call("batch", ["project": "other", "ops": [["op": "fade", "in": 0.5, "out": 1], ["op": "add_text", "text": "I", "at": 30]]])
+        #expect(try two.text.hasPrefix("2 steps done") && two.text.contains("1. add_transition: The whole video fades in") && clips("other").contains { $0.transitionOut?.duration == 1 }, "\(two.text)")
+    }
+
     /// The ids are the same ones in every project. What was done in one of them says nothing about another.
     @Test func twoProjectsByTurns() throws {
         let b = try Bench.colors(), t = Talk(b)
@@ -660,7 +683,8 @@ import VFXRender
         #expect(try !add("Trip", "More").contains("was taken as") && add("trip", "Very old").hasPrefix("Added") && texts("trip") == ["Old", "Very old"])
         // The steps of a batch mean the same one.
         _ = t.call("read_project", ["project": "trip-2"])
-        for (i, j) in ([["project": "Trip", "ops": [["op": "add_text", "project": "Trip", "text": "A", "at": 9]]], ["ops": [["op": "add_text", "project": "trip-2", "text": "B", "at": 9], ["op": "add_text", "project": "Trip", "text": "C", "at": 9]]]] as [JSON]).enumerated() {
+        for (i, j) in ([["project": "Trip", "ops": [["op": "add_text", "project": "Trip", "text": "A", "at": 9]]], ["ops": [["op": "add_text", "project": "trip-2", "text": "B", "at": 9], ["op": "add_text", "project": "Trip", "text": "C", "at": 9]]],
+                       ["ops": [["op": "add_text", "arguments": ["project": "Trip", "text": "D", "at": 9]], ["op": "add_text", "text": "E", "at": 9]]]] as [JSON]).enumerated() {
             let r = t.call("batch", j)
             #expect(try !r.bad && texts("trip").count == 2 && texts("trip-2").count == 3 + 2 * i, "\(r.text)")
         }

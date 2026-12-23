@@ -33,10 +33,13 @@ enum Habits {
         }
         func at(_ out: Bool) -> JSON { out ? "end" : 0 }
         let note = "“\(word)” is called add_transition here, with \"at\": 0 for the start of the video and \"end\" for its end."
-        if ends.count == 2, ends[0].long != ends[1].long, o["duration"] == nil {
-            let steps = ends.map { e in JSON.object(o.merging(["op": "add_transition", "at": at(e.out), "duration": e.long ?? .null]) { $1 }) }
-            given = ["ops": .array(steps)]
-            return Op.find("batch").map { ($0, note) }
+        if ends.count == 2, ends[0].long != ends[1].long, o["duration"] == nil, let batch = Op.find("batch"), let a = Op.find("add_transition") {
+            let whose = o.filter { Missing.project(in: [$0.key: $0.value]) }, rest = o.filter { whose[$0.key] == nil }
+            given = whose.merging(["ops": .array(ends.map { e in .object(rest.merging(["op": .string(a.name), "at": at(e.out), "duration": e.long ?? .null]) { $1 }) })]) { $1 }
+            // (Two steps for us, and one for whoever sent it, in a batch as well.)
+            return (Op(a.name, a.group, a.use, a.about, a.args, aliases: a.aliases, order: a.order, example: a.example) { call in
+                throw Detour(op: batch, args: ["project": .string(try call.projectID()), "ops": call.takeRest { $0 == "ops" }.first?.value ?? .null], note: "")
+            }, note)
         }
         o["at"] = ends.count == 2 ? "0, end" : at(ends[0].out)
         if let l = ends[0].long { o["duration"] = o["duration"] ?? l }

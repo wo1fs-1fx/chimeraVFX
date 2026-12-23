@@ -37,11 +37,7 @@ final class Call {
     init(_ op: Op, _ command: [String: JSON], engine: CommandEngine, who: String, draft: Draft? = nil, copies: Copies? = nil, progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) throws {
         self.op = op; self.engine = engine; self.who = who; self.draft = draft; self.progress = progress
         self.copies = draft?.copies ?? copies ?? Copies()
-        var flat: [String: JSON] = [:]
-        for (k, v) in command.mapValues(Read.letters) {
-            // Some models put the arguments in a box of their own.
-            if ["args", "arguments", "params", "parameters", "input", "kwargs", "actioninput", "toolinput"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
-        }
+        let flat = Call.opened(command.mapValues(Read.letters), op)
         func take(_ a: Arg, _ k: String, _ v: JSON) throws {
             let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = ["effect", "look", "stack", "preset", "motion", "transition"].contains(a.name) ? Call.percents(loose ? Call.unpacked(v) : v) : loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
@@ -120,6 +116,17 @@ final class Call {
             let odd = rest.isEmpty || op.name == "set" ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
+    }
+
+    /// Some models put the arguments in a box of their own. (What lies beside it goes first, but for the project: that may have been added by somebody who
+    /// saw none.)
+    static func opened(_ args: [String: JSON], _ op: Op?) -> [String: JSON] {
+        func box(_ k: String, _ v: JSON) -> [String: JSON]? {
+            ["args", "arguments", "params", "parameters", "input", "kwargs", "actioninput", "toolinput"].contains(Easing.key(k)) && op?.arg(k) == nil ? unpacked(v).object.map { opened($0, op) } : nil
+        }
+        var flat = args.filter { box($0.key, $0.value) == nil }
+        for o in args.compactMap({ box($0.key, $0.value) }) { flat.merge(o.filter { flat[$0.key] == nil || Missing.project(in: [$0.key: $0.value]) }) { $1 } }
+        return flat
     }
 
     /// “Golden hour at 40 percent” and “40% golden hour” in the place of a name are “golden hour 40%”. (A file is called what it is called.)

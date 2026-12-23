@@ -165,8 +165,8 @@ public final class MCPServer: @unchecked Sendable {
         let read = try? CommandEngine.understand(.object(command)), op = read?.op, said = read?.args ?? args
         // Who names no project goes on with the one of the last call, whatever is open in the app.
         let forgot = op.map { ($0.use != .none && $0.name != "delete_project" || $0.name == "batch") && !Missing.project(in: said) } ?? false
-        if forgot, let p = echo.project { command["project"] = .string(p) }
-        if let op { command = echo.patient(op, command) }
+        if let op { command = echo.patient(op, Call.opened(command, op)) }
+        if forgot, let op, let p = echo.project { command = MCPServer.goingOn(command, op, p) }
         // (Not in a batch: that is one step, and has its own order.)
         func look(_ id: ID) -> CommandResult { run(["op": "read_project", "project": .string(id)], who) { _, _ in } }
         func changed(_ id: ID) -> Double? { look(id).data["modified"]?.double }
@@ -186,7 +186,7 @@ public final class MCPServer: @unchecked Sendable {
         // A name that several projects have means the one this conversation was about last.
         if !r.ok, let ids = r.data["projects"]?.strings, let p = echo.last(of: ids), let word = r.data["called"]?.text {
             // (The steps of a batch say it as well.)
-            func meant(_ c: [String: JSON]) -> [String: JSON] { Dictionary(uniqueKeysWithValues: c.map { ($0, Missing.project(in: [$0: $1]) && $1.text?.trimmingCharacters(in: .whitespaces) == word ? .string(p) : $1) }) }
+            func meant(_ c: [String: JSON]) -> [String: JSON] { Dictionary(uniqueKeysWithValues: c.map { ($0, Missing.project(in: [$0: $1]) && $1.text?.trimmingCharacters(in: .whitespaces) == word ? .string(p) : $1.object.map { .object(meant($0)) } ?? $1) }) }
             command = meant(command)
             if let k = command.keys.first(where: { op?.arg($0)?.name == "ops" }), let ops = Call.unpacked(command[k] ?? .null).array { command[k] = .array(ops.map { $0.object.map { .object(meant($0)) } ?? $0 }) }
             r = send()
@@ -201,6 +201,16 @@ public final class MCPServer: @unchecked Sendable {
             if forgot, !echo.told, r.ok, op.use == .changes, let p = r.project { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
         }
         return MCPServer.content(r)
+    }
+
+    /// The call with the project of the last one. Where a step of a batch names another, only those before it get that: the ones after it go on with the other.
+    private static func goingOn(_ command: [String: JSON], _ op: Op, _ p: ID) -> [String: JSON] {
+        func read(_ j: JSON) -> (op: Op, names: Bool)? { (try? CommandEngine.understand(j)).map { ($0.op, Missing.project(in: $0.args)) } }
+        guard op.name == "batch", let k = command.keys.first(where: { op.arg($0)?.name == "ops" }), var ops = Call.unpacked(command[k] ?? .null).array, let i = ops.firstIndex(where: { read($0)?.names ?? false }) else {
+            return command.merging(["project": .string(p)]) { $1 }
+        }
+        for n in 0..<i { if let o = ops[n].object, let use = read(ops[n])?.op.use, use != .none { ops[n] = .object(o.merging(["project": .string(p)]) { $1 }) } }
+        return command.merging([k: .array(ops)]) { $1 }
     }
 
     /// Undoes the last change if it is this one. Another agent may have done something since, perhaps the same kind of thing, which stays.

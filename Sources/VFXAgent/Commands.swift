@@ -154,11 +154,12 @@ public final class CommandEngine: @unchecked Sendable {
                 let line = Line.split(name)
                 o[k] = nil
                 if line.count > 1, Op.find(line[0]) != nil { return try understand(.object(try Line.command(line).merging(o) { a, _ in a })) }
-                for box in ["arguments", "args", "input", "parameters", "params", "action_input", "tool_input"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
+                o = Call.opened(o, nil)
                 guard name.utf8.count < 400, let h = Habits.command(name, &o) else { throw CommandError(unknown(name)) }
                 return (h.op, o, h.note)
             }
             o[k] = nil
+            o = Call.opened(o, op)
             // "list_stacks" is list_effects with a kind. (Its own name says nothing: it looks everywhere.)
             if op.name == "list_effects", !o.keys.contains(where: { op.arg($0)?.name == "kind" }), let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
             return (op.name == "delete_clips" ? Habits.taking(o, op) : op, o, nil)
@@ -343,6 +344,8 @@ public final class CommandEngine: @unchecked Sendable {
     private func steps(_ list: [JSON], _ call: Call, _ draft: Draft, all: Bool) throws -> CommandResult {
         var refs = References(), said: [(step: String, text: String)] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0, changes = false, changed = 0, undoable = 0
         var project = try call.text("project").map { try projectID($0, for: call.op, draft: draft) }
+        // Without one of its own each step goes on with the project of the step before, as calls do.
+        let isOpen = project == nil
         for (i, j) in list.enumerated() {
             let n = i + 1, told = warnings.count
             var name = "?", r: CommandResult, tag: String?, looks = false
@@ -356,7 +359,7 @@ public final class CommandEngine: @unchecked Sendable {
                 args = try refs.filled(args, op)
                 if op.use != .none, !Missing.project(in: args), let project { args["project"] = .string(project) }
                 r = draft.trying { perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") } }
-                if op.name == "create_project" || project == nil, let id = r.project { project = id }
+                if op.name == "create_project" || isOpen, let id = r.project { project = id }
             } catch { r = CommandResult(ok: false, Show.error(error)) }
             // Undo takes back all steps. What this one added goes alone when it is deleted.
             if list.count > 1, Echo.making.contains(name), let made = r.data["clips"]?.strings, !made.isEmpty {
