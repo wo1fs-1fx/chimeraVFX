@@ -141,92 +141,195 @@ public enum Effects {
     static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, over k: Clip? = nil, note: ((String) -> Void)? = nil) throws -> EffectDef {
         let key = Easing.key(name), all = known(kinds), cuts = kinds == [.transition]
         // Rain and stars are pictures of their own, a lower third is a title and a fade a movement, whatever is tagged with them.
-        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade"].contains(key))
+        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade", "intro"].contains(key))
         // (Who asks for something cinematic wants to see it, and not a tool for it.)
-        func tagged(_ kinds: Set<EffectDef.Kind>?) -> EffectDef? { own ? nil : known(kinds).first { !idle.contains($0.id) && $0.tags.contains { Easing.key($0) == key } } }
+        func tagged(_ kinds: Set<EffectDef.Kind>?, note: ((String) -> Void)? = nil) -> EffectDef? {
+            let hits = own ? [] : known(kinds).filter { !idle.contains($0.id) && $0.tags.contains { Easing.key($0) == key } }
+            if let d = hits.first { note?("There is no \(what) called “\(name)”, so “\(d.name)” was taken, which has to do with it.\(hits.count > 1 ? " Others that do: \(hits.dropFirst().prefix(4).map(\.id).joined(separator: ", "))." : "")") }
+            return hits.first
+        }
         // An echo on a clip without sound is one of its picture.
         let pictures = (kinds ?? [.filter]).intersection([.filter, .generator]), fit: Set<EffectDef.Kind>? = pictures.contains(.filter) ? k.flatMap { $0.kind == .audio ? [.audio] : $0.kind.hasAudio ? nil : pictures } : nil
         // (By its own name it is what it is, though: VHS isn't taken for a sound because the clip is one.)
         if let d = Words.known(name, fit ?? kinds) ?? (fit == [.audio] ? Words.preset(name, [.audio]) : nil) ?? all.first(where: { Easing.key($0.id) == key || Easing.key($0.name) == key }) { return d }
-        if let a = Habits.advice(name, instead: what) { throw CommandError("There is no \(what) “\(name)”. \(a)") }
-        if kinds == [.generator], key.contains("fade") { throw CommandError("“\(name)” is no generator: a fade needs no clip of its own.\(fade(name))") }
+        if let a = Habits.advice(name, instead: what) ?? (what == "effect" ? thing(name, k) : nil) { throw CommandError("There is no \(what) “\(name)”. \(a)") }
+        if kinds == [.generator], isFade(name) { throw CommandError("“\(name)” is no generator: a fade needs no clip of its own.\(fade(name))") }
         let turned = Words.turned(name, fit ?? kinds, note: note)
         if cuts, let turned { return turned }
         // Something else that is really called that goes before what only has to do with the word, and that before what only sounds like it.
         // (At a cut any transition that has to do with it is nearer than a clip or an effect of that name.)
-        let mine = cuts ? "add_transition" : kinds == [.generator] ? "add_generator" : "add_effect", place = Words.place(name, except: mine, onto: k != nil)
+        // (A look or a stack is nothing for a song, and nothing there is what only has to do with the word in pictures: “distorted” is no Flatbed Scan.)
+        let heard = fit == [.audio], mine = cuts ? "add_transition" : kinds == [.generator] ? "add_generator" : "add_effect"
+        if heard {
+            if let d = turned ?? tagged(fit, note: note) ?? Words.find(name, kinds: fit, note: note) { return d }
+            if Op.words(name).count == 1, let d = EffectRegistry.shared.ranked(name, kinds: fit).first(where: { $0.score > 5 })?.def { note?("There is no \(what) called “\(name)”, so “\(d.name)” was taken."); return d }
+        }
+        let place = Words.place(name, except: mine, onto: k != nil).flatMap { heard && $0.command != "apply_motion" ? nil : $0 }
         let elsewhere = place.map { Elsewhere(place: $0, description: "There is no \(what) “\(name)”. \($0.hint)") }
         if let elsewhere, place?.sure ?? false, kinds != nil, !cuts { throw elsewhere }
-        if let d = turned ?? tagged(fit ?? kinds) ?? (fit == nil ? nil : Words.known(name, kinds) ?? tagged(kinds)) { return d }
+        if let d = turned ?? tagged(fit ?? kinds, note: note) ?? (fit == nil ? nil : Words.known(name, kinds) ?? (heard ? nil : tagged(kinds))) { return d }
         if let elsewhere { throw elsewhere }
-        if let d = Words.find(name, kinds: kinds, note: note) { return d }
+        if !heard, let d = Words.find(name, kinds: kinds, note: note) { return d }
         if all.isEmpty { throw CommandError("There are no \(what)s in this version.") }
-        let like = EffectRegistry.shared.search(name, kinds: kinds).prefix(6).map(\.id)
-        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: \(Show.call("list_effects", ["kind": "transitions"]))." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : ["query": "old film"]))."
-        let list = all.count <= 24 ? " There are: \(all.map(\.id).joined(separator: ", "))." : (like.isEmpty ? usual : " These may fit: \(like.joined(separator: ", ")).")
-        throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
+        // (Of what this clip can have.)
+        let some = fit == nil ? all : known(fit), like = EffectRegistry.shared.search(name, kinds: fit ?? kinds).prefix(6).map(\.id)
+        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: \(Show.call("list_effects", ["kind": "transitions"]))." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : heard ? ["kind": "sounds"] : ["query": "old film"]))."
+        let list = some.count <= 24 && (!heard || like.isEmpty) ? " There are: \(some.map(\.id).joined(separator: ", "))." : (like.isEmpty ? usual : " These may fit: \(like.joined(separator: ", ")).")
+        throw CommandError("There is no \(heard ? "sound effect" : what) “\(name)”.\(Words.meant(name, some.map(\.name) + some.map(\.id)))\(list)")
+    }
+
+    /// What no effect makes, by its names, with the command that does and what that has to know. (The names are tags of effects, too: “text” was an Inner Glow,
+    /// “music” a flash and “transition” a Film Burn.)
+    private static let things: [(names: Set<String>, command: String, arg: String, value: JSON, about: String)] = [
+        (["text", "texts", "writing", "emoji", "emojis"], "add_text", "text", "<your words>", "Words over a picture are a clip of their own"),
+        (["music", "song", "songs", "soundtrack", "audio", "sound", "sounds", "sfx", "bgm", "backgroundmusic"], "add_clip", "media", "<the sound file>", "Music and sounds are clips of their own"),
+        (["photo", "photos", "picture", "pictures", "image", "images", "video", "footage", "clip", "broll", "logo", "gif", "pictureinpicture", "pip"], "add_clip", "media", "<the file>", "A picture or video over another one is a clip of its own"),
+        (["transition", "transitions"], "add_transition", "transition", "crossfade", "What joins two clips is a transition"),
+        (["motion", "motions", "animation", "animations", "movement", "movements"], "apply_motion", "motion", "fade in", "A movement is a motion"),
+        (["spedup", "speedup", "fast", "faster"], "set", "speed", 2, "How fast it plays is a property of the clip"),
+        (["slow", "slower", "slowdown", "sloweddown"], "set", "speed", 0.5, "How fast it plays is a property of the clip"),
+    ]
+
+    private static func kind(_ name: String) -> (names: Set<String>, command: String, arg: String, value: JSON, about: String)? {
+        let k = Op.words(name).filter { !["add", "a", "an", "the", "new", "effect", "effects", "overlay"].contains($0) }.joined()
+        return things.first { $0.names.contains(k) }
+    }
+
+    /// The call that brings such a thing to a clip.
+    private static func thing(_ name: String, _ k: Clip?) -> String? {
+        if k?.kind == .text, kind(name)?.command == "add_text", let k { return "What \(k.label) says is changed by \(Show.call("set", ["clip": .string(k.id), "text": "<the new words>"])). Effects for it: \(Show.call("list_effects", ["query": "glow"]))." }
+        let clip = JSON.string(k?.id ?? "<the clip>"), time: [String: JSON] = k.map { ["at": .number($0.start), "duration": .number($0.duration)] } ?? [:]
+        if ["background", "backdrop"].contains(Easing.key(name)) {
+            return "To blur what lies behind a person: \(Show.call("add_effect", ["clip": clip, "effect": "backgroundBlur"])). To put a color behind the clip: \(Show.call("add_solid", .object(["color": "navy", "lane": .num((k?.lane ?? 0) - 1)].merging(time) { a, _ in a })))."
+        }
+        guard let t = kind(name) else { return nil }
+        var args = [t.arg: t.value]
+        switch t.command {
+        case "add_text": args.merge(time) { a, _ in a }
+        case "add_clip": if t.names.contains("photo") { args.merge(["at": .number(k?.start ?? 0), "lane": .num((k?.lane ?? 0) + 1), "scale": 32, "position": "bottom right"]) { a, _ in a } }
+        default: args["clip"] = clip
+        }
+        return "\(t.about): \(Show.call(t.command, .object(args))).\(t.names.contains("song") ? " What changes a sound: \(Show.call("list_effects", ["kind": "sounds"]))." : "")"
+    }
+
+    /// {"effect": "transition", "settings": {"type": "fade"}}: what the other command has to know stands beside it, so that one does it.
+    private static func brought(_ name: String, _ settings: [String: JSON], _ call: Call) -> Detour? {
+        guard let t = kind(name), let a = Op.find(t.command)?.arg(t.arg), t.command != "add_text" || (try? call.finder(call.project()).editable())?.contains(where: { $0.kind == .text }) != true else { return nil }
+        guard let hit = settings.filter({ k, v in v.text?.isEmpty == false && a.answers(to: Easing.key(k)) && !Finder.isClip(k) }).min(by: { (a.rank(Easing.key($0.key)) ?? 99, $0.key) < (a.rank(Easing.key($1.key)) ?? 99, $1.key) }) else { return nil }
+        var more = settings
+        more[hit.key] = .null
+        more.merge([t.arg: hit.value, "settings": .null]) { _, b in b }
+        // (“clip” is the file for add_clip.)
+        if t.command == "add_clip" { more.merge(["clip": .null, "over": call["clip"] ?? .null]) { _, b in b } }
+        if ["pip", "pictureinpicture", "logo"].contains(Easing.key(name)) { more.merge(["scale": 32, "position": "bottom right"]) { a, _ in a } }
+        return call.handed(to: t.command, without: "effect", more, "“\(name)” is no effect. \(t.about), so \(t.command) was used.")
+    }
+
+    /// How it is without a preset.
+    private static let plain: Set<String> = ["default", "defaults", "standard", "normal", "none", "original", "reset"]
+    /// Words that fit anything: what they are found in says nothing about what is meant.
+    private static let vague: Set<String> = Set(Read.degrees.keys).union(["more", "less", "very", "little", "bit", "old", "new", "dark", "bright", "good", "bad", "nice", "real", "full", "fine", "thin", "thick", "long", "short", "one", "two", "only", "own", "all", "other", "again", "color", "colors", "colour", "colours"])
+
+    /// The words of a preset's name, or of what somebody writes there, without those that every one of the effect's presets could have: “light blur” of a blur is “Light”.
+    private static func telling(_ name: String, _ d: EffectDef) -> [String] {
+        let own = Set(Op.words(d.name) + Op.words(d.id) + ["a", "an", "the", "and", "of", "with", "look", "style", "effect", "preset", "mode"])
+        return Op.words(name).filter { !own.contains($0) }
     }
 
     private static func called(_ name: String, _ d: EffectDef) -> EffectPreset? {
-        let k = Easing.key(name)
-        return d.presets.first { Easing.key($0.id) == k || Easing.key($0.name) == k } ?? d.presets.first { k.count > 2 && Easing.key($0.name).contains(k) }
+        let k = Easing.key(name), w = telling(name, d)
+        return d.presets.first { Easing.key($0.id) == k || Easing.key($0.name) == k } ?? (w.isEmpty ? nil : d.presets.first { telling($0.name, d) == w })
     }
 
-    /// Words in “preset” that are no preset but say how the effect should be: "strong tracking errors", "trackingError" where there is a “Tracking Trouble”,
-    /// "black_white". All of that was dropped, and the tape was as it comes; nine of nine that wanted strong errors on it ended there.
-    /// - Returns: The preset that is meant, or settings.
-    static func meant(_ name: String, _ d: EffectDef, on clip: JSON, note: (String) -> Void) -> (preset: String?, settings: [String: JSON])? {
-        let k = Easing.key(name), w = Op.words(name)
-        guard called(name, d) == nil, k.count > 1 else { return nil }
-        if ["blackwhite", "blackandwhite", "bw", "bandw", "mono", "monochrome", "grayscale", "greyscale", "gray", "grey", "colorless", "nocolor"].contains(k), let s = d.param("saturation"), s.kind == .number {
+    /// The one preset with all of these words in its name: "trackingError" is “Tracking Trouble”. With only some of them it can be the opposite: small dots are not “Giant Dots”.
+    private static func like(_ name: String, _ d: EffectDef) -> EffectPreset? {
+        let w = telling(name, d).filter { !["very", "too", "error", "errors"].contains($0) }
+        guard w.contains(where: { $0.count > 2 && !vague.contains($0) }) else { return nil }
+        // (“Golden” is gold, but no rain is in “Rainbow”.)
+        func same(_ a: String, _ b: String) -> Bool { ["", "s", "es", "ed", "ing", "en", "y"].contains { a == b + $0 || b == a + $0 } }
+        let fits = d.presets.filter { p in let names = Op.words(p.name); return w.allSatisfy { x in names.contains { same($0, x) } } }
+        return fits.count == 1 ? fits[0] : nil
+    }
+
+    /// Words in “preset” that are no preset but say how the effect should be: "strong tracking errors", "heavy grain", "radius 20", "black_white". All of that was
+    /// dropped, and the tape was as it comes; nine of nine that wanted strong errors on it ended there.
+    /// - Parameter given: What was said about its settings beside that. It goes first.
+    /// - Returns: The preset that is meant, or settings, and what to say about it.
+    static func meant(_ name: String, _ d: EffectDef, _ given: [String: JSON], on clip: JSON, _ call: Call) -> (preset: String?, settings: [String: JSON], said: String)? {
+        let k = Easing.key(name), w = telling(name, d)
+        guard called(name, d) == nil, k.count > 1, !plain.contains(k) else { return nil }
+        let set = Set(given.compactMap { Settings.named($0.key, $0.value, d)?.id })
+        func read(_ values: [String: JSON]) -> (preset: String?, settings: [String: JSON], said: String)? {
+            func said(_ v: JSON, _ s: ParamSpec) -> String { if case .number(let n) = v { return s.describe(.number(n)) } else { return v.text ?? "" } }
+            let left = values.filter { !set.contains($0.key) }, said = left.sorted { $0.key < $1.key }.compactMap { n, v in d.param(n).map { "\(n) \(said(v, $0))" } }
+            return left.isEmpty ? nil : (nil, left, "“\(name)” is no preset of \(d.name), so it was read as \(Read.list(said)).")
+        }
+        if ["blackwhite", "blackandwhite", "bw", "bandw", "mono", "monochrome", "grayscale", "greyscale", "gray", "grey", "colorless", "nocolor", "nocolors", "nocolour", "nocolours"].contains(k), let s = d.param("saturation"), s.kind == .number, !set.contains(s.id) {
             let none = s.def.number == 0 ? min(0, s.range?.lowerBound ?? 0) : 0
-            note("“\(d.name)” has no preset “\(name)”, so its “saturation” is \(none.short)%: it has no colors. For black and white and nothing else: undo, then \(Show.call("add_effect", ["clip": clip, "effect": "blackWhite"])).")
-            return (nil, ["saturation": .number(none)])
+            return (nil, ["saturation": .number(none)], "“\(d.name)” has no preset “\(name)”, so its “saturation” is \(none.short)%: it has no colors.\(call.otherwise("For black and white and nothing else", Show.call("add_effect", ["clip": clip, "effect": "blackWhite"])))")
         }
-        // Nothing but how much of it is about its main setting. ("default" is how it comes.)
-        if Read.change(name) ?? Read.degree(name)?.times ?? 1 != 1, let s = Settings.main(d) { return (nil, [s.id: .string(name)]) }
-        if Settings.isColor(.string(name)), case let colors = d.params.filter({ $0.kind == .color }), colors.count == 1 {
-            note("“\(d.name)” has no preset “\(name)”, so it was read as its color, “\(colors[0].id)”.")
-            return (nil, [colors[0].id: .string(name)])
+        /// Words that a setting reads by itself, from what it is now. It says what they came to.
+        func leave(_ s: ParamSpec?, _ v: String) -> (preset: String?, settings: [String: JSON], said: String)? { s.flatMap { set.contains($0.id) ? nil : (nil, [$0.id: .string(v)], "") } }
+        // Nothing but how much of it is about its main setting: "just a little" of it, or "stronger" than now.
+        if let r = much(name, d).flatMap(read) ?? counted(name, d).flatMap(read) ?? (Read.change(name) == nil ? nil : leave(Settings.main(d), name)) { return r }
+        if Settings.isColor(.string(name)), case let colors = d.params.filter({ $0.kind == .color }), colors.count == 1, !set.contains(colors[0].id) {
+            return (nil, [colors[0].id: .string(name)], "“\(d.name)” has no preset “\(name)”, so it was read as its color, “\(colors[0].id)”.")
         }
-        if let s = Style.settings(name, of: d) {
-            note("“\(name)” is no preset of \(d.name), so it was read as \(s.said).")
-            return (nil, s.values)
-        }
+        if let r = Style.settings(name, of: d).flatMap({ read($0.values) }) { return r }
         // "large radius"
-        if let s = d.params.first(where: { $0.kind == .number && [Easing.key($0.id), Easing.key($0.name)].contains(w.last ?? "") }), case let how = w.dropLast().joined(separator: " "), Read.degree(how) != nil || Read.change(how) != nil { return (nil, [s.id: .string(how)]) }
-        // One word of a preset's name, when it is in no other. What the effect itself is called says nothing.
-        let own = Set(Op.words(d.name) + Op.words(d.id) + ["the", "and", "of", "with", "look", "style", "effect", "preset", "mode", "old", "new", "good", "very", "too", "more", "strong", "light", "dark", "soft", "error", "errors"])
-        guard !w.contains(where: { ["no", "without", "less", "not", "never", "un", "non"].contains($0) }) else { return nil }
-        let fits = d.presets.filter { p in let names = Set(Op.words(p.name)); return w.contains { $0.count > 3 && !own.contains($0) && (names.contains($0) || names.contains($0 + "s") || $0.hasSuffix("s") && names.contains(String($0.dropLast()))) } }
-        guard fits.count == 1 else { return nil }
-        note("“\(d.name)” has no preset “\(name)”, so “\(fits[0].name)” was taken.")
-        return (fits[0].name, [:])
+        if let s = d.params.first(where: { $0.kind == .number && [Easing.key($0.id), Easing.key($0.name)].contains(w.last ?? "") }), case let how = w.dropLast().joined(separator: " "), Read.degree(how) != nil || Read.change(how) != nil, let r = leave(s, how) { return r }
+        guard !Op.words(name).contains(where: { ["no", "without", "less", "not", "never", "un", "non"].contains($0) }), let p = like(name, d) else { return nil }
+        return (p.name, [:], "“\(d.name)” has no preset “\(name)”, so “\(p.name)” was taken.")
     }
 
-    static func preset(_ name: String, _ d: EffectDef, new: Bool = false, on clip: JSON? = nil, note: (String) -> Void) throws -> EffectPreset {
+    /// Only how much of it: "strong", "subtle". That goes to the setting that makes it more or less.
+    private static func much(_ name: String, _ d: EffectDef) -> [String: JSON]? {
+        let word = telling(name, d).joined(separator: " ")
+        guard let degree = Read.degree(word), degree.times != 1, !idle.contains(d.id), Finder.pick(word, d.allParams) == nil,
+              let s = (degree.times < 1 ? Settings.whole(d) : nil) ?? Settings.main(d), s.kind == .number, !s.integer, s.def.number >= 0,
+              let v = try? Read.value(.string(word), s, old: s.def, Read.Scene(frame: .zero), note: { _ in }), v != s.def else { return nil }
+        return [s.id: .number(v.number)]
+    }
+
+    /// A setting and its value: "radius 20", "8 segments", "amount: 40%".
+    private static func counted(_ name: String, _ d: EffectDef) -> [String: JSON]? {
+        let s = name.trimmingCharacters(in: .whitespaces), number = #"[-+]?\d+(\.\d+)?\s?(%|px|°|x)?"#, word = #"[A-Za-z][A-Za-z _]*"#
+        guard s.range(of: "^(\(word)\\s*[ :=]\\s*\(number)|\(number)\\s+\(word))$", options: .regularExpression) != nil, let n = s.range(of: number, options: .regularExpression) else { return nil }
+        let value = JSON.string(s[n].trimmingCharacters(in: .whitespaces)), rest = s.replacingCharacters(in: n, with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " :="))
+        return Settings.named(rest, value, d).map { [$0.id: value] }
+    }
+
+    static func preset(_ name: String, _ d: EffectDef, new: Bool = false, on clip: JSON, _ call: Call) throws -> EffectPreset {
         let k = Easing.key(name)
         if let p = called(name, d) { return p }
         // How it is without one.
-        if ["default", "defaults", "standard", "normal", "none", "original", "reset"].contains(k) { return EffectPreset("Default", [:]) }
+        if plain.contains(k) { return EffectPreset("Default", [:]) }
         if d.presets.isEmpty {
             let own = d.allParams.map(\.id)
-            note("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
+            call.warn("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
             return EffectPreset("Default", [:])
         }
         // Its own name again means it as it comes. And a new effect was wanted in any case.
-        if new || k.count > 2 && [d.id, d.name].contains(where: { Easing.key($0).contains(k) || k.contains(Easing.key($0)) }) {
-            note("“\(d.name)” has no preset “\(name)”, so none is on. It has: \(d.presets.map(\.name).joined(separator: ", ")). To put one on: \(Show.call("set_effect", ["clip": clip ?? "<the clip>", "effect": .string(d.id), "preset": "<one of these>"])).\(fade(name))")
+        if new || telling(name, d).isEmpty {
+            let first = JSON.string(d.presets[0].name), way = d.kind == .transition ? call.again(["preset": first]) : Show.call("set_effect", ["clip": clip, "effect": .string(d.id), "preset": first])
+            call.warn("“\(d.name)” has no preset “\(name)”, so none is on. It has: \(d.presets.map(\.name).joined(separator: ", ")). To put the first one on: \(way).\(fade(name, on: clip))")
             return EffectPreset("Default", [:])
         }
-        throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).\(fade(name))")
+        throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).\(fade(name, on: clip))")
     }
 
-    /// A fade that is looked for among effects, generators and presets.
-    private static func fade(_ name: String) -> String {
-        guard Easing.key(name).contains("fade") else { return "" }
-        return " To fade the whole video to black at its end: \(Show.call("add_transition", ["transition": "fade to black", "at": "end"])). To let one clip fade out: \(Show.call("apply_motion", ["clip": "<the clip>", "motion": "fade out"]))."
+    /// Nobody has changed anything about it since it was added.
+    private static func isAsItCame(_ e: Effect, _ d: EffectDef) -> Bool {
+        e.params.isEmpty || d.presets.contains { p in e.params == p.values.mapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } }
     }
+
+    /// A fade that is looked for among effects, generators and presets. (Faded colors are something else.)
+    private static func fade(_ name: String, on clip: JSON = "<the clip>") -> String {
+        guard isFade(name) else { return "" }
+        return " To fade the whole video to black at its end: \(Show.call("add_transition", ["transition": "fade to black", "at": "end"])). To let one clip fade out: \(Show.call("apply_motion", ["clip": clip, "motion": "fade out"]))."
+    }
+
+    private static func isFade(_ name: String) -> Bool { Op.words(name).contains { w in ["fade", "fades", "fading"].contains(w) || ["fadein", "fadeout", "fadeto"].contains(where: w.hasPrefix) } }
 
     /// An effect as it was asked for.
     struct Wanted { let name: String; var settings: [String: JSON] = [:], preset: String? }
@@ -322,12 +425,12 @@ public enum Effects {
         guard let c = p.comp(comp), let k = c.clip(id) else { return ("", "", []) }
         let d = try def(name, kinds, "effect", over: like ?? k, note: call.warn)
         if d.kind == .audio { guard k.kind.hasAudio else { throw CommandError("“\(d.name)” is a sound effect, and \(k.label) is \(k.article) clip without sound.") } }
-        else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: list_effects with kind “sounds”." : "")") } }
+        else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: \(Show.call("list_effects", ["kind": "sounds"]))." : "")") } }
         if d.id == ChimeraFX.effect, settings["look"] == nil, wanted.map({ LookStore.shared.find($0) == nil && Words.look($0) == nil }) ?? true { throw CommandError("\(wanted.map { "There is no look “\($0)”. " } ?? "")“ChimeraFX” is the tool that puts looks on. \(looks(like: wanted, for: .string(id)))") }
         var e = Effect(id: p.newID("e"), type: d.id, mask: mask), settings = settings
         e.name = called.flatMap { ownName($0, d) }
         if let wanted { settings["preset"] = .string(wanted) }
-        let f = Finder(project: p, comp: c, open: call.open, call: call), said = try fill(&e, d, settings, f.scene(k), name: name, call)
+        let f = Finder(project: p, comp: c, open: call.open, call: call), said = try fill(&e, d, settings, f.scene(k), name: name, on: id, call)
         // (Controls do nothing by themselves: they hold values for expressions, and several of them are usual.)
         if once, e.name == nil, d.id != "controls", let o = k.effects.first(where: { $0.type == e.type && $0.enabled && $0.mask == e.mask && $0.params == e.params }) { return (o.id, "", []) }
         if d.stage == .shaky, let o = k.effects.first(where: { $0.type == e.type && $0.enabled }), case let new = o.params.merging(e.params, uniquingKeysWith: { $1 }) {
@@ -364,16 +467,18 @@ public enum Effects {
     }
 
     /// Sets settings of an effect or transition that isn't in the project yet: first what its name says about them, then what was asked for.
-    static func fill(_ e: inout Effect, _ d: EffectDef, _ settings: [String: JSON], _ scene: Read.Scene, name: String, _ call: Call) throws -> [(id: String, text: String)] {
+    static func fill(_ e: inout Effect, _ d: EffectDef, _ settings: [String: JSON], _ scene: Read.Scene, name: String, on id: ID? = nil, _ call: Call) throws -> [(id: String, text: String)] {
+        let clip = call["clip"] ?? id.map { .string($0) } ?? "<the clip>"
         var said: [(id: String, text: String)] = [], settings = settings, implied = Words.more(name, d)
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
         let ready = implied.removeValue(forKey: "preset")
         var word = (take("preset") ?? ready)?.text
-        if let w = word, let m = meant(w, d, on: call["clip"] ?? "<the clip>", note: call.warn) {
+        if let w = word, let m = meant(w, d, settings, on: clip, call) {
+            if !m.said.isEmpty { call.warn(m.said) }
             word = m.preset
-            for (k, v) in m.settings where Settings.named(k, v, d).map({ s in !settings.contains { Settings.named($0.key, $0.value, d)?.id == s.id } }) ?? true { settings[k] = v }
+            settings.merge(m.settings) { a, _ in a }
         }
-        let wanted = try word.map { try preset($0, d, new: true, on: call["clip"], note: call.warn) }
+        let wanted = try word.map { try preset($0, d, new: true, on: clip, call) }
         // (How it comes anyway is no choice: who writes "default" hears which ones there are.)
         if let p = wanted, !p.values.isEmpty || p.name != "Default" { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
         for k in ["enabled", "on"] where d.param(k) == nil { if let b = take(k)?.bool { e.enabled = b } }
@@ -425,7 +530,7 @@ public enum Effects {
             throw CommandError("\(e.id) is the \(EffectRegistry.shared[e.type]?.name ?? e.type) that \(k.label) has already. To change it: \(Show.call("set_effect", ["project": .string(p.id), "clip": .string(k.id), "effect": .string(e.id), "settings": ["mix": 60]])). To give it to other clips as well use its name, \"\(e.type)\".")
         }
         if list.count == 1 {
-            if Words.known(list[0].name, kinds) == nil, let d = try Track.meant(by: "effect", list[0].name, call) { throw d }
+            if Words.known(list[0].name, kinds) == nil, let d = try Track.meant(by: "effect", list[0].name, call) ?? brought(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }, call) { throw d }
             // {"effect": "generator", "settings": {"kind": "audio bars"}}: the name is among the settings.
             if Words.known(list[0].name, kinds) == nil, Words.place(list[0].name, except: "") == nil, let hit = settings.first(where: { k, v in ["kind", "type", "name", "effect", "generator", "preset"].contains(Easing.key(k)) && v.text.map { Words.known($0, [.filter, .audio, .generator]) != nil } ?? false }) {
                 settings[hit.key] = nil
@@ -605,7 +710,7 @@ public enum Effects {
     /// "louder" and "slower" are said of a clip, and mean its volume and its speed: how many times what it is now.
     private static let said: [String: (name: String, by: Double)] = [
         "louder": ("volume", 1.5), "quieter": ("volume", 0.5), "softer": ("volume", 0.5), "slower": ("speed", 0.5), "slowed": ("speed", 0.5), "sloweddown": ("speed", 0.5), "slowdown": ("speed", 0.5),
-        "faster": ("speed", 2), "spedup": ("speed", 2), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
+        "faster": ("speed", 2), "spedup": ("speed", 2), "speedup": ("speed", 2), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
 
     /// Of a voice "louder" is an effect, and of a song "slowed": these go on.
     private static func said(_ w: String, _ call: Call) throws -> CommandError? {
@@ -802,11 +907,25 @@ public enum Effects {
                 let e = try one(name, k)
                 guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
                 var said: [String] = [], settings = settings, word = presetName
-                if let w = word, let m = meant(w, d, on: .string(k.id), note: call.warn) { word = m.preset; settings.merge(m.settings) { a, _ in a } }
+                if let w = word, let m = meant(w, d, settings, on: .string(k.id), call) {
+                    // A preset takes the place of everything that was set, and words that are only like its name are no reason for that.
+                    if let n = m.preset, !isAsItCame(e, d) {
+                        throw CommandError("“\(d.name)” has no preset “\(w)”. The nearest is “\(n)”, and it would replace the settings that \(e.id) has now. To put it on: \(Show.call("set_effect", ["clip": .string(k.id), "effect": .string(e.id), "preset": .string(n)])). Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
+                    }
+                    if !m.said.isEmpty { call.warn(m.said) }
+                    word = m.preset
+                    settings.merge(m.settings) { a, _ in a }
+                } else if let w = word, !d.presets.isEmpty, telling(w, d).isEmpty, Effects.called(w, d) == nil {
+                    call.warn("“\(w)” is the effect itself and none of its presets, so its settings stayed. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
+                    word = nil
+                }
                 if let n = word {
-                    let v = try preset(n, d, on: .string(k.id), note: call.warn)
-                    Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].params = v.values.compactMapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } } }
-                    said.append("preset \(v.name)")
+                    let v = try preset(n, d, on: .string(k.id), call)
+                    // (One that isn't there takes nothing back.)
+                    if plain.contains(Easing.key(n)) || Effects.called(n, d) != nil {
+                        Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].params = v.values.compactMapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } } }
+                        said.append("preset \(v.name)")
+                    }
                 }
                 if let called, case let new = ownName(called, d), new != e.name {
                     Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].name = new; x.keepNames(of: k) } }

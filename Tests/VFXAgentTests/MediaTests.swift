@@ -245,6 +245,8 @@ import VFXRender
         let shot = try #require(try b.project.media.last), swap: JSON = ["op": "relink_media", "media": .string(shot.id), "file": place("b/shot.png")]
         #expect(b.ok(swap).all == "\(shot.label) now plays asset:shot 2.png.")
         #expect(b.ok(swap).all == "Nothing to change: \(shot.label) plays asset:shot 2.png already.")
+        try fm.removeItem(at: #require(b.project.item(shot.id).flatMap { try Places.file($0, project: b.project.id) }))
+        #expect(b.ok(swap).all == "\(shot.label) plays asset:shot 2.png again.")
         try fm.removeItem(at: there)
         let gone = b.ok(["op": "add_clip", "media": place("talk.png")])
         #expect(try gone.warnings.contains("There is no file at \(there.path)/talk.png, so m1 “talk” of this project was taken.") && b.clip(gone.clip).media == "m1", "\(gone.all)")

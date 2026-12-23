@@ -58,6 +58,7 @@ export default () => [
   { name: 'first', prompt: 'What is the weather in Lisbon?', steps: 1, check: r => [call(r)] },
   { name: 'choice', prompt: 'What is the weather in Lisbon?', steps: 3, over: log => log.some(m => m.call === 'weather'), check: r => [call(r)] },
   { name: 'nothing', prompt: 'What is the weather in Lisbon?', check: () => [] },
+  { name: 'before', prompt: 'What is the weather in Lisbon?', setup: [['number', {}]], before: async ({ call }) => (await call('weather', { city: 'Rome' })).text, check: r => [call(r), [r.before === 'Rome: 21 degrees', 'it gets ' + r.before]] },
 ]`)
 
   const node = (...args) => new Promise(done => {
@@ -108,6 +109,11 @@ export default () => [
       assert.match(look.text, /PASS  choice: 1 of 1 checks, 2 calls/)
       assert.equal(look.asked.length, 2)
       assert.equal(never.asked.length, 3)
+    })
+    test('a task that remembers how it was before', async () => {
+      const r = await run([lisbon, done], { task: 'before' })
+      assert.match(r.text, /PASS  before: 2 of 2 checks, 1 calls/)
+      assert.equal(r.asked[0].messages.length, 2)
     })
     test('arguments that are no JSON', async () => {
       const r = await run([calls('weather', '{"city": "Lisb'), lisbon, done])
@@ -164,6 +170,11 @@ export default () => [
       const r = await run([{ fails: 400 }, lisbon, done], { more: ['--no-think'] })
       assert.match(r.text, /PASS/)
       assert.deepEqual(r.asked.map(b => [b.reasoning_effort, b.chat_template_kwargs.enable_thinking]), [['none', false], [undefined, false], [undefined, false]])
+    })
+    test('the example, with calls that go wrong', async () => {
+      const r = await run([lisbon, calls('get_weather', {}), calls('get_weather', { city: 'Rome' }), calls('get_weather', { city: 'Lisbon' }), done], { more: ['--server', `"${process.execPath}" "${join(here, 'example/server.mjs')}"`, '--tasks', join(here, 'example/tasks.mjs')] })
+      assert.deepEqual(r.log.filter(m => m.call).map(m => m.result), ['There is no tool “weather”. There is: get_weather', 'Which city? Send its name as “city”: {"city": "Lisbon"}', 'Nothing is known about “Rome”. There is: Lisbon', 'Lisbon: sunny, 21 °C'])
+      assert.match(r.text, /PASS  weather: 2 of 2 checks, 4 calls \(3 errors\)/)
     })
     test('options that make no sense', async () => {
       const wrong = [[['--only', 'wether'], /no task “wether”\. There are: weather, first/], [['--repeat', 'many'], /needs a number/], [['--steps', '0'], /needs a number/], [['--modle', 'x'], /no option “--modle”/], [['--read', 'nowhere.json'], /no file nowhere\.json/]]
