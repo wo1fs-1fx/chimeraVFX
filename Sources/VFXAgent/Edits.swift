@@ -28,13 +28,24 @@ enum Edits {
         let s = k.sourceSeen
         return (s.lowerBound, s.upperBound, k.hasTimeCurve && s.upperBound - s.lowerBound < 0.001)
     }
+    /// The part of its file that a clip plays, for the same part at another speed. What a curve for its time does outside the clip was cut off. (Less than
+    /// a frame of it is the end that didn't fall on one: then the same change again comes to the same.)
+    static func played(_ k: Clip, _ c: Comp) -> (from: Double, to: Double) {
+        let seen = k.sourceSeen, all = [seen.lowerBound, seen.upperBound] + (k.props["timeRemap"]?.keys.filter { $0.t > -c.frame && $0.t < k.duration + c.frame }.map(\.v.number) ?? [])
+        return ((all.min() ?? 0).tidy, (all.max() ?? 0).tidy)
+    }
+    /// Why a still has no speed.
+    static func noSpeed(_ k: Clip) -> CommandError {
+        CommandError("\(k.label) shows one frame all the time, so it has no speed. To let it play on from there: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "timeRemap"])).")
+    }
     static func ramp(_ k: Clip) -> String { "\(k.label) has a speed ramp and shows only \(Show.span(shown(k).from, shown(k).to)) of its file" }
     static func begins(_ was: (from: Double, to: Double, isStill: Bool), _ now: Double) -> String {
         was.isStill ? "shows \(Show.time(now)) of its file instead of \(Show.time(was.from))" : "source from \(Show.time(was.from)) → \(Show.time(now))"
     }
     /// Why a still has no part of its file to choose.
     static func noPart(_ k: Clip, _ s: Double) -> CommandError {
-        CommandError("\(k.label) shows one picture of its file, the one at \(Show.time(shown(k).from)), so “in” and “out” have no part of it to choose. To show another one: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(s.tidy)]])). For another length use “duration”.")
+        let now = shown(k).from, other = abs(now - s) < 0.02 ? "" : " To show another one: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(s.tidy)]]))."
+        return CommandError("\(k.label) shows one picture of its file, the one at \(Show.time(now)), so “in” and “out” have no part of it to choose.\(other) For another length use “duration”.")
     }
     /// When on the timeline a clip shows a second of its file; the nearest end of the clip when it never does.
     static func moment(of s: Double, in k: Clip) -> Double {
