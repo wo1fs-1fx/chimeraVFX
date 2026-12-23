@@ -1562,6 +1562,8 @@ enum Style {
         let off = without.isEmpty ? [] : ["Nothing was taken off. That is only possible for a whole clip: \(call.again(["style": .string(without.map { "\($0.less == nil ? "no" : "less") \($0.words)" }.joined(separator: ", "))]))."]
         func note() -> String { (call.warnings + read.map { "\(what($0))." } + off).joined(separator: " ") }
         let own = read.filter(isOwn), looks = read.filter { !isOwn($0) }
+        // (What takes the shake out of footage does nothing over it.)
+        if looks.contains(where: { $0.def?.stage == .shaky }) { return nil }
         if looks.isEmpty {
             // (What a clip is all the time, like mirrored, has no times. And how far a zoom goes, apply_motion can't be told.)
             guard own.allSatisfy({ $0.move != nil && $0.goal == nil }), when.allSatisfy({ (try? f.time($1, $0, in: k)) != nil }) else { return nil }
