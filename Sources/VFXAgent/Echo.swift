@@ -126,7 +126,9 @@ struct Echo {
         var out = r, lacks: [(what: String, call: String)] = (now.data["lacks"]?.array ?? []).compactMap { j in j["what"]?.text.flatMap { w in j["call"]?.text.map { (w, $0) } } }
         if n % 2 == 1 { lacks.reverse() }
         let missing = lacks.isEmpty ? "" : "The video has no \(Read.list(lacks.map(\.what), "and no")) yet. If \(lacks.map(\.what) == ["music"] ? "it was" : "they were") asked for: \(lacks.map(\.call).joined(separator: " or ")). "
-        let rest = wrong(now.warnings) ?? "\(missing)If nothing\(lacks.isEmpty ? " that was asked for" : "") is missing, it is done: \(Show.call("export_video", ["project": .string(id)])) writes the file, if one is wanted."
+        // (A batch with a step that fails each time isn't done.)
+        let failed = r.message.split(whereSeparator: \.isNewline).map { $0.replacingOccurrences(of: #"^(\d+)\. FAILED (\w+):"#, with: "\u{1}Step $1 ($2):", options: .regularExpression) }.first { $0.hasPrefix("\u{1}") }?.dropFirst()
+        let rest = failed.map { "\(n == 2 ? $0.prefix { $0 != ":" } + " failed again" : "\($0)\nIt fails each time"). Correct it, or leave it out." } ?? wrong(now.warnings) ?? "\(missing)If nothing\(lacks.isEmpty ? " that was asked for" : "") is missing, it is done: \(Show.call("export_video", ["project": .string(id)])) writes the file, if one is wanted."
         if n == 2 { out.message = "\(idle ? "" : "The same again changed nothing more. ")\(r.message)\n\(rest)"; return out }
         out.message = "Nothing changed, and this was the \(n)\(n % 100 / 10 == 1 ? "th" : ["th", "st", "nd", "rd"][n % 10 < 4 ? n % 10 : 0]) time. Send another call now. \(rest)"
         out.warnings = []
@@ -233,7 +235,12 @@ struct Echo {
         // Deleting twice: that it is gone was the wish. (What could go on the empty timeline now is what was deleted.)
         let isEmpty = !reads && (idle || !r.ok) && id.map { read($0).data["clips"]?.double == 0 } ?? false
         let isGone = !r.ok && (op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_")) && r.message.contains(" no ")
-        if old.answer.ok, !old.answer.message.hasPrefix("Nothing "), isGone || isEmpty && old.answer.message.contains("The timeline is empty now") {
+        // (Of several only the first that is missing is named. One of the others may be there again.)
+        let isPart = isGone && op.name != "delete_project" && r.message.contains("There is no ") && id.map { id in
+            let there = read(id).message.lowercased()
+            return args.values.compactMap { Call.unpacked($0).strings }.contains { l in l.count > 1 && l.contains { w in ["“\(w)”", " \(w) "].contains { there.contains($0.lowercased()) } } }
+        } ?? false
+        if old.answer.ok, !old.undone, !isPart, !old.answer.message.hasPrefix("Nothing "), isGone || isEmpty && old.answer.message.contains("The timeline is empty now") {
             past[key]?.answer = old.answer
             let rest = op.name == "delete_project" ? nil : id.map { " " + CommandEngine.withoutNext(read($0).message) }
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)

@@ -482,6 +482,14 @@ import VFXRender
         for _ in 0..<3 { #expect(!u.call("delete_clips", ["project": "trip", "clip": "all"]).text.contains("took it away")) }
         _ = u.call("delete_clips", ["project": "trip", "clip": "c9"]); e.ok(["op": "add_text", "text": "Hi"])
         #expect(u.call("delete_clips", ["project": "trip", "clip": "c9"]).text.hasPrefix("Error: There is no clip “c9”"))
+        // One of two was brought back, or there is another one of that name: it isn't done.
+        let g = try Bench.colors(), w = Talk(g), both: JSON = ["project": "trip", "clip": "c3, c4"], words: JSON = ["project": "trip", "clip": "Hello, Bye"]
+        _ = w.call("delete_clips", both); _ = w.call("undo", ["project": "trip"]); g.ok(["op": "delete_clips", "clip": "c3"])
+        #expect(w.call("delete_clips", both).text.hasPrefix("Error: There is no clip “c3”"))
+        g.ok(["op": "add_text", "text": "Bye", "at": 4]); _ = w.call("delete_clips", words)
+        #expect(w.call("delete_clips", words).text.hasPrefix("That is done: the same call took it away before."))
+        g.ok(["op": "add_text", "text": "Bye", "at": 5])
+        #expect(w.call("delete_clips", words).text.hasPrefix("Error: There is no clip “Hello”"))
     }
 
     /// The end is there already, or nothing is left after it: that isn't a mistake to put right.
@@ -496,6 +504,9 @@ import VFXRender
             #expect(!three.bad && three.text.hasPrefix("Nothing changed, and this was the 3rd time."), "\(three.text)")
             #expect(try b.row() == row)
         }
+        // A batch with a step that fails isn't done, however often it is sent.
+        let half: JSON = ["project": "trip", "atomic": false, "ops": [["op": "set", "clip": "c1", "opacity": 50], ["op": "add_clip", "media": "m9"]]], h = Talk(try Bench.colors())
+        for i in 0..<4 { let r = h.call("batch", half).text; #expect(i == 0 || r.contains("Step 2 (add_clip)") && r.hasSuffix("Correct it, or leave it out.") && r.contains("There is no media “m9”") && !r.contains("it is done"), "\(r)") }
         // After something else it is a mistake, by whomever that was.
         for mine in [true, false] {
             let b = try Bench.colors(), t = Talk(b), other: JSON = ["project": "trip", "clip": "c4", "opacity": 50]
@@ -610,6 +621,8 @@ import VFXRender
         let c = Bench(), u = Talk(c)
         _ = u.call("create_project", new); _ = u.call("add_text", ["project": "trip", "text": "Old"]); _ = u.call("update_project", ["project": "trip", "name": "Holiday"]); _ = u.call("create_project", new)
         #expect(u.call("add_text", ["project": "Trip", "text": "New"]).text.hasPrefix("Added c1"))
+        let holiday = (0..<2).map { _ in u.call("delete_project", ["project": "Holiday"]).text }[1]
+        #expect(holiday.contains("trip is called “Holiday”") && holiday.contains("project  Its id (needed)"), "\(holiday)")
     }
 
     // MARK: What two small models sent, again and again
