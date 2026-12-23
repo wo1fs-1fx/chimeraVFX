@@ -558,6 +558,9 @@ enum Editing {
             if !left.isEmpty { call.warn("\(Finder.some(left)) \(left.count == 1 ? "was" : "were") linked to what was deleted and \(left.count == 1 ? "is" : "are") still there. Delete \(left.count == 1 ? "it" : "them") too if nothing else needs \(left.count == 1 ? "it" : "them").") }
             let shapes = c.clips.filter { m in !ids.contains(m.id) && clips.contains { $0.matte?.clip == m.id } && !c.clips.contains { $0.matte?.clip == m.id && !ids.contains($0.id) } }
             if !shapes.isEmpty { call.warn("\(Finder.some(shapes)) only gave \(shapes.count == 1 ? "its" : "their") shape to what was deleted and can be seen now. Delete \(shapes.count == 1 ? "it" : "them") too if nothing else needs \(shapes.count == 1 ? "it" : "them").") }
+            // (Without its carrier a title is as it was before it moved.)
+            let e = Evaluator(project: p, comp: c), held = Set(clips.filter { !Carrier.isOne($0) }.map(\.id))
+            _ = p.edit(c.id) { $0.letGo(of: held, e) }
             if ripple == false { Timeline.lift(ids, comp: c.id, in: &p) } else { Timeline.remove(ids, ripple: ripple ?? false, comp: c.id, in: &p) }
             return ((named, c, p), clips.count == 1 ? "Delete “\(clips[0].name)”" : "Delete \(clips.count) clips")
         }

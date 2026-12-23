@@ -5,11 +5,11 @@ import VFXRender
 
 /// Moves a title as one thing. All it is made of follows an invisible clip, so what its design does by itself goes on as it was. While a command is
 /// at work that clip is a rectangle as large as the title: whatever can move a clip can move it.
-enum Carrier {
+public enum Carrier {
     private static let note = "Moves the whole title: all of it follows this clip."
     private static let places = ["position", "scale", "rotation", "rotationX", "rotationY", "depth"]
 
-    static func isOne(_ k: Clip) -> Bool { k.kind == .null && k.notes == note }
+    public static func isOne(_ k: Clip) -> Bool { k.kind == .null && k.notes == note }
     static func of(_ title: [Clip]) -> Clip? { title.first(where: isOne) }
 
     /// Whether a movement of this property is one of the whole title. Colors, letters and settings of effects belong to the clip that is named.
