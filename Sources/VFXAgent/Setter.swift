@@ -681,7 +681,8 @@ struct Setter {
     }
     /// Why a clip doesn't begin where it was to.
     private func late(_ k: Clip, _ t: Double, _ now: Double, _ p: Project) -> String {
-        let isThere = t < (Timeline.sourceLength(k, in: p) ?? 0) - 0.1
+        // (Of a speed ramp trim only cuts what it shows.)
+        let isThere = !k.hasTimeCurve && t < (Timeline.sourceLength(k, in: p) ?? 0) - 0.1
         return "\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.\(isThere ? " To let it start at \(Show.time(t)) and get shorter: \(Show.call("trim", ["clip": .string(k.id), "in": .number(t.tidy)]))." : "")"
     }
     /// The length comes before the start where the clip gets shorter: all of a file has nothing to begin later in.
