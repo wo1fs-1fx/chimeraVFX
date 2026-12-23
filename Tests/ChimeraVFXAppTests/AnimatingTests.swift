@@ -120,6 +120,12 @@ import VFXCore
         m.select("a")
         m.toggleKeys("position")
         #expect(m.done.isEmpty && m.toast?.text == "“A” has no position.")
+        // The letters that show the rows (P, S, R, T) say the same.
+        Shortcuts.show("scale", m)
+        #expect(m.toast?.text == "“A” has no scale." && m.timeline.opened.isEmpty)
+        m.select([])
+        Shortcuts.show("scale", m)
+        #expect(m.toast?.text == "Select a clip first.")
     }
 
     /// Selected keyframes in the middle of a path are spread so that the movement runs evenly through them, as one step, and stay selected.
