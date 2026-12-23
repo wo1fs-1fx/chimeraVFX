@@ -72,7 +72,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         overlay.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
         // Below the title bar.
         editor.view.topAnchor.constraint(equalTo: (window.contentLayoutGuide as! NSLayoutGuide).topAnchor).isActive = true
-        toast.heightAnchor.constraint(equalToConstant: 120).isActive = true
+        toast.heightAnchor.constraint(equalToConstant: 160).isActive = true
 
         watchers = [
             Watcher { [weak self] in
