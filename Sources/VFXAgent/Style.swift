@@ -534,6 +534,8 @@ enum Style {
         var ops: [JSON] = replace && clips.contains(where: { !$0.effects.isEmpty }) ? [["op": "remove_effect", "clip": ids, "effect": "all"]] : []
         for part in parts {
             for var o in part.ops {
+                // “a bit warmer” is meant from how it looks now.
+                if part.kind == .grade { for (n, v) in o { if let d = v.double { o[n] = .string("+=\(d.tidy)") } } }
                 if part.kind == .overlay { o["at"] = .number(start); o["duration"] = .number(end - start); o["how"] = "connect" } else { o["clip"] = ids }
                 ops.append(.object(o))
                 // The bars of the cinema leave a strip of a picture that isn't wide.

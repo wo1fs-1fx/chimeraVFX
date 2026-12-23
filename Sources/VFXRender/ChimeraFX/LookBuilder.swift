@@ -76,6 +76,15 @@ extension ChimeraFX {
         Ingredient("letterbox", nil, "Black bars for a wide format: 2.39, 2.35, 2, 1.85", also: ["bars", "aspect"]),
     ]
 
+    /// How much of an amount a look has, as `build(from:)` counts it when it changes that look.
+    public static func amount(of name: String, in look: JSON) -> Double {
+        let k = word(name)
+        guard let i = ingredients.first(where: { Easing.key($0.key) == k || $0.also.contains { Easing.key($0) == k } }), let (type, most) = i.make(1).first,
+              let (setting, top) = (most.object ?? [:]).first(where: { $0.value.double != nil }), let tool = look["passes"]?.array?.first?["tools"]?.array?.first(where: { $0["type"]?.text == type && $0["enabled"]?.bool != false }) else { return 0 }
+        let none = i.make(0).first?.1[setting]?.double ?? 0, now = tool["params"]?[setting]?.double ?? none, all = (top.double ?? 0) - none
+        return all == 0 ? 0 : (now - none) / all * 100
+    }
+
     /// A look from a simple description. Amounts go from 0 to 100, or −100 to 100 where there are two directions. Colors are names or hex.
     public static func build(from j: JSON) throws -> String {
         guard var given = j.object else { throw CommandError("Describe a look as an object, like {\"exposure\": 10, \"temperature\": 20, \"grain\": 25}. It can have: \(ingredients.map(\.key).joined(separator: ", ")).") }
