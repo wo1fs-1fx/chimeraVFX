@@ -437,7 +437,8 @@ public enum Effects {
     }
     /// The clips in it, each of them once.
     private static func each(_ had: [(clip: Clip, effect: ID)]) -> [Clip] { had.map(\.clip).reduce(into: []) { l, k in if !l.contains(where: { $0.id == k.id }) { l.append(k) } } }
-    static func isAll(_ call: Call) -> Bool { ["all", "everything", "allclips", "every"].contains(Easing.key(call["clip"]?.text ?? "")) }
+    static func isAll(_ call: Call) -> Bool { isAll(call["clip"]) }
+    static func isAll(_ j: JSON?) -> Bool { ["all", "everything", "allclips", "every"].contains(Easing.key(j?.text ?? "")) }
 
     /// Frames, windows and displays are drawn around a whole picture. Around a word they are too small to be made out.
     private static func isFrame(_ d: EffectDef) -> Bool { d.category == .frame && !["dropShadow", "outline", "longShadow", "floorReflection"].contains(d.id) || ["cyberHud", "mediaPlayer", "desktopWindow", "downloadedVideo"].contains(d.id) }
@@ -1323,10 +1324,22 @@ public enum Effects {
             guard !to.isEmpty else { throw CommandError("“to” only names the clip the effects come from.") }
             let list = only.isEmpty ? from.effects : try only.map { try one($0, from) }
             guard !list.isEmpty || props else { throw CommandError("\(from.label) has no effects to copy.\(from.props.isEmpty ? "" : " With \"properties\": true its scale, opacity and so on are copied.")") }
-            var done: [Clip] = [], made: [(clip: ID, ids: [ID])] = [], had: [Clip] = [], old: [(clip: Clip, effects: [Effect])] = [], used: Set<ID> = []
+            var done: [Clip] = [], made: [(clip: ID, ids: [ID])] = [], had: [Clip] = [], old: [(clip: Clip, effects: [Effect])] = [], used: Set<ID> = [], odd: [(clip: Clip, effect: String)] = []
+            // What add_effect and apply_look leave out where pictures and texts are named together stays out here, too.
+            let seen = to.contains { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) }, all = isAll(call["to"])
+            let named: Set<String> = Set((call["to"]?.string() ?? "").components(separatedBy: CharacterSet.alphanumerics.inverted))
+            func can(_ k: Clip, _ e: Effect) -> Bool {
+                let d = EffectRegistry.shared[e.type]
+                if d?.kind == .audio { return k.kind.hasAudio }
+                guard k.kind.isVisual, let d else { return k.kind.isVisual }
+                if d.stage == .shaky { return k.kind == .video }
+                guard seen, [.text, .shape].contains(k.kind) else { return true }
+                return !isFrame(d) && (d.id != ChimeraFX.effect || named.contains(k.id))
+            }
             for k in to {
-                let fit = list.filter { e in EffectRegistry.shared[e.type]?.kind == .audio ? k.kind.hasAudio : k.kind.isVisual }
-                if fit.isEmpty, !props { call.warn("\(k.label) can't have these effects and stayed as it was."); continue }
+                let fit = list.filter { can(k, $0) }
+                if !(all && k.kind == .audio) { odd += list.filter { !can(k, $0) }.map { (k, from.called($0)) } }
+                if fit.isEmpty, !props { continue }
                 // (What they read of each other by its id, they read of the copies.)
                 var like = from
                 like.effects = fit
@@ -1358,11 +1371,22 @@ public enum Effects {
             let names = list.map(from.called).joined(separator: ", "), copied = list.filter { used.contains($0.id) }
             if done.isEmpty, !had.isEmpty { return (("Nothing was copied: \(Finder.some(had)) \(had.count == 1 ? "has" : "have") \(names) already, with the same settings as \(from.label).", had.map(\.id)), "Copy effects of “\(from.name)”") }
             if done.isEmpty { throw CommandError("None of these clips can have the effects of \(from.label).") }
+            leftOut(odd, call)
             if !had.isEmpty { call.warn("What \(Finder.some(had)) had already, with the same settings, \(had.count == 1 ? "it" : "they") didn't get a second time.") }
             doubled(old, p, call)
             return (("Copied \(copied.map(from.called).joined(separator: ", "))\(props ? (copied.isEmpty ? "" : " and ") + "the properties" : "") from \(from.label) to \(Finder.some(done))\(made.isEmpty ? "" : ": \(Show.made(made))").", done.map(\.id)), "Copy effects of “\(from.name)”")
         }
         return CommandResult(text, data: Editing.data(ids))
+    }
+
+    /// Says what some clips didn't get, once for all it goes for.
+    private static func leftOut(_ odd: [(clip: Clip, effect: String)], _ call: Call) {
+        var groups: [(what: [String], clips: [Clip])] = []
+        for n in odd.map(\.effect) where !groups.contains(where: { $0.what.contains(n) }) {
+            let some = odd.filter { $0.effect == n }.map(\.clip)
+            if let i = groups.firstIndex(where: { $0.clips.map(\.id) == some.map(\.id) }) { groups[i].what.append(n) } else { groups.append(([n], some)) }
+        }
+        for g in groups { call.warn("\(Read.list(g.what)) \(g.what.count == 1 ? "isn't" : "aren't") for \(Finder.some(g.clips, 4)), so \(g.what.count == 1 ? "it was" : "they were") left out there.") }
     }
 
     /// The clip has this effect, with the same settings.

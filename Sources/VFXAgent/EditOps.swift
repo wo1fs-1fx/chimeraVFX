@@ -392,17 +392,34 @@ enum Editing {
         .object(more.merging(["clip": call["clip"] ?? "all"]) { a, _ in a }.merging(call["except"].map { ["except": $0] } ?? [:]) { a, _ in a })
     }
 
-    /// {"texts": ["Ben", "Chef"]}, as add_title takes them: one for each line of that title. Of a text that stands alone they are its lines.
+    /// Words for the lines of a title: {"texts": ["Ben", "Chef"]}, as add_title takes them, or {"name": "Ben", "role": "Chef"}, as its design calls them.
+    /// Of a text that stands alone “texts” are its lines.
     private static func rows(_ list: inout [(name: String, value: JSON)], _ call: Call) throws -> [(who: JSON, what: [(name: String, value: JSON)])] {
-        guard let i = list.firstIndex(where: { ["texts", "lines", "fields"].contains(Easing.key($0.name)) }), case let v = Call.unpacked(list[i].value), let words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty else { return [] }
-        let f = try call.finder(call.project()), named = try f.editable(), title = Titles.parts(named.first?.id ?? "", f.comp)
-        guard words.count > 1, named.allSatisfy({ k in title.contains { $0.id == k.id } }), let main = Titles.main(title) else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
-        let use = TitleUse.find(main.id, in: f.comp), lines = use?.preset.fields.indices.compactMap { use?.clip(of: $0) } ?? []
-        guard lines.count == words.count else {
-            throw CommandError("The words of this title are in \(Finder.some(title.filter { $0.kind == .text })). Each is changed by itself, like \(Show.call("set", ["clip": .string(main.id), "text": .string(words[0])])).")
+        let all = list.firstIndex { ["texts", "lines", "fields"].contains(Easing.key($0.name)) }, some = list.filter { Adding.lineNames.contains(Easing.key($0.name)) && $0.value.text != nil }
+        guard all != nil || !some.isEmpty else { return [] }
+        let f = try call.finder(call.project()), named = try f.clips(), title = Titles.parts(named.first?.id ?? "", f.comp)
+        let main = named.allSatisfy { k in title.contains { $0.id == k.id } } ? Titles.main(title) : nil, use = main.flatMap { TitleUse.find($0.id, in: f.comp) }, fields = use?.preset.fields ?? []
+        if let i = all, case let v = Call.unpacked(list[i].value), let words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty {
+            guard words.count > 1, let main else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
+            let lines = fields.indices.compactMap { use?.clip(of: $0) }
+            guard lines.count == words.count else {
+                throw CommandError("The words of this title are in \(Finder.some(title.filter { $0.kind == .text })). Each is changed by itself, like \(Show.call("set", ["clip": .string(main.id), "text": .string(words[0])])).")
+            }
+            list.remove(at: i)
+            return zip(lines, words).map { (.string($0), [("text", .string($1))]) }
         }
-        list.remove(at: i)
-        return zip(lines, words).map { (.string($0), [("text", .string($1))]) }
+        var out: [(who: JSON, what: [(name: String, value: JSON)])] = []
+        for s in some {
+            let k = Easing.key(s.name)
+            // (“title” alone is for the text that is named.)
+            if Read.wording.contains(k), some.count == 1, named.contains(where: { $0.kind == .text }) { continue }
+            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? 0 : nil), let id = use?.clip(of: i) else { continue }
+            list.removeAll { $0.name == s.name }
+            out.append((.string(id), [("text", s.value)]))
+            // (Clips have a name as well, which nobody sees in the picture.)
+            if k == "name" { call.warn("“name” was read as the words of \(id), the line “\(fields[i].name)” of this title.") }
+        }
+        return out
     }
 
     /// "scale=120, opacity=50" or "scale: 120; opacity: 50"

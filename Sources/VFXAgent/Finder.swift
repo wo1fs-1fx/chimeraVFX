@@ -153,7 +153,8 @@ final class Finder {
                 let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
                 let all = call.op.name == "delete_clips" ? " For all of them: \(call.again(["clip": .string(r.clips.map(\.id).joined(separator: ", "))]))." : ""
                 if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.\(all)") }
-                call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); all of them \(isBut ? "stayed as they were" : "were used"). Use ids to pick.")
+                // (It is there in an answer that refuses the call as well.)
+                call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); \(isBut ? "all of them stayed as they were" : "it was read as all of them"). Use ids to pick.")
             }
             for c in r.clips where seen.insert(c.id).inserted { out.append(c) }
         }

@@ -165,7 +165,7 @@ import VFXRender
         // One command alone.
         let text = b.no(["op": "add_text", "text": "Hi", "motion": "Draw On"], "“Draw On” is for shape clips; “Hi” is a text clip.")
         #expect(text.warnings.isEmpty && !b.ok(["op": "add_text", "text": "Hi"]).warnings.isEmpty, "\(text)")
-        #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") })
+        #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") && $0.hasSuffix("; it was read as all of them. Use ids to pick.") })
     }
 
     /// Folders and songs are called “A$AP” and “$1 party”, and people write about “$100 bills”.
