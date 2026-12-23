@@ -202,6 +202,11 @@ import VFXCore
         let all = (1...12).map { "Word \($0)" }.joined(separator: " and "), r = b.ok(["op": "set", "clip": .string(all), "set": ["opacity": 40]])
         #expect(r.clips.count == 12, "\(r.all)")
         #expect(b.c.clips.filter { $0.prop("opacity").value.number == 40 }.count == 12)
+        // (“e”, “i” and “y” are an “and” in other languages, and here the ends of names.)
+        let letters = "ABCDEFGHIJKLMNOP".map { "Take \($0)" } + ["Salt and Pepper"]
+        for n in letters { b.ok(["op": "add_text", "text": .string(n), "at": 0, "duration": 1]) }
+        let row = b.ok(["op": "set", "clip": .string(letters.joined(separator: " and ")), "set": ["opacity": 60]])
+        #expect(row.clips.count == letters.count, "\(row.all)")
     }
 
     @Test func neighborsOfAClip() throws {

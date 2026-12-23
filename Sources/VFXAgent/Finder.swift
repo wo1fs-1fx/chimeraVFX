@@ -273,12 +273,27 @@ final class Finder {
             if let same = comp.clips.first(where: { bare($0.name) == bare(s) }) { return [same.name] }
             if s.contains(",") { return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0.replacingOccurrences(of: "^and\\s+", with: "", options: .regularExpression))) } }
             // (One splits off the next, which would go too deep for a long row. So those are looked up one by one.)
-            if case let row = Finder.apart(s), row.count > 9 { return row.allSatisfy { !look($0, whole: true).clips.isEmpty } ? try row.flatMap { try words(.string($0)) } : [s] }
+            if let row = row(s) { return row.isEmpty ? [s] : try row.flatMap { try words(.string($0)) } }
             // (Each part has to be there, and not only as a piece of a word. Else it is one name that isn't.)
             let was = (comp, settled), l = and.map { [String(s[..<$0.lowerBound]), String(s[$0.upperBound...])] } ?? [], sides = l.compactMap { try? words(.string($0)) }
             (comp, settled) = was
             return sides.count == 2 && sides.allSatisfy({ x in !x.isEmpty && x.allSatisfy { !look($0, whole: true).clips.isEmpty } }) ? try l.flatMap { try words(.string($0)) } : [s]
         }
+    }
+
+    /// More than nine names with an “and” between them, each with the most words that make a name: “Salt and Pepper” is one. None where one of them isn't there.
+    private func row(_ s: String) -> [String]? {
+        var ends: [Range<String.Index>] = [], from = s.startIndex
+        while let r = s.range(of: #"\s(and|&|\+)\s"#, options: [.regularExpression, .caseInsensitive], range: from..<s.endIndex) { ends.append(r); from = r.upperBound }
+        guard ends.count > 8 else { return nil }
+        let first = [s.startIndex] + ends.map(\.upperBound), last = ends.map(\.lowerBound) + [s.endIndex]
+        var out: [String] = [], i = 0
+        while i < first.count {
+            guard let n = (i..<min(i + 4, first.count)).reversed().first(where: { !look(String(s[first[i]..<last[$0]]), whole: true).clips.isEmpty }) else { return [] }
+            out.append(String(s[first[i]..<last[n]]))
+            i = n + 1
+        }
+        return out
     }
 
     /// "c5 “Hello” and the title c9–c12 “Ada”": clips as answers write them, each with its id. In “c5 and the song” there are two as well.
