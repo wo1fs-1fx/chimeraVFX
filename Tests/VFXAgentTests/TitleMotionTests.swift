@@ -249,9 +249,14 @@ import simd
         #expect(near(now, 100), "\(now)")
         // In a batch one alone is told when no other came.
         let c = try bench(), one: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 1, "value": 50]]], two: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 2, "value": 80]]]
-        func alone(_ steps: [JSON]) -> Bool { defer { c.ok(["op": "undo"]) }; return c.ok(["op": "batch", "commands": .array(steps)]).warnings.contains { $0.hasPrefix("One keyframe alone moves nothing: opacity of c3 is 50% all the time.") } }
+        func alone(_ steps: [JSON]) -> Bool { defer { c.ok(["op": "undo"]) }; return c.ok(["op": "batch", "commands": .array(steps)]).warnings.contains { $0.hasPrefix("One keyframe alone moves nothing: opacity of the title c1–c4 is 50% all the time.") } }
         let told = (alone([one]), alone([one, two]))
         #expect(told == (true, false))
+        // What comes after its end is told, for the title as well as for one clip.
+        for (id, name, last) in [("c3", "The title c1–c4", 5.0), ("c5", "c5", 12)] {
+            let r = c.ok(["op": "set", "clip": .string(id), "at": 20, "set": ["opacity": 0]]), now = value(id, "opacity", c, (id == "c3" ? 1 : 0) + last - 0.3)
+            #expect(r.warnings.contains { $0.hasPrefix("\(name) is only \(Int(last)) s long, so the movement (until 20 s) is cut off by its end: opacity gets to ") } && now > 20, "\(r.all) \(now)")
+        }
     }
 
     @Test func keyframesOneByOne() throws {
