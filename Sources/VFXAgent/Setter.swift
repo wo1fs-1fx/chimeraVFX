@@ -494,7 +494,8 @@ struct Setter {
             let turn = [0, 1].map { i in way[i].map { $0 ? key != "mirrored" || !isBack[i] : isBack[i] } ?? false }
             if !turn.contains(true) { return "" }
             if !q.keys.isEmpty { return turned(k, turn, in: &p) }
-            return try each((turn[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (turn[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
+            let what = try each((turn[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (turn[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
+            return what.isEmpty ? "" : "\(Setter.mirrored(turn, isBack.map { !$0 })), so \(what)"
         case "width", "height", "w", "h":
             // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
             guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
@@ -606,6 +607,13 @@ struct Setter {
         return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
     }
 
+    /// What was turned round, in words: that a scale of -100% is a mirrored picture not everybody knows.
+    private static func mirrored(_ turn: [Bool], _ isBack: [Bool]) -> String {
+        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
+        let some = [0, 1].filter { turn[$0] }, now = some.filter { isBack[$0] }
+        return now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"
+    }
+
     /// Mirrors a clip whose scale has keyframes: each of them is turned, so it grows or shrinks as before.
     private func turned(_ k: Clip, _ turn: [Bool], in p: inout Project) -> String {
         var s = k.prop("scale")
@@ -615,9 +623,7 @@ struct Setter {
         for i in s.keys.indices { (s.keys[i].v, s.keys[i].intoEase, s.keys[i].outEase) = (way(s.keys[i].v), eases(s.keys[i].intoEase), eases(s.keys[i].outEase)) }
         s.value = way(s.value)
         Edits.change(k.id, comp, in: &p) { $0.props["scale"] = s }
-        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
-        let some = [0, 1].filter { turn[$0] }, now = some.filter(isBack)
-        return "\(now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
+        return "\(Setter.mirrored(turn, [0, 1].map(isBack))), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
     }
 
     /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
