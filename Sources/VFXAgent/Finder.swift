@@ -213,8 +213,14 @@ final class Finder {
         if let kind = Finder.kinds[k] { let m = clips.filter { $0.kind == kind }; if m.count == 1 { return (m, true) } else if !m.isEmpty { return (m, false) } }
         if k.hasSuffix("s"), let kind = Finder.kinds[String(k.dropLast())] { return (clips.filter { $0.kind == kind }, true) }
         if k == "music" || k == "sounds" { return (clips.filter { $0.kind == .audio }, true) }
-        // "3", "#3", "clip 3"
-        if let n = Int(k.hasPrefix("clip") ? String(k.dropFirst(4)) : k), let c = try byID("c\(n)") { return ([c], false) }
+        // "3", "#3", "clip 3"; "0:03" is a time.
+        if word.range(of: #"^\s*(clip)?[\s_#-]*\d+\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(word.filter(\.isNumber)), let c = try byID("c\(n)") { return ([c], false) }
+        // "e4" is an effect: the clip it is on. It can't be meant when clips are deleted.
+        if word.range(of: #"^e\d+$"#, options: .regularExpression) != nil, let c = clips.first(where: { k in k.effects.contains { $0.id == word } }), let e = c.effects.first(where: { $0.id == word }) {
+            if call.op.name == "delete_clips" { throw CommandError("\(word) is no clip but the effect \(Show.named(e, c)) on \(c.label). To take it off: \(Show.call("remove_effect", ["clip": .string(c.id), "effect": .string(word)])).") }
+            call.warn("\(word) is no clip but the effect “\(c.called(e))” on \(c.label), so that clip was taken.")
+            return ([c], false)
+        }
         // A line of an outline: the id comes first.
         if let head = word.split(whereSeparator: { " :“\"".contains($0) }).first, head.count < word.count, let c = try byID(String(head)) { return ([c], false) }
         let m = named(k, clips)
@@ -271,6 +277,15 @@ final class Finder {
         let all = comp.clips
         if !all.isEmpty, let n = none(w) { return "\(n) \(roster())" }
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
+        // "0:03": what is there then.
+        if w.range(of: #"^\d+:\d\d(\.\d+)?$"#, options: .regularExpression) != nil, let t = TimeText.read(.string(w), rate: comp.rate, length: comp.duration) {
+            let then = all.filter { $0.contains(t) }
+            return "“\(w)” is a time, not a clip. \(then.isEmpty ? "Nothing shows then." : "Then \(then.count == 1 ? "there is" : "there are") \(Finder.some(then)).") \(roster())"
+        }
+        // "m10": a file that isn't on the timeline yet.
+        if let m = project.media.first(where: { $0.id == w.lowercased() }), !all.contains(where: { $0.media == m.id }) {
+            return "\(m.label) is a file of the project that no clip shows yet. To put it on the timeline: \(Show.call("add_clip", ["media": .string(m.id)])). \(roster())"
+        }
         let near = Words.near(w, all.map(\.name) + all.map(\.id)).flatMap { n in all.first { $0.name == n || $0.id == n } }
         // Ids count everything in a project; "c2" is often meant to be the second clip.
         let main = Timeline.lane(0, of: comp), n = w.range(of: #"^c(lip)?[ _-]?\d+$"#, options: [.regularExpression, .caseInsensitive]) == nil ? nil : Int(w.filter(\.isNumber)), nth = n.flatMap { (1...max(1, main.count)).contains($0) && !main.isEmpty ? main[$0 - 1] : nil }

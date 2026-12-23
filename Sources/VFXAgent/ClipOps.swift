@@ -43,7 +43,7 @@ extension Op {
             }
         }, run: Adding.media),
         Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
-            .need("text", .text, "What it says; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message"]),
+            .need("text", .text, "The words themselves, as plain text, not as a list; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message", "texts", "lines", "words"]),
             .at, .duration, .end,
             Arg("position", .value, "Where: \"center\", \"top\", \"bottom left\"… or \"x, y\" in pixels from the middle. Without it the middle, or beside other text that shows then", aliases: ["pos", "location", "place", "xy"]),
             Arg("size", .number, "Letter size in pixels; 96 is a title, 48 a subtitle", aliases: ["font_size", "text_size"]),
@@ -54,8 +54,12 @@ extension Op {
             Adding.placed(&given, &rest)
             // "anchor": "bottom": a place
             if given["position"] == nil, let k = rest.keys.first(where: { ["anchor", "placement", "gravity", "verticalalign", "valign", "verticalposition", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) { given["position"] = rest.removeValue(forKey: k) }
-            // {"text": {"content": "Hello", "color": "gold"}}
-            guard let o = given["text"].map({ Call.unpacked($0) })?.object, let k = o.keys.first(where: { ["content", "text", "value", "string"].contains(Easing.key($0)) }) else { return }
+            guard let j = given["text"], case let u = Call.unpacked(j) else { return }
+            if let d = Adding.several("add_text", u, given, rest) { throw d }
+            // ["Milk", "Eggs"], or a list that was written into the text: its parts are lines.
+            if let l = Read.lines(j) { given["text"] = .string(l.joined(separator: "\n")); return }
+            // {"text": {"content": "Hello", "color": "gold"}}, also as the only one in a list
+            guard let o = u.object ?? (u.array?.count == 1 ? u.array?[0].object : nil), let k = o.keys.first(where: { ["content", "text", "value", "string"].contains(Easing.key($0)) }) else { return }
             given["text"] = o[k]
             for (n, v) in o where n != k { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
         }, run: Adding.text),
@@ -67,6 +71,7 @@ extension Op {
         ], aliases: ["apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
             Adding.timed(&given, &rest)
             Adding.design(&given, &rest)
+            if let d = given["texts"].map(Call.unpacked).flatMap({ Adding.several("add_title", $0, given, rest) }) { throw d }
         }, run: Adding.title),
         Op("list_titles", .clips, .none, "The title designs with their fields", [Arg("query", .text, "Words to look for, or a group: titles, lower thirds, captions, kinetic, credits, social", aliases: ["search", "group", "category", "filter"])],
            aliases: ["titles", "title_presets"], order: ["query"]) { try Library.titles($0) },
@@ -834,10 +839,23 @@ public enum Adding {
 
     private static func isMotion(_ name: String) -> Bool { ["motion", "motions", "animation", "animations", "anim"].contains(Easing.key(name)) }
 
+    /// A list of texts that each say when they show: {"texts": [{"text": "Milk", "at": 1}, {"text": "Eggs", "at": 3}]} is a command for each of them.
+    static func several(_ name: String, _ u: JSON, _ given: [String: JSON], _ rest: [String: JSON]) -> Detour? {
+        let when: Set<String> = ["at", "start", "time", "starttime", "begin", "from", "after"]
+        guard let l = u.array, l.count > 1, l.allSatisfy({ o in o.object.map { o in o.keys.contains { when.contains(Easing.key($0)) } && o.keys.contains { Read.wording.contains(Easing.key($0)) } } ?? false }) else { return nil }
+        var shared = given.merging(rest) { a, _ in a }
+        for n in ["text", "texts"] { shared[n] = nil }
+        let steps = l.map { j in JSON.object(shared.merging(j.object ?? [:]) { $1 }.merging(["op": .string(name)]) { $1 }) }
+        return Detour(op: Op.batch, args: ["ops": .array(steps)], note: "They have times of their own, so each got its own \(name).")
+    }
+
     /// The texts of a title, by the order or the names of its fields.
     /// `more` gets what else is said there, like {"text": "HELLO", "position": "top"}.
     private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call, _ more: inout [(name: String, value: JSON)]) throws -> [String] {
         var out = t.fields.map { _ in "" }
+        let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"], second: Set<String> = ["subtitle", "subtext", "sub", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondary", "secondarytext", "bottomtext", "secondline"]
+        /// What is too much goes on in the last field, as it does with the lines of one text.
+        func further(_ s: String) { if !out.isEmpty { out[out.count - 1] += (out[out.count - 1].isEmpty ? "" : "\n") + s } }
         func field(_ k: String) -> Int? { (t.fields.firstIndex { Easing.key($0.name) == Easing.key(k) } ?? Int(k).map { $0 - 1 }).flatMap { out.indices.contains($0) ? $0 : nil } }
         /// {"Name": "Ada"}, but also {"Text": "Ada", "Field": "Name"}: what is the name of a field says where, the rest what.
         func put(_ o: [String: JSON], _ i: Int?) {
@@ -846,19 +864,25 @@ public enum Adding {
             if !named.isEmpty { for (k, v) in named { if let i = field(k) { add(v.text ?? "", i) } } } else {
                 let said = o.sorted { $0.key < $1.key }.compactMap { k, v in v.text.map { (key: k, text: $0) } }, place = said.first { Int($0.text) == nil && field($0.text) != nil }
                 let words = ["text", "content", "value", "string", "words", "caption", "label", "title", "headline"].compactMap { w in said.first { Easing.key($0.key) == w && $0.key != place?.key } }.first
-                guard let s = words ?? said.first(where: { $0.key != place?.key }), let i = place.flatMap({ field($0.text) }) ?? i ?? out.firstIndex(of: ""), out.indices.contains(i) else { return }
-                add(s.text, i)
+                guard let s = words ?? said.first(where: { first.contains(Easing.key($0.key)) && $0.key != place?.key }) ?? said.first(where: { $0.key != place?.key }) else { return }
+                if let i = place.flatMap({ field($0.text) }) ?? i ?? out.firstIndex(of: ""), out.indices.contains(i) { add(s.text, i) } else { further(s.text) }
                 for (k, v) in o.sorted(by: { $0.key < $1.key }) where k != s.key && k != place?.key {
+                    // {"main": "Ada Lovelace", "sub": "Mathematician"}
+                    if second.contains(Easing.key(k)), out.count > 1, out[1].isEmpty, let v = v.text { out[1] = v; continue }
                     if Titles.isCommon(k) || isMotion(k) || Easing.key(k) == "color" { if !more.contains(where: { $0.name == k }) { more.append((k, v)) } } else if !["index", "order", "line", "id", "type", "field"].contains(Easing.key(k)) { call.warn("“\(k)” of a text is up to the design “\(t.name)”, so it was ignored.") }
                 }
             }
             for k in o.keys.sorted() where !named.isEmpty && named[k] == nil { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", ")).") }
         }
         // (Some send each line as an object that was written as text.)
-        if let o = j?.object { put(o, nil) } else if let a = j?.array?.map({ x in Call.unpacked(x).object.map(JSON.object) ?? x }) {
-            // What is too much goes on in the last field, as it does with the lines of one text.
-            if a.count > out.count, !a.contains(where: { $0.object != nil }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").") }
-            for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text, !out.isEmpty { out[out.count - 1] += "\n" + s } }
+        /// {"text": "Milk"}, {"text": "Eggs"} are lines in their order. Different names say where each goes: {"label": …}, {"value": …}.
+        func plain(_ a: [JSON]) -> [JSON] {
+            let keys = Set(a.flatMap { ($0.object ?? [:]).keys.map(Easing.key) })
+            return a.count > 1 && (keys.count == 1 || !keys.contains { field($0) != nil }) ? Read.lines(.array(a))?.map(JSON.string) ?? a : a
+        }
+        if let o = j?.object { put(o, nil) } else if let a = j?.array.map({ plain($0.map { x in Call.unpacked(x).object.map(JSON.object) ?? x }) }) {
+            if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").") }
+            for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text { further(s) } }
         } else if let s = j?.text?.replacingOccurrences(of: "\\n", with: "\n") {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.
             let role = t.fields.count == 2 && t.fields[0].name == "Name", mark: Character = s.contains("\n") || out.count < 2 ? "\n" : s.contains("|") ? "|" : role && s.contains(",") ? "," : "\n"
@@ -866,7 +890,6 @@ public enum Adding {
             for (i, v) in parts.enumerated() where i < out.count { out[i] = v }
         }
         // Named directly: "Name": "Ada".
-        let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"], second: Set<String> = ["subtitle", "subtext", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondarytext", "bottomtext", "secondline"]
         var odd: [String] = []
         for r in call.takeRest().sorted(by: { first.contains(Easing.key($0.name)) && !first.contains(Easing.key($1.name)) }) {
             let k = Easing.key(r.name)

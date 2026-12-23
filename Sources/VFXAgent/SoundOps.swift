@@ -114,7 +114,11 @@ enum Loud {
 
     static func duck(_ call: Call) throws -> CommandResult {
         var p = try call.project()
-        let given = try call.number("amount").map { min(60, abs($0)) }, by = try call.text("under") ?? "voice", named = call.has("clip"), c = try call.finder(p).comp
+        // ("under": "song" is the music that goes under it, not what it makes room for.)
+        let f = try call.finder(p), meant = call["under"].flatMap { try? f.clips($0) } ?? []
+        let own = !meant.isEmpty && !call.has("clip") && meant.allSatisfy { $0.kind == .audio && !Voices.isVoice($0, f.comp, p) }
+        if own { call.warn("“under” says who speaks. \(Read.quoted(call["under"] ?? .null)) is the music itself, so it goes down while anybody speaks.") }
+        let given = try call.number("amount").map { min(60, abs($0)) }, by = try own ? "voice" : call.text("under") ?? "voice", named = call.has("clip"), c = try call.finder(p).comp
         let spoken = by == "voice" ? listen(c.clips, in: c, &p, call) : [:]
         let asked = try named ? call.finder(p).editable() : call.finder(p).unlocked(c.clips.filter { $0.kind == .audio && p.isHeard($0, in: c) && !Voices.isVoice($0, c, p) }), list = asked.filter { p.isHeard($0, in: c) }
         guard !list.isEmpty else { throw CommandError(asked.isEmpty ? "There is no music on the timeline: \(p.isHeard(c) ? "nothing but voices. “clip” says which one makes room" : "nothing can be heard")." : "\(Finder.some(asked)) can't be heard.") }
@@ -146,7 +150,10 @@ enum Loud {
             }
             return (list.map { k in (k.id, p.comp(c.id)?.clip(k.id)?.effects.filter { $0.type == "ducking" }.map(\.id) ?? []) }, "Duck \(list.count == 1 ? "“\(list[0].name)”" : "\(list.count) clips")")
         }
-        if over.isEmpty { call.warn(by == "voice" ? "Nobody speaks on the timeline yet. As soon as there is a voice, it makes room for it. (If somebody does: call the clip or its lane “Voice”, or say who in “under”.)" : "Nothing called “\(by)” can be heard yet.") }
+        if over.isEmpty { call.warn(by == "voice" ? "Nobody speaks on the timeline yet. As soon as there is a voice, it makes room for it. (If somebody does: call the clip or its lane “Voice”, or say who in “under”.)" : "Nothing called “\(by)” can be heard yet.")
+            // (Half as loud all the time is another thing, and small models take this for it.)
+            call.warn("Until then it is as loud as before. To make it quieter all the time: \(Show.call("set", ["clip": .string(list[0].id), "set": ["volume": 50]])).")
+        }
         return CommandResult("\(list.count == 1 ? "\(list[0].label) goes" : "\(list.count) clips go") down by \(list.prefix(8).map { "\((depth[$0.id] ?? behind).short) dB" }.joined(separator: ", ")) while \(over.isEmpty ? "somebody speaks" : "\(Finder.some(over, 6)) can be heard"), and \(list.count == 1 ? "is" : "are") back in the pauses: the effect “ducking” (\(Show.made(made))).",
                              data: ["clips": .array(list.map { ["clip": .string($0.id), "amount": .number(depth[$0.id] ?? behind)] }), "over": .array(over.map { .string($0.id) })])
     }

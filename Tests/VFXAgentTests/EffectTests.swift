@@ -173,7 +173,10 @@ import VFXRender
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "preset": "Tracking Trouble"])
         #expect(r.warnings.isEmpty && b.k("c6").effects.isEmpty, "\(r.warnings)")
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
-        b.no(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
+        // The effect was wanted in any case; on one that is there already a preset is all that was asked for.
+        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"]).warnings.contains { $0.contains("has no preset “Blue Moon”, so it is as it comes") })
+        b.ok(["op": "undo"])
+        b.no(["op": "set_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
         b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")
         b.ok(["op": "add_effect", "clip": "c6", "effect": "reverb"])
         #expect(try b.clip("c6").effects.map(\.type) == ["reverb"])

@@ -123,6 +123,24 @@ enum Read {
     private static let wholes: Set<String> = ["opacity", "volume", "mix", "reveal", "conceal", "trimEnd", "strength"]
 
     /// A value for a setting. `old` is what it was, for "+=10".
+    /// What the words themselves are called when a line comes as an object.
+    static let wording: Set<String> = ["text", "content", "value", "string", "words", "line", "label", "caption"]
+
+    /// Words that came as a list or as JSON written into a text: ["Milk", "Eggs"], "[\"Half time\"]", "[{\"text\": \"Glow\"}]".
+    /// nil: they are plain text already, like "[applause]" and "[1]", which somebody may want to read just so.
+    static func lines(_ j: JSON) -> [String]? {
+        let written = j.array == nil
+        func line(_ x: JSON) -> String? {
+            if let o = x.object { return o.count == 1 && wording.contains(Easing.key(o.first?.key ?? "")) ? o.first?.value.text : nil }
+            if written, x.double != nil, case .number = x { return nil }
+            return x.text
+        }
+        let u = Call.unpacked(j)
+        guard let a = u.array ?? (u.object != nil ? [u] : nil), !a.isEmpty else { return nil }
+        let l = a.compactMap(line)
+        return l.count == a.count ? l : nil
+    }
+
     static func value(_ j: JSON, _ s: ParamSpec, old: Value, name: String? = nil, _ scene: Scene, note: (String) -> Void) throws -> Value {
         let name = name ?? s.id
         if let r = try relative(j, s, old: old, name: name, scene, note: note) { return r }
@@ -162,7 +180,7 @@ enum Read {
             if let v = option(j, s) ?? j.text.flatMap({ s.coerce(.text($0)) }) ?? j.double.flatMap({ s.coerce(.number($0)) }) ?? j.text.flatMap(Way.read)?.value(s)?.text.map({ .text($0) }) { return v }
             throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(Words.meant(j.text ?? "", s.options.map(\.id)))")
         case .text:
-            guard let t = j.text ?? j.array?.compactMap(\.text).joined(separator: "\n") else { throw fail("is text") }
+            guard let t = lines(j)?.joined(separator: "\n") ?? j.text else { throw fail("is text") }
             // Shells and some models send the two characters \ and n for a new line.
             return .text(t.replacingOccurrences(of: "\\n", with: "\n"))
         case .font:

@@ -377,4 +377,83 @@ import VFXCore
         #expect(!Show.error(e).contains("NSCocoaErrorDomain") && Show.error(e).contains("dir"), "\(Show.error(e))")
         #expect(Show.error(CommandError("Plain words.")) == "Plain words.")
     }
+
+    // MARK: What single choices of small models showed
+
+    @Test func wordsInAList() throws {
+        #expect(Read.lines(#"["Half time"]"#) == ["Half time"] && Read.lines(["Milk", "Eggs"]) == ["Milk", "Eggs"] && Read.lines(#"[{"text": "Glow"}]"#) == ["Glow"] && Read.lines([3, 2, 1]) == ["3", "2", "1"])
+        // What somebody may want to read just so.
+        for s in ["[applause]", "[1]", "[2026]", "{}", "[]", "Hello", #"{"a": 1}"#] { #expect(Read.lines(.string(s)) == nil, "\(s)") }
+        let b = try bench()
+        func says(_ id: ID?) throws -> String? { try b.clip(#require(id)).prop("text").value.text }
+        #expect(try says(b.ok(["op": "add_text", "text": "[1]", "at": 3]).clip) == "[1]")
+        let r = b.ok(["op": "add_text", "text": [["text": "Milk", "at": 4], ["text": "Eggs", "at": 6, "color": "red"]], "duration": 1])
+        #expect(r.warnings.contains { $0.contains("times of their own") }, "\(r.warnings)")
+        let new = try b.comp.clips.filter { $0.kind == .text }.suffix(2)
+        #expect(new.map(\.start) == [4, 6] && new.map(\.duration) == [1, 1] && new.map { $0.prop("text").value.text } == ["Milk", "Eggs"])
+    }
+
+    @Test func noLineOfATitleGetsLost() throws {
+        let b = try bench()
+        func texts(_ r: CommandResult) throws -> [String] {
+            let ids: [ID] = r.data["clips"]?.strings ?? [], made: [Clip] = try b.comp.clips.filter { $0.kind == .text && ids.contains($0.id) }
+            return made.sorted { $0.lane < $1.lane }.compactMap { $0.prop("text").value.text }
+        }
+        let three = b.ok(["op": "add_title", "texts": [["text": "Milk"], ["text": "Eggs"], ["text": "Bread"]], "at": 3])
+        #expect(try texts(three) == ["Milk", "Eggs\nBread"] && three.warnings.contains { $0.contains("further lines") }, "\(three.warnings)")
+        #expect(try texts(b.ok(["op": "add_title", "texts": [["main": "Ada", "sub": "Mathematician"]], "at": 3])) == ["Ada", "Mathematician"])
+        #expect(try texts(b.ok(["op": "add_title", "title": "Speech Bubble", "texts": [["text": "One"], ["text": "Two"]], "at": 3])) == ["One", "Two"])
+        // With more than its words, and one too many.
+        #expect(try texts(b.ok(["op": "add_title", "title": "Big Headline", "texts": [["text": "One", "x": 1], ["text": "Two", "x": 2]], "at": 3])) == ["One\nTwo"])
+    }
+
+    @Test func timesAndEffectsAreNoClips() throws {
+        let b = try bench()
+        b.no(["op": "delete_clips", "clip": "0:03"], "is a time, not a clip", "c2")
+        b.no(["op": "move", "clip": "c6", "before": "0:03.5"], "is a time", #""to": 3.5"#)
+        #expect(try b.comp.clips.count == 6)
+        for w in ["3", "#3", "clip 3", "Clip3", "clip_3"] { #expect(b.ok(["op": "get_clip", "clip": .string(w)]).message.contains("c3"), "\(w)") }
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "settings": ["amount": 37]])
+        let on = try b.clip("c2").effects, e = try #require(on.first?.id)
+        // What it is called with, and what it is set to.
+        #expect(b.ok(["op": "describe_effect", "project": "trip", "effect": .string(e)]).message.hasPrefix("\(e) Glow on c2"))
+        #expect(b.ok(["op": "describe_effect", "project": "trip", "effect": .string(e)]).message.contains("amount 37%"))
+        let r = b.ok(["op": "apply_look", "clip": .string(e), "look": "Silver"])
+        #expect(try b.clip("c2").effects.contains { $0.type == "chimeraFX" } && r.warnings.contains { $0.contains("is no clip but the effect") }, "\(r.warnings)")
+        b.no(["op": "delete_clips", "clip": .string(e)], "is no clip but the effect", "remove_effect")
+    }
+
+    @Test func earlierThanTheStartIsHowFar() throws {
+        let b = try bench()
+        b.ok(["op": "move", "clip": "c6", "to": 1])
+        let r = b.ok(["op": "move", "clip": "c6", "to": "-0.5"])
+        #expect(try b.clip("c6").start == 0.5 && r.warnings.contains { $0.contains("No time is before 0") }, "\(r.warnings)")
+    }
+
+    @Test func trimsOfEverything() throws {
+        let b = try bench()
+        let r = b.ok(["op": "trim", "clip": "all", "end": 7])
+        #expect(try b.comp.duration == 7 && b.comp.clips.count == 5 && r.warnings.contains { $0.contains("the end of the video") }, "\(r.warnings)")
+        // (With a sign it is how much each of them loses.)
+        b.ok(["op": "trim", "clip": "c1, c2", "end": "-0.5"])
+        #expect(try b.clip("c1").duration == 1.5 && b.clip("c2").duration == 1.5)
+        b.no(["op": "trim", "duration": 2, "end": 6], "needs “clip”", #""from": 4"#)
+        #expect(b.ok(["op": "trim", "clip": "c1", "duration": 1, "end": 1.4]).warnings.contains { $0.contains("“end” was left out") })
+    }
+
+    @Test func answersThatLeadOn() throws {
+        let b = try Bench.full()
+        let p = try b.project, shown = Set(p.comps.flatMap(\.clips).compactMap(\.media)), m = try #require(p.media.first { !shown.contains($0.id) }, "every file is shown")
+        b.no(["op": "get_clip", "clip": .string(m.id)], "is a file of the project that no clip shows yet", "add_clip")
+        let r = b.ok(["op": "duck_music", "clip": "c6"])
+        #expect(r.warnings.contains { $0.contains(#""volume": 50"#) }, "\(r.warnings)")
+        #expect(b.ok(["op": "duck_music", "under": "song"]).warnings.contains { $0.contains("the music itself") })
+        #expect(try b.clip("c6").effects.first { $0.type == "ducking" }?.params["by"] == nil)
+        // A look that was guessed is said to be one.
+        #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "black_white"]).warnings.contains { $0.contains("so “Silver” was taken") })
+        #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "silver"]).warnings.allSatisfy { !$0.contains("was taken") })
+        // Those that are named one by one all get it, texts as well.
+        b.ok(["op": "apply_look", "clip": "c1, c4, c3", "grain": 30])
+        #expect(try ["c1", "c3", "c4"].allSatisfy { try b.clip($0).effects.contains { $0.type == "chimeraFX" } })
+    }
 }

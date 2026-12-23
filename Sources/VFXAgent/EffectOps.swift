@@ -18,7 +18,14 @@ extension Op {
         Op("describe_effect", .effects, .none, "All settings of an effect, generator or transition with their ranges, its presets, and an example", [
             .need("effect", .text, "Id or name", aliases: ["name", "id", "type", "transition", "generator"]),
         ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"]) { call in
-            let d = try Effects.def(try call.text("effect") ?? "", nil, "effect")
+            let word = try call.text("effect") ?? ""
+            // "e11": what it is, and how it is set on its clip.
+            if word.range(of: #"^e\d+$"#, options: .regularExpression) != nil, let p = try? call.project(), let (k, e) = p.comps.flatMap(\.clips).lazy.compactMap({ k in k.effects.first { $0.id == word }.map { (k, $0) } }).first, let d = EffectRegistry.shared[e.type] {
+                let own = d.allParams.compactMap { s in e.params[s.id].map { "\(s.id) \(Show.prop($0, s))" } }
+                let now = "\(Show.effect(e, k)) on \(k.label)\(e.enabled ? "" : ", switched off"): \(own.isEmpty ? "everything as it comes" : own.joined(separator: ", ") + (own.count < d.allParams.count ? ", the rest as it comes" : "")).\nset_effect changes it."
+                return CommandResult(now + "\n\n" + Library.describe(d), data: ["effect": .string(d.id), "id": .string(e.id), "clip": .string(k.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, (e.params[$0.id]?.value ?? $0.def).json) }, uniquingKeysWith: { a, _ in a }))])
+            }
+            let d = try Effects.def(word, nil, "effect")
             return CommandResult(Library.describe(d), data: ["effect": .string(d.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, $0.def.json) }, uniquingKeysWith: { a, _ in a }))])
         },
         Op("add_effect", .effects, .changes, "Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look", [
@@ -136,7 +143,7 @@ public enum Effects {
             note("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
             return EffectPreset("Default", [:])
         }
-        // Its own name again means it as it comes. And a new effect with settings is known well enough without a preset.
+        // Its own name again means it as it comes. And a new effect was wanted in any case.
         if new || k.count > 2 && [d.id, d.name].contains(where: { Easing.key($0).contains(k) || k.contains(Easing.key($0)) }) {
             note("“\(d.name)” has no preset “\(name)”, so it is as it comes. It has: \(d.presets.map(\.name).joined(separator: ", ")). For one of them use set_effect with “preset”.")
             return EffectPreset("Default", [:])
@@ -273,7 +280,7 @@ public enum Effects {
     static func fill(_ e: inout Effect, _ d: EffectDef, _ settings: [String: JSON], _ scene: Read.Scene, name: String, _ call: Call) throws -> [(id: String, text: String)] {
         var said: [(id: String, text: String)] = [], settings = settings, implied = Words.more(name, d)
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
-        let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d, new: !settings.isEmpty, note: call.warn) }
+        let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d, new: true, note: call.warn) }
         // (How it comes anyway is no choice: who writes "default" hears which ones there are.)
         if let p = wanted, !p.values.isEmpty || p.name != "Default" { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
         for k in ["enabled", "on"] where d.param(k) == nil { if let b = take(k)?.bool { e.enabled = b } }
@@ -739,7 +746,11 @@ public enum Effects {
             let other = Words.elsewhere(word, except: "apply_look")
             if !other.isEmpty { throw CommandError("There is no look called “\(word)”.\(other)") }
         }
-        let l = try Words.look(word) ?? LookStore.shared.get(word)
+        let l = try Words.look(word) ?? LookStore.shared.get(word), k = Easing.key(word)
+        if ![Easing.key(l.name), Easing.key(l.id), Easing.key(l.name) + "look"].contains(k), !word.contains("/") {
+            let others = LookStore.shared.all.filter { $0.category == l.category && $0.id != l.id }.prefix(5).map(\.name)
+            call.warn("There is no look called “\(word)”, so “\(l.name)” was taken.\(others.isEmpty ? "" : " Others in \(l.category): \(others.joined(separator: ", ")).")")
+        }
         return (l.json, l.name)
     }
 
@@ -768,7 +779,9 @@ public enum Effects {
             // "all" is about the footage: titles keep their colors unless they are named.
             let footage = clips.filter { [.video, .image, .comp, .adjustment].contains($0.kind) }
             var spared = ""
-            if clips.count > 2, !footage.isEmpty, footage.count < clips.count {
+            // (Those that were named one by one are all meant.)
+            let named = call["clip"].map(Call.unpacked)?.strings?.count ?? 0
+            if clips.count > 2, named < clips.count, !footage.isEmpty, footage.count < clips.count {
                 let rest = clips.filter { k in !footage.contains { $0.id == k.id } }
                 spared = " A look is for footage: \(Finder.some(rest, 4)) kept \(rest.count == 1 ? "its" : "their") colors."
                 clips = footage

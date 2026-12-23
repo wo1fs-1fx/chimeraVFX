@@ -56,10 +56,14 @@ extension Op {
                 if let k = rest.keys.first(where: { s.words.contains(Easing.key($0)) }), let v = rest[k], let n = Read.number(v), n.value > 0 { (given[s.arg], rest[k]) = (.string("\(s.sign)\(v.text ?? "")"), nil) }
             }
             // Without a clip the whole video is meant: up to there, or a part of it.
-            guard given["clip"] == nil, let end = given["end"] ?? given["out"], let cut = Op.find("delete_range") else { return }
+            // "clip": "all" with one end for all of them is the same.
+            let whole = given["clip"].flatMap(\.text).map { ["all", "everything", "allclips", "video", "wholevideo", "thevideo", "timeline", "project"].contains(Easing.key($0)) } ?? false && ["start", "in", "duration"].allSatisfy { given[$0] == nil } && given["end"]?.text.map { !$0.hasPrefix("-") && !$0.hasPrefix("+") } ?? false
+            guard given["clip"] == nil || whole, let end = given["end"] ?? given["out"], let cut = Op.find("delete_range") else { return }
             func second(_ j: JSON) -> Double? { TimeText.read(j, rate: FrameRate(30), length: 0) }
             let last: JSON = end.text.map { $0.hasPrefix("-") ? .string("end\($0)") : end } ?? end
-            guard var a = given["start"] ?? given["in"], second(a) != 0 else { throw Detour(op: cut, args: ["from": last, "to": "end", "comp": given["comp"] ?? .null], note: "No “clip” was named, so the whole video was trimmed.") }
+            // "duration": 2, "end": 86 is from 84 to 86.
+            let from = given["duration"].flatMap(second).flatMap { d in second(end).flatMap { $0 > d ? JSON.number(($0 - d).tidy) : nil } }
+            guard var a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: ["from": last, "to": "end", "comp": given["comp"] ?? .null], note: whole ? "All clips can't end at the same time, so this was read as the end of the video." : "No “clip” was named, so this is about the whole video.") }
             var b = end
             if let x = second(a), let y = second(b), y > 0, x > y { swap(&a, &b) }
             throw CommandError("trim needs “clip”: which one to make shorter. To let the whole video end at \(end.text ?? "that"): \(Show.call("delete_range", ["from": last, "to": "end"])). To take \(a.text ?? "that") to \(b.text ?? "that") out of it: \(Show.call("delete_range", ["from": a, "to": b])).")
@@ -521,7 +525,10 @@ enum Editing {
             b = a + to
             if !call.has("duration") { call.warn("\(k.id) has no file, so “out” was read as its length.") }
         }
-        if let d = try f.length("duration") { b = a + d }
+        if let d = try f.length("duration") {
+            if let n = ["end", "out"].first(where: call.has), abs(a + d - b) > f.comp.frame { call.warn("“duration” and “\(n)” say different things, so “\(n)” was left out: the start stays, and the length is \(Show.seconds(d)).") }
+            b = a + d
+        }
         return (a, b)
     }
 
@@ -566,13 +573,22 @@ enum Editing {
             let up = ["up": 1, "down": -1, "higher": 1, "lower": -1][Easing.key(call["lane"]?.text ?? "")]
             let lane = try up.map { first.lane + $0 } ?? call.lane(c)
             if let lane, c.lane(lane).locked { throw CommandError("Lane \(lane) is locked. Unlock it with set_lane, or use another one.") }
+            for side in ["after", "before"] {
+                guard let j = call[side], let t = j.text, t.contains(where: { ":.".contains($0) }), let s = TimeText.read(j, rate: c.rate, length: c.duration), (try? f.clip(j)) == nil else { continue }
+                throw CommandError("“\(side)” is another clip, and “\(t)” is a time. To start there: \(Show.call("move", ["clip": .string(first.id), "to": .number(s.tidy)])). Seconds later or earlier: “by”, like -0.5.")
+            }
             let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }, after = call.has("after")
             if let n = next, set.contains(n.id) { throw CommandError(own.contains(n.id) ? "\(n.label) can't be moved next to itself." : "\(n.label) is linked to \(Finder.some(clips)), so they move together.") }
             // In the row of the main lane those of the main lane count, not a title that starts before them.
             let row = clips.first { $0.lane == 0 } ?? first
             if let n = next, n.lane == 0, lane ?? row.lane == 0, c.magnetic { Timeline.move(set, nextTo: n.id, after: after, lanes: 0 - row.lane, comp: c.id, in: &p) } else {
                 var t = first.start
-                if let n = next { t = after ? n.end : n.start - ((clips.map(\.end).max() ?? first.end) - first.start) } else if let x = try f.moment("to") { t = x }
+                if let n = next { t = after ? n.end : n.start - ((clips.map(\.end).max() ?? first.end) - first.start) }
+                else if let j = call["to"], !call.has("by"), case let d = try f.time(j, "to"), d < 0 {
+                    // No time is before 0, so it can only be how far.
+                    t += d
+                    call.warn("No time is before 0, so “to”: \(Read.quoted(j)) was read as “by”: \(Show.seconds(-d)) earlier.")
+                } else if let x = try f.moment("to") { t = x }
                 if let j = call["by"] {
                     guard let d = TimeText.read(j, rate: c.rate, length: c.duration) else { throw CommandError("“by” is a number of seconds, like 1.5 or -0.5, not \(Read.quoted(j)).") }
                     t += d
