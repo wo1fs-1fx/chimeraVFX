@@ -641,7 +641,7 @@ final class Finder {
             call.warn("“\(name)”: \"\(s)\" is \(Show.seconds(t)), but \(clip.map { "\($0.id) is only \(Show.seconds($0.duration))" } ?? "the video is only \(Show.seconds(whole))") long, so it was read as \(Show.seconds(v)). Plain seconds, like \(v.tidy.short), are always understood.")
             return v
         }
-        if let t = try word(s) { return t - (clip?.start ?? 0) }
+        if let t = try word(s, in: clip) { return t - (clip?.start ?? 0) }
         if let i = s.lastIndex(where: { "+-–−".contains($0) }), i > s.startIndex {
             let tail = JSON.string(String(s[s.index(after: i)...]))
             if let d = TimeText.read(tail, rate: comp.rate, length: comp.duration), let base = try? time(.string(String(s[..<i])), name, in: clip) { return s[i] == "+" ? base + d : base - d }
@@ -655,7 +655,7 @@ final class Finder {
         return TimeText.read(less ?? j, rate: rate, length: length).map { less == nil ? $0 : length - $0 }
     }
 
-    private func word(_ s: String) throws -> Double? {
+    private func word(_ s: String, in clip: Clip?) throws -> Double? {
         let k = Easing.key(s)
         if k.isEmpty { return nil }
         if ["playhead", "now", "here", "current", "cursor"].contains(k) {
@@ -670,13 +670,15 @@ final class Finder {
         }
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
         let l = s.lowercased()
+        // A title of several clips begins and ends as a whole. Among themselves its clips have their own times.
+        func whole(_ k: Clip) -> Clip { clip?.id == k.id ? clip ?? k : k.link != nil && clip?.link == k.link ? k : Titles.asOne(k, comp) }
         for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
             let name = String(s.dropFirst(w.count))
             // (The end of the video isn't that of a clip; a clip that isn't there should be told.)
-            if let k = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? clip(.string(name)) : try clip(.string(name)), case let c = Titles.asOne(k, comp) { return c.start + c.duration * part }
+            if let k = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? self.clip(.string(name)) : try self.clip(.string(name)), case let c = whole(k) { return c.start + c.duration * part }
         }
         for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
-            if let k = try? clip(.string(String(s.dropLast(w.count)))), case let c = Titles.asOne(k, comp) { return c.start + c.duration * part }
+            if let k = try? self.clip(.string(String(s.dropLast(w.count)))), case let c = whole(k) { return c.start + c.duration * part }
         }
         if let c = comp.clip(s) { return c.start }
         return nil

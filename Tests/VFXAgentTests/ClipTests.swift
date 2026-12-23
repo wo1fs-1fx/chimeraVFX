@@ -148,7 +148,7 @@ import VFXCore
         #expect(far.message.contains("shows 0:04.00–0:06.00 of its file now") && far.warnings.contains { $0.contains("so it moved by 2 s instead of 5 s") }, "\(far.all)")
         #expect(slip(-9).message.contains("shows 0:00.00–0:02.00") && slip(-1).message.hasSuffix("there is nothing before that."))
         let text = b.ok(["op": "add_text", "text": "Hi", "at": 5, "duration": 0.1]).clip
-        b.no(["op": "trim", "clip": .string(text), "end": 2], "would be empty", #"trim {"clip": "\#(text)", "duration": 0.05}"#)
+        b.no(["op": "trim", "clip": .string(text), "end": 2], "would be empty", #"trim {"clip": "\#(text)", "duration": 0.0"#)
     }
 
     /// “in” and a length are one part of the file. A clip that had all of it began with its first second all the same.
@@ -461,6 +461,23 @@ import VFXCore
         let full = b.ok(["op": "duplicate", "clip": "c6", "to": 5, "lane": 2])
         #expect(try b.clip(full.clip).lane == 3 && full.warnings.contains("Lane 2 has no room there, so \(full.clip) went to lane 3."), "\(full.all)")
         #expect(!b.ok(["op": "duplicate", "clip": "c6", "to": 8, "lane": 2]).all.contains("no room"))
+    }
+
+    /// What gets longer somewhere else needs the room there, not where it was. A title does so as a whole.
+    @Test func roomIsNeededWhereAClipGoes() throws {
+        let b = try Bench.full(), next = b.ok(["op": "add_text", "text": "Next", "at": 1, "duration": 1, "lane": 3]).clip, first = b.ok(["op": "add_text", "text": "First", "at": 0, "duration": 1, "lane": 3]).clip
+        let title = b.ok(["op": "add_title", "title": "lower third", "texts": ["Ada", "Poet"], "at": 0, "duration": 1]).clips, old = try b.comp
+        let both: JSON = ["op": "set", "set": ["start": 2, "duration": 3]]
+        let calls: [(String, JSON)] = [(first, both), (first, ["op": "set", "start": 2, "end": 5]), (first, ["op": "trim", "start": 2, "end": 5]), (first, ["op": "trim", "start": 2, "duration": 3]), (title[0], both), (title[0], ["op": "trim", "start": 2, "end": 5])]
+        for (id, more) in calls {
+            let r = b.ok(.object((more.object ?? [:]).merging(["clip": .string(id)]) { a, _ in a })), all = id == first ? [id] : title
+            #expect(try all.allSatisfy { try b.clip($0).lane == old.clip($0)?.lane } && all.map { try b.clip($0).start }.min() == 2 && all.map { try b.clip($0).end }.max() == 5, "\(more.string()): \(r.all)")
+            #expect(!r.all.contains("in the way") && !r.all.contains("no room"), "\(more.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Where there is none it says so.
+        #expect(b.ok(["op": "trim", "clip": .string(first), "start": 1, "end": 4]).warnings.contains("Another clip is in the way on lane 3, so \(first) went to lane \(try b.clip(first).lane)."))
+        #expect(try b.clip(next) == old.clip(next))
     }
 
     @Test func aCopyOverTheOriginal() throws {

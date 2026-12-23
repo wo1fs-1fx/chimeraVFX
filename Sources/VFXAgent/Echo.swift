@@ -69,6 +69,9 @@ struct Echo {
         return abs(a - kept.from) < 0.02 && abs(b - kept.to) < 0.02 ? id : nil
     }
 
+    /// Whether undo took back what somebody else did. (“Yesterday (by The Beatles)” is the name of a clip.)
+    static func others(_ undid: String) -> Bool { undid.replacingOccurrences(of: "“[^”]*”", with: "", options: .regularExpression).contains(" (by ") }
+
     /// The call in "If the cut was meant: undo, then add_transition {…}".
     static func advised(_ text: String) -> String? {
         guard let u = text.range(of: "undo, then"), let m = text.range(of: #"[a-z_]+ \{"#, options: .regularExpression, range: u.upperBound..<text.endIndex),
@@ -174,7 +177,7 @@ struct Echo {
             if let n = r.data["steps"]?.double.map({ Int($0) }) {
                 let undo = op.name == "undo"
                 // (Somebody else may have done something last. Then that is gone, and the calls of this one still stand.)
-                if undo, !r.message.contains(" (by ") {
+                if undo, !Echo.others(r.message) {
                     if let l = m.latest { past[l]?.undone = true; past[l]?.alone = n == 1; m.latest = nil }
                     if n == 1, let next = m.next, next.at == m.changes { r.message += "\nNext: \(next.call)" }
                 }
