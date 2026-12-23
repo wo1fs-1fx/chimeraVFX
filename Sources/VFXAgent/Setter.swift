@@ -309,6 +309,7 @@ struct Setter {
         case "motionblur": return try toggle("motion blur", k.motionBlur) { $0.motionBlur = $1 }
         case "reversed", "reverse", "backwards":
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions can play backwards.") }
+            if Edits.shown(k).isStill, v.bool == true { call.warn("\(k.label) shows one frame all the time, so “reversed” does nothing there."); return "" }
             // (A speed ramp has its own direction.)
             let t = try toggle("reversed", k.playsBackwards) { _, _ in }
             guard !t.isEmpty, let on = v.bool else { return t }
@@ -337,12 +338,16 @@ struct Setter {
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: it has no source to start later in.") }
+            if let first = v["time"], let a = v["from"], let b = v["to"] {
+                let f = Finder(project: p, comp: c, open: call.open, call: call), long = try f.time(shifted(k, "end", b, c), "end") - f.time(shifted(k, "start", a, c), "start")
+                return try long > c.frame / 2 ? part(k, name, from: first, "duration", .number(long), c, in: &p) : flag(k, name, first, c, in: &p)
+            }
             if let first = v["time"], let l = v.object?.first(where: { $0.key != "time" }) { return try part(k, name, from: first, l.key, shifted(k, Easing.key(l.key), l.value, c), c, in: &p) }
             guard let t = Finder.second(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? 0) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(v)).") }
             let along = Edits.source(k, c).filter { !own.contains($0) }, was = Edits.shown(k)
             Timeline.slip(Set(along + [k.id]), by: (t - was.from) / k.speed, comp: comp, in: &p)
             let now = p.comp(comp)?.clip(k.id).map { Edits.shown($0).from } ?? t
-            if abs(now - t) > c.frame { call.limited = true; call.warn(was.isStill ? "\(k.id) can only show \(Show.time(now)) of its source: that is where it ends." : "\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
+            if abs(now - t) > c.frame { call.limited = true; call.warn(was.isStill ? "\(k.id) can only show \(Show.time(now)) of its source: that is where it ends." : late(k, t, now, p)) }
             return abs(now - was.from) < 1e-6 ? "" : Edits.begins(was, now) + Edits.with(along)
         case "duration", "length", "end", "out", "sourceout", "outpoint",
              "trimend" where k.spec("trimEnd") == nil:
@@ -660,13 +665,23 @@ struct Setter {
     }
 
     /// “in” and a length are one part of the file, so they are set together.
-    private static func parted(_ list: [(name: String, value: JSON)]) -> [(name: String, value: JSON)] {
+    static func parted(_ list: [(name: String, value: JSON)]) -> [(name: String, value: JSON)] {
         func time(_ names: [String]) -> Int? { list.lastIndex { names.contains(Easing.key($0.name)) && $0.value.object == nil } }
-        guard let i = time(["in", "sourcein", "inpoint", "sourcestart"]), let l = time(["out", "sourceout", "outpoint"]) ?? time(["duration", "length"]) ?? time(["end"]) else { return list }
+        guard let i = time(["in", "sourcein", "inpoint", "sourcestart"]) else { return list }
         var list = list
-        list[i].value = .object(["time": list[i].value, list[l].name: list[l].value])
-        list.remove(at: l)
+        if let l = time(["out", "sourceout", "outpoint"]) ?? time(["duration", "length"]) ?? time(["end"]) {
+            list[i].value = .object(["time": list[i].value, list[l].name: list[l].value])
+            list.remove(at: l)
+        } else if let s = list.last(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) })?.value, let a = s["time"], let b = s["end"], ![a, b].contains(where: { $0.text.flatMap(\.first).map("+-−".contains) ?? false }) {
+            // (A start and an end are a place, which comes after it. How long that is counts here.)
+            list[i].value = .object(["time": list[i].value, "from": a, "to": b])
+        }
         return list
+    }
+    /// Why a clip doesn't begin where it was to.
+    private func late(_ k: Clip, _ t: Double, _ now: Double, _ p: Project) -> String {
+        let isThere = t < (Timeline.sourceLength(k, in: p) ?? 0) - 0.1
+        return "\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.\(isThere ? " To let it start at \(Show.time(t)) and get shorter: \(Show.call("trim", ["clip": .string(k.id), "in": .number(t.tidy)]))." : "")"
     }
     /// The length comes before the start where the clip gets shorter: all of a file has nothing to begin later in.
     private func part(_ k: Clip, _ name: String, from a: JSON, _ what: String, _ b: JSON, _ c: Comp, in p: inout Project) throws -> String {
@@ -683,7 +698,7 @@ struct Setter {
         let length = try set(k.id, "duration", .number(long), in: &p)
         begin(at: s)
         let now = p.comp(comp)?.clip(k.id).map { Edits.shown($0).from } ?? s
-        if abs(now - s) > c.frame { call.limited = true; call.warn("\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
+        if abs(now - s) > c.frame { call.limited = true; call.warn(late(k, s, now, p)) }
         return ([abs(now - was.from) < 1e-6 ? nil : Edits.begins(was, now), length].compactMap { $0 }.joined(separator: ", ")) + (length == nil && abs(now - was.from) > 1e-6 ? Edits.with(along) : "")
     }
 

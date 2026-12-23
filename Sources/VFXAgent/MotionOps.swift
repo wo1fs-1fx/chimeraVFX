@@ -461,7 +461,7 @@ enum Motion {
         for k in clips {
             let t = try time(j, "at", k, f, note: call.warn)
             var said: [String] = []
-            for x in list {
+            for x in k.kind.hasSourceTime ? Setter.parted(list) : list {
                 guard let now = p.comp(f.comp.id)?.clip(k.id) else { continue }
                 guard let s = Finder.slot(x.name, now, value: x.value, note: call.warn), s.spec.animatable else {
                     // Names, times and flags have no keyframes.
