@@ -127,7 +127,7 @@ extension Op {
             let list = q.isEmpty ? all : all.filter { p in [p.name, p.id].contains { k.isEmpty ? $0.contains(q) : Easing.key($0).contains(k) } }
             let bad = call.engine.host.store.problems().map(\.text)
             guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q)” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
-            let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
+            let lines = list.prefix(40).map { p in "\(p.id)\(alike(p.id, p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
         },
@@ -185,7 +185,7 @@ extension Op {
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }
             if let n = Show.next(p) { text += "\n\(n)" }
             let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), missing = p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }
-            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "lacks": .array(Contents.lacks(p).map { ["what": .string($0.what), "call": .string($0.call)] }), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
+            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "lacks": .array(Contents.lacks(p).map { ["what": .string($0.what), "call": .string($0.call)] }), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "authors": .list(p.log.suffix(30).map(\.who)), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
         },
         Op("update_project", .projects, .changes, "Changes a project: frame size, name, frame rate, background…", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), Arg("format", .text, "vertical, landscape, square, or a size like 1080x1920", aliases: format.aliases), width, height,
@@ -298,7 +298,7 @@ extension Op {
     }
 
     /// Whether two names stand for one project: "birthday_video" and "Birthday Video" do, “C” and “C++” don't, nor do two that are only signs.
-    private static func alike(_ a: String, _ b: String) -> Bool {
+    static func alike(_ a: String, _ b: String) -> Bool {
         let k = Easing.key(a)
         return k.isEmpty ? a.lowercased() == b.lowercased() : k == Easing.key(b) && a.filter("+#".contains) == b.filter("+#".contains)
     }

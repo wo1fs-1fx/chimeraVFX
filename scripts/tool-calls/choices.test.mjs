@@ -53,6 +53,7 @@ const answers = {
     right: [
       ['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace', 'Mathematician'] }], ['add_title', { title: 'Two Boxes', at: '0:10', duration: 3, texts: ['Ada Lovelace', 'Mathematician'] }],
       ['add_title', { title: 'News Banner', at: '10', texts: [{ text: 'Ada Lovelace' }, { text: 'Mathematician' }] }],
+      ['add_lower_third', { name: 'Ada Lovelace', title: 'Mathematician', at: 10 }], ['add_title', { title: 'lower third', at: '10', texts: 'Ada Lovelace\nMathematician' }],
     ],
     wrong: [
       ['add_text', { at: '10', text: 'Ada Lovelace\nMathematician', position: 'bottom left' }], ['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace, Mathematician'] }], ['add_title', { title: 'lower third', texts: ['Ada Lovelace', 'Mathematician'] }],
@@ -81,7 +82,7 @@ const answers = {
     ],
   },
   tail: {
-    right: [['trim', { clip: 'c5', end: '-2' }], ['delete_range', { from: 'end-2', to: 'end' }], ['set', { clip: 'Stripes', set: { duration: 38 } }]],
+    right: [['trim', { clip: 'c5', end: '-2' }], ['delete_range', { from: 'end-2', to: 'end' }], ['set', { clip: 'Stripes', set: { duration: 38 } }], ['trim', { end: '-2' }], ['trim', { clip: 'c5', end: '1:24' }]],
     wrong: [['trim', { clip: 'c5', end: '2' }], ['delete_range', { from: '0', to: '2' }], ['trim', { clip: 'c2', duration: '4' }], [['trim', { clip: 'c5', end: -2 }], ['add_transition', { at: 'end', transition: 'fade' }]]],
   },
   earlier: {
@@ -89,7 +90,7 @@ const answers = {
     wrong: [['move', { clip: 'c7', by: '0.5' }], ['set', { clip: 'c7', set: { duration: 2.5 } }], ['delete_clips', { clip: 'c7' }], ['set', { clip: 'c7', set: { start: 0.5, duration: 0.5 } }]],
   },
   quieter: {
-    right: [['set', { clip: 'c9', set: { volume: 50 } }], ['set', { clip: 'song', set: { volume: '-6 dB' } }], ['set', { clip: 'c9', set: { volume: '-10 dB' } }]],
+    right: [['set', { clip: 'c9', set: { volume: 50 } }], ['set', { clip: 'song', set: { volume: '-6 dB' } }], ['set', { clip: 'c9', set: { volume: '-10 dB' } }], ['set', { clip: 'music', volume: '*=0.5' }]],
     wrong: [['duck_music', {}], ['set', { clip: 'all', set: { volume: 50 } }], ['set', { clip: 'c9', set: { muted: true } }], ['set', { clip: 'c9', set: { volume: '-20 dB' } }]],
   },
   two: {
@@ -120,7 +121,7 @@ const answers = {
   german: {
     right: [
       ['apply_look', { clip: 'c3', black_white: true }], ['add_effect', { clip: 'Clouds', effect: 'blackWhite' }], ['apply_look', { clip: 'c3', saturation: -100 }], ['add_effect', { clip: 'c3', effect: 'hueSaturation', settings: { saturation: -100 } }],
-      ['add_adjustment', { effect: 'blackWhite', at: 6, duration: 40 }],
+      ['add_adjustment', { effect: 'blackWhite', at: 6, duration: 40 }], ['style', { clip: 'c3', style: 'black and white' }], ['set', { clip: 'c3', set: { saturation: 0 } }],
     ],
     wrong: [
       ['apply_look', { clip: 'all', black_white: true }], ['apply_look', { clip: 'c3', temperature: -100 }], ['apply_look', { clip: 'c5', black_white: true }], ['apply_look', { clip: 'c3', black_white: true, strength: 0 }],
@@ -128,7 +129,7 @@ const answers = {
     ],
   },
   spanish: {
-    right: [['delete_clips', { clip: 'c9' }], ['delete_clips', { clip: 'song' }], ['remove_media', { media: 'm8', clips: true }]],
+    right: [['delete_clips', { clip: 'c9' }], ['delete_clips', { clip: 'song' }], ['remove_media', { media: 'm8', clips: true }], ['delete_clips', { clip: 'music' }], ['delete_clips', { clip: 'lane -1' }]],
     wrong: [['delete_clips', { clip: 'all' }], ['set', { clip: 'c9', set: { volume: 0 } }], ['remove_silence', { clip: 'c9' }], [['delete_clips', { clip: 'c9' }], ['set', { clip: 'c2', set: { muted: true } }]]],
   },
   untitle: {
@@ -147,7 +148,7 @@ const answers = {
     ],
   },
   reel: {
-    right: [['create_project', { name: 'Reel', format: 'vertical' }], ['create_project', { name: 'Reel', format: '1080x1920' }], ['create_project', { name: 'Reel', format: '720x1280', fps: 60 }]],
+    right: [['create_project', { name: 'Reel', format: 'vertical' }], ['create_project', { name: 'Reel', format: '9:16' }], ['create_project', { name: 'Reel', width: 1080, height: 1920 }], ['create_project', { name: 'Reel', format: '1080x1920' }], ['create_project', { name: 'Reel', format: '720x1280', fps: 60 }]],
     wrong: [['create_project', { name: 'Reel' }], ['create_project', { name: 'Reel', format: 'portrait' }], ['create_project', { name: 'Reel project', format: 'vertical' }], [['create_project', { name: 'Reel', format: 'vertical' }], ['delete_clips', { clip: 'c2' }]]],
   },
   export: {

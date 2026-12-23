@@ -22,7 +22,7 @@ extension Op {
         Op("check", .output, .reads, "Looks for problems (black gaps, unreadable text, missing files, distorted sound) and says what is in the video. Do this before exporting", [
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
-        Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status", [
+        Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background", [
             Arg("file", .file, "Where to: the whole path you were given, from the first /. Else a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
             Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
@@ -336,7 +336,10 @@ enum Output {
             url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end)
             if isEnding { call.warn("The file ends in .\(end) instead of .\(own), to fit what is in it.") }
         }
-        url = try free(url, named: path != nil, other: isEnding && own != end && s.format != .png, call)
+        // Frames get a folder of their own in one that was named and has other things in it.
+        let shares = path != nil && s.format == .png && Replaced(url).isEmpty && contents(url)?.isEmpty == false
+        if shares { url.appendPathComponent(Exporter.fileName(p, comp: c.id, s)) }
+        url = try free(url, named: path != nil, other: shares || isEnding && own != end && s.format != .png, call)
         if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” is no full path, so it is in the usual folder. If you were told another place, export it again with the full path.") }
         let bad = Check.structure(p, dropped: call.engine.dropped(of: p.id)).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.line) }
@@ -353,19 +356,25 @@ enum Output {
         return report(now, call, p.id)
     }
 
+    /// What people see in a folder; nil when it is none.
+    private static func contents(_ u: URL) -> [String]? { (try? FileManager.default.contentsOfDirectory(atPath: u.path))?.filter { !$0.hasPrefix(".") } }
+
     /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
-    /// - Parameter other: it got another ending than it was asked for with. What is there under that name nobody has named.
+    /// - Parameter other: it isn't the one that was asked for: the ending is another, or it is a folder in the one that was named. What is there nobody has named.
     private static func free(_ url: URL, named: Bool, other: Bool, _ call: Call) throws -> URL {
         let free = Exporter.freeName(url), isThere = FileManager.default.fileExists(atPath: url.path), used = isThere ? try used(url, call) : nil
+        // An empty folder was made for this.
+        if contents(url)?.isEmpty == true { return url }
+        let mine = !other || call.engine.exports.all.contains { $0.url.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path }
         if try call.flag("overwrite") ?? false, isThere {
-            if used == nil, !other || call.engine.exports.all.contains(where: { $0.url.path == url.path }) { return url }
+            if used == nil, mine { return url }
             guard let used else {
                 call.warn("There already is a “\(url.lastPathComponent)”, which is not the file you named, so this one is “\(free.lastPathComponent)”. To replace it: \(call.again(["file": .string(url.path)])).")
                 return free
             }
             throw CommandError("\(used), so nothing is written over it. Take another name: \(call.again(["file": .string(free.path), "overwrite": .null])).")
         }
-        if free != url, named { call.warn(used.map { "\($0), so this one is “\(free.lastPathComponent)”." } ?? "There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }
+        if free != url, named { call.warn(used.map { "\($0), so this one is “\(free.lastPathComponent)”." } ?? "There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. \(mine ? "Send \"overwrite\": true to replace it." : "To replace it: \(call.again(["file": .string(url.path), "overwrite": true])).")") }
         return free
     }
 
@@ -417,9 +426,11 @@ enum Output {
         if ["2k", "1440p", "qhd"].contains(k) { return by(1440 / short) }
         if k == "half" { return by(0.5) }
         // "640 wide" keeps the shape.
-        for (word, full) in [("wide", c.width), ("high", c.height)] { if k.hasSuffix(word), let n = Double(k.dropLast(4)), n >= 16, n <= 8192 { return by(n / Double(full)) } }
+        func most(_ n: Double) throws { if n > 8192 { throw CommandError("“\(s)” is too large for a picture: 8192 pixels are the most.") } }
+        for (word, full) in [("wide", c.width), ("high", c.height)] { if k.hasSuffix(word), let n = Double(k.dropLast(4)) { try most(n); if n >= 16 { return by(n / Double(full)) } } }
         if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100 { return by(n / short) }
         if let n = Read.numbers(.string(s)), let a = n.first {
+            if ["", "px"].contains(a.unit) { for x in n.prefix(2) { try most(x.value) } }
             if n.count == 1, a.unit == "%" { return by((a.value / 100).clamped(0.05, 4)) }
             if n.count == 1, a.value > 0, a.unit == "x" || a.unit == "" && a.value <= 1 { return by(a.value.clamped(0.05, 4)) }
             // 1080 is said for 1080p, and 1920 for the longer side. (20 or 50 is none of them.)

@@ -64,6 +64,9 @@ import VFXRender
         // Only one color of the picture is gray then.
         let one = b.ok(["op": "add_effect", "clip": "c5", "effect": "selectiveColor", "preset": "black and white"])
         #expect(one.warnings.contains { $0.contains("only the color it is set to turns gray") } && !one.all.contains("it has no colors"), "\(one.all)")
+        // In a batch “undo” would take back all of it.
+        let some = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
+        #expect(some.all.contains("so its “saturation” is") && !some.all.contains("undo, then"), "\(some.all)")
         // One telling word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
@@ -80,7 +83,7 @@ import VFXRender
         #expect(try now("amount") == 60)
         for (word, amount) in [("stronger", 90), ("a bit less", 72), ("very strong", 180), ("much weaker", 90), ("more subtle", 60)] as [(String, Double)] {
             let r = b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": .string(word)]), got = try now("amount")
-            #expect(got == amount && r.warnings.contains { $0.contains("“\(word)” was read as") }, "\(word): \(got), \(r.all)")
+            #expect(got == amount && r.warnings.contains { $0.contains("“\(word)”") && $0.contains("was read as") }, "\(word): \(got), \(r.all)")
         }
         b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["amount": "stronger"]])
         b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "large radius"])
@@ -438,6 +441,8 @@ import VFXRender
     @Test func namesOfSignsAreNamesToo() throws {
         let b = Bench(), ids = ["!!!", "???", "C++", "C", "Rome!"].map { b.ok(["op": "create_project", "name": .string($0)]).project ?? "" }
         #expect(Set(ids).count == 5, "\(ids)")
+        // An id that isn't all of the name doesn't stand for it.
+        #expect(b.ok(["op": "list_projects"]).message.contains("\(ids[2]) “C++” ") && b.no(["op": "read_project", "project": "Paris"], "Projects: ").message.contains("\(ids[2]) (“C++”)"))
         for (name, i) in [("???", 1), ("c++", 2), ("c", 3), ("rome", 4)] { #expect(b.ok(["op": "create_project", "name": .string(name)]).project == ids[i], "\(name)") }
     }
 
@@ -559,6 +564,7 @@ import VFXRender
         // One that is on alone leaves the others out.
         b.ok(["op": "delete_clips", "clip": "c6"]); b.ok(["op": "set", "clip": .string(over), "set": ["enabled": true, "solo": true]])
         let alone = b.ok(["op": "check", "quick": true]).message
+        #expect(alone.contains("- There, but not heard: \(song) “song” (muted)."), "\(alone)")
         #expect(alone.contains("- Pictures on other lanes: \(over) “Solid”") && alone.contains(" (only \(over) is seen, because of “solo”)"), "\(alone)")
     }
 
@@ -611,5 +617,18 @@ import VFXRender
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)
         #expect(try r.message.contains(" to \(place) (") && FileManager.default.contentsOfDirectory(atPath: place).count == 3 && String(contentsOf: notes, encoding: .utf8) == "Mine", "\(r.all)")
+        // The same call again replaces those and nothing else; without “overwrite” they stay, too. An empty folder is taken as it is.
+        #expect(b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.2, "overwrite": true]).data["file"]?.text == place)
+        #expect(b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1]).data["file"]?.text == place + " 2")
+        // Frames from another day are only replaced by their own name.
+        let old = folder.appendingPathComponent("Trip frames 2").path, new = try Bench.colors()
+        let kept = new.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true])
+        #expect(kept.data["file"]?.text == place + " 3" && kept.warnings.contains { $0.contains("To replace it: export_video {") && $0.contains("\"file\": \"\(place)\"") }, "\(kept.all)")
+        #expect(new.ok(["op": "export_video", "file": .string(old), "format": "png", "to": 0.1, "overwrite": true]).data["file"]?.text?.hasSuffix("/Trip frames 2") == true)
+        let empty = b.folder.appendingPathComponent("empty")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        try Data().write(to: empty.appendingPathComponent(".DS_Store"))
+        let e = b.ok(["op": "export_video", "file": .string(empty.path), "format": "png", "to": 0.1])
+        #expect(try e.warnings.isEmpty && FileManager.default.contentsOfDirectory(atPath: empty.path).count == 3 && FileManager.default.contentsOfDirectory(atPath: folder.path).count == 4, "\(e.all)")
     }
 }

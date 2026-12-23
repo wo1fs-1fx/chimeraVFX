@@ -3,14 +3,14 @@ import VFXCore
 import VFXRender
 
 extension Arg {
-    static let settings = Arg("settings", .object, "Its settings, like {\"amount\": 40}; describe_effect lists them", aliases: ["params", "values", "set", "options", "parameters"])
+    static let settings = Arg("settings", .object, "Its settings, like {\"amount\": 40}", aliases: ["params", "values", "set", "options", "parameters"])
     static let preset = Arg("preset", .text, "One of its presets, or words like stronger, less noise", aliases: ["variant"])
     static let called = Arg("called", .text, "A name of its own, for expressions and commands", aliases: ["label", "rename", "title", "new_name", "display_name", "rename_to"])
 }
 
 extension Op {
     static let effectOps: [Op] = [
-        Op("list_effects", .effects, .none, "Searches the library of effects, transitions, motions, titles, looks… Without a query it lists the names by category", [
+        Op("list_effects", .effects, .none, "Searches the library: effects, transitions, motions, titles, looks… Without a query it lists the names by category", [
             Arg("query", .text, "Words like \"old tape\", \"neon\", \"zoom\"", aliases: ["search", "q", "name", "filter", "text"]),
             Arg("kind", .choice(Library.kinds), "What to look through; effects without it", aliases: ["type", "what", "library"]),
             Arg("category", .text, "Only this category: color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, time, frame", aliases: ["group"]),
@@ -45,7 +45,7 @@ extension Op {
             else if case let names = Effects.heads(s.merging(rest) { a, _ in a }).keys.filter({ !$0.isEmpty }).sorted(), !names.isEmpty { given["effect"] = .array(names.map(JSON.string)) }
         }, run: Effects.add),
         Op("set_effect", .effects, .changes, "Changes an effect that is on a clip, or switches it off and on", [
-            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "filter", "filter_name", "fx"]), .settings, .preset,
+            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "effects", "filter", "filter_name", "filters", "fx"]), Arg("settings", .object, "\(Arg.settings.help); describe_effect lists them", aliases: Arg.settings.aliases), .preset,
             Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
             Arg("at", .time, "Sets keyframes at this second of the clip instead"), .called, .comp,
         ], aliases: ["rename_effect", "update_effect", "edit_effect", "change_effect", "set_effect_params", "set_effect_settings"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 30]], reading: { given, _ in Effects.clip(of: &given) }, run: Effects.set),
@@ -74,7 +74,7 @@ extension Op {
         Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
            aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
         Op("apply_look", .effects, .changes, "Changes the colors of clips, with a look or by simple values. Filters like VHS: add_effect", [
-            .clips, Arg("look", .value, "Name of a look (list_looks), path of a .cube file, or a look as JSON", aliases: ["name", "preset", "lut", "json", "style", "grade", "look_name", "filter", "type", "mood", "color_grade", "theme"]),
+            .clips, Arg("look", .value, "Name of a look (list_effects: looks), path of a .cube file, or a look as JSON", aliases: ["name", "preset", "lut", "json", "style", "grade", "look_name", "filter", "type", "mood", "color_grade", "theme"]),
             Arg("strength", .number, "How much of it shows, 0 to 100 %", aliases: ["amount", "intensity", "mix", "opacity"]),
             Arg("exposure", .number, "Without a look, or to change it: -100 darker to 100 brighter; 50 is one stop", aliases: ["brightness"]), Arg("contrast", .number, "-100 to 100"), Arg("saturation", .number, "-100 gray to 100"),
             Arg("temperature", .number, "-100 cold to 100 warm", aliases: ["warmth", "temp"]), Arg("teal_orange", .number, "0 to 100: skin warm, shadows teal", aliases: ["teal"]), Arg("fade", .number, "0 to 100: lifted, washed-out blacks", aliases: ["matte"]),
@@ -113,7 +113,7 @@ extension Op {
             (set["center"], set["size"]) = (b.center, b.size)
             given["set"] = .object(set)
         }, run: Effects.setMask),
-        Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id"]), .comp],
+        Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id", "shape", "type"]), .comp],
            aliases: ["delete_mask", "clear_masks", "remove_masks"], order: ["clip", "mask"], example: ["clip": "c1"], run: Effects.removeMask),
         Op("set_matte", .effects, .changes, "Shows a clip only where another one is, like video inside letters. The other clip isn't drawn itself", [
             .clip, .need("by", .text, "The clip that gives the shape; \"none\" removes it", aliases: ["matte", "source", "with", "shape", "through", "matte_clip"]),
@@ -184,7 +184,7 @@ public enum Effects {
         if all.isEmpty { throw CommandError("There are no \(what)s in this version.") }
         // (Of what this clip can have.)
         let some = fit == nil ? all : known(fit), like = EffectRegistry.shared.search(name, kinds: fit ?? kinds).prefix(6).map(\.id)
-        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: list_transitions." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : heard ? ["kind": "sounds"] : ["query": "old film"]))."
+        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: \(Show.call("list_effects", ["kind": "transitions"]))." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : heard ? ["kind": "sounds"] : ["query": "old film"]))."
         let list = some.count <= 24 && (!heard || like.isEmpty) ? " There are: \(some.map(\.id).joined(separator: ", "))." : (like.isEmpty ? usual : " These may fit: \(like.joined(separator: ", ")).")
         throw CommandError("There is no \(heard ? "sound effect" : what) “\(name)”.\(Words.meant(name, some.map(\.name) + some.map(\.id)))\(list)")
     }
@@ -286,7 +286,7 @@ public enum Effects {
         let by = Read.change(name) ?? Read.degree(name)?.times ?? 1
         if by != 1, !idle.contains(d.id), Finder.pick(name, d.allParams) == nil, let s = (by < 1 ? Settings.whole(d) : nil) ?? Settings.main(d) { return read([s.id: .string(name)], "") }
         if Settings.isColor(.string(name)), case let colors = d.params.filter({ $0.kind == .color }), colors.count == 1 { return read([colors[0].id: .string(name)], "“\(d.name)” has no preset “\(name)”, so it was read as its color, “\(colors[0].id)”.") }
-        if let r = much(w.joined(), d).flatMap({ read($0) }) ?? counted(name, d).flatMap({ read($0) }) ?? Style.settings(name, of: d).flatMap({ read($0.values) }) { return r }
+        if let r = much(name, d).flatMap({ read($0) }) ?? counted(name, d).flatMap({ read($0) }) ?? Style.settings(name, of: d).flatMap({ read($0.values) }) { return r }
         // "large radius"
         if let s = d.params.first(where: { $0.kind == .number && [Easing.key($0.id), Easing.key($0.name)].contains(w.last ?? "") }), case let how = w.dropLast().joined(separator: " "), Read.degree(how) != nil || Read.change(how) != nil { return read([s.id: .string(how)]) }
         guard !Op.words(name).contains(where: { ["no", "without", "less", "not", "never", "un", "non"].contains($0) }), let p = like(name, d) else { return nil }
@@ -294,8 +294,9 @@ public enum Effects {
     }
 
     /// Only how much of it: "strong", "subtle". That goes to the setting that makes it more or less.
-    private static func much(_ word: String, _ d: EffectDef) -> [String: JSON]? {
-        guard let degree = Read.degrees[word], degree.times != 1, !idle.contains(d.id), Finder.pick(word, d.allParams) == nil,
+    private static func much(_ name: String, _ d: EffectDef) -> [String: JSON]? {
+        let word = telling(name, d).joined(separator: " ")
+        guard let degree = Read.degree(word), degree.times != 1, !idle.contains(d.id), Finder.pick(word, d.allParams) == nil,
               let s = (degree.times < 1 ? Settings.whole(d) : nil) ?? Settings.main(d), s.kind == .number, !s.integer, s.def.number >= 0,
               let v = try? Read.value(.string(word), s, old: s.def, Read.Scene(frame: .zero), note: { _ in }), v != s.def else { return nil }
         return [s.id: .number(v.number)]
@@ -600,7 +601,7 @@ public enum Effects {
         // Where one works a second one finds nothing left to do, so it is the first that is changed.
         if list.count == 1, let d = try? def(list[0].name, kinds, "effect", over: first), d.stage == .shaky, case let had = on.compactMap({ k in k.effects.first { $0.type == d.id && $0.enabled }.map { (clip: k, effect: $0.id) } }), !had.isEmpty, had.count == on.filter(\.kind.isVisual).count {
             let s = list[0].settings.merging(settings) { a, _ in a }, ready = list[0].preset ?? preset, who = "\(Finder.some(had.map(\.clip), 4)) \(had.count == 1 ? "has" : "have") \(d.name)\(had.count == 1 ? " (\(had[0].effect))" : "") already, and a second one would do nothing"
-            if !s.isEmpty || ready != nil, let x = call.handed(to: "set_effect", without: "effect", ["effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.") { throw x }
+            if !s.isEmpty || ready != nil || mask != nil || called != nil, let x = call.handed(to: "set_effect", without: "effect", ["effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.") { throw x }
             return CommandResult("Nothing was added: \(who). To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(had.map(\.clip.id).joined(separator: ", ")), "effect": .string(had.count == 1 ? had[0].effect : d.id), "settings": ["smoothness": 80]])).", data: Editing.data(had.map(\.clip.id), ["effect": .string(had[0].effect)]))
         }
         var given: Set<String> = []
@@ -752,7 +753,7 @@ public enum Effects {
     /// "louder" and "slower" are said of a clip, and mean its volume and its speed: how many times what it is now.
     private static let said: [String: (name: String, by: Double)] = [
         "louder": ("volume", 1.5), "quieter": ("volume", 0.5), "softer": ("volume", 0.5), "slower": ("speed", 0.5), "slowed": ("speed", 0.5), "sloweddown": ("speed", 0.5), "slowdown": ("speed", 0.5),
-        "faster": ("speed", 2), "spedup": ("speed", 2), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
+        "faster": ("speed", 2), "spedup": ("speed", 2), "speedup": ("speed", 2), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
 
     /// Of a voice "louder" is an effect, and of a song "slowed": these go on.
     private static func said(_ w: String, _ call: Call) throws -> CommandError? {
@@ -1052,7 +1053,7 @@ public enum Effects {
             }
             return Op.find("batch").map { Detour(op: $0, args: ["project": .str(call.found), "ops": .array(steps)], note: note) }
         }
-        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? l.strings ?? [], all.count > 1, l.array != nil || all.allSatisfy({ n in clips.contains { Finder.effect(n, $0) != nil } }), let d = apart(all.map { ($0, settings) }, "Each of these effects was set by itself.") { throw d }
+        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? l.strings ?? [], all.count > 1, l.array != nil || all.contains(where: { n in clips.contains { Finder.effect(n, $0) != nil } }), let d = apart(all.map { ($0, settings) }, "Each of these effects was set by itself.") { throw d }
         var name = try call.text("effect")
         // "look": "vhs" and "settings": {"effect": "vhs"} name it as well, where nothing on the clip has such a setting.
         if name == nil, let n = settings.keys.sorted().first(where: { n in (namers.contains(Easing.key(n)) && settings[n]?.text != nil || Effects.ids(settings[n]) != nil) && !clips.contains { $0.effects.contains { EffectRegistry.shared[$0.type]?.param(n) != nil } } }) { name = settings.removeValue(forKey: n)?.text }
@@ -1372,14 +1373,14 @@ public enum Effects {
         return (try ChimeraFX.build(from: .object(v)), name == "Grade" ? "" : "the look “\(name)”", true)
     }
 
-    private static let whichLook = "Say which “look” (list_looks), or values like \"exposure\": 15, \"contrast\": 15, \"temperature\": 20."
+    private static let whichLook = "Say which “look” (all of them: \(Show.call("list_effects", ["kind": "looks"]))), or values like \"exposure\": 15, \"contrast\": 15, \"temperature\": 20."
 
     /// Some looks, and the call for the first of them.
     private static func looks(like word: String? = nil, for clip: JSON, _ more: [String: JSON] = [:]) -> String {
         let all = LookStore.shared.all, first = word.map(Library.looks(fitting:)) ?? [], rest = ["Golden Reel", "Honey Hour", "Teal & Orange", "Noir"].compactMap { n in all.first { $0.name == n } } + all
         let some = (first + rest).reduce(into: [String]()) { l, x in if !l.contains(x.name) { l.append(x.name) } }.prefix(8)
         guard let one = some.first else { return whichLook }
-        return "Say which look, like \(some.joined(separator: ", ")) (list_looks shows all \(all.count)): \(Show.call("apply_look", .object(more.merging(["clip": clip, "look": .string(one)]) { _, b in b })))"
+        return "Say which look, like \(some.joined(separator: ", ")) (all \(all.count): \(Show.call("list_effects", ["kind": "looks"]))): \(Show.call("apply_look", .object(more.merging(["clip": clip, "look": .string(one)]) { _, b in b })))"
     }
 
     /// A look by its name, as JSON (whole, or only its tools), or in a file, checked and as ChimeraFX writes it.
@@ -1582,6 +1583,9 @@ public enum Effects {
         guard let first = k.masks.first else { throw CommandError("\(k.label) has no masks. Add one with add_mask.") }
         guard let name else { return first }
         if let m = k.masks.first(where: { $0.id == name || Easing.key($0.name) == Easing.key(name) }) { return m }
+        // “ellipse” is the one of that shape, when there is only one.
+        let shape = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "box": "rectangle", "square": "rectangle"][Easing.key(name)] ?? Easing.key(name)
+        if case let same = k.masks.filter({ $0.shape.rawValue == shape }), same.count == 1 { return same[0] }
         throw CommandError("\(k.label) has no mask “\(name)”. It has: \(k.masks.map { "\($0.id) “\($0.name)”" }.joined(separator: ", ")).")
     }
 

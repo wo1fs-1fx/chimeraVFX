@@ -260,9 +260,10 @@ enum Montage {
             if t.contains("other") || t.contains("second") { return 2 }
             let words = ["one": 1, "two": 2, "three": 3, "four": 4, "six": 6, "eight": 8, "sixteen": 16], raw = call["beats"]?.text?.lowercased() ?? "", said = Op.words(raw).lazy.compactMap { words[$0] }.first
             // "2.0" is two of them and no twenty, and "2 bars" as many as two bars have.
-            let first = raw.range(of: #"-?\d+([.,]\d+)?"#, options: .regularExpression).flatMap { Double(raw[$0].replacingOccurrences(of: ",", with: ".")) } ?? said.map(Double.init)
+            let digits = raw.range(of: #"-?\d+([.,]\d+)?"#, options: .regularExpression), first = digits.flatMap { Double(raw[$0].replacingOccurrences(of: ",", with: ".")) } ?? said.map(Double.init)
             let much = first.map { $0 * (raw.contains("bar") || raw.contains("measure") ? Double(bar) : 1) }, n = much.flatMap { $0 > 0 && $0 < 100 ? max(1, Int($0.rounded())) : nil } ?? 0
             if let much, n > 0, abs(much - Double(n)) > 0.01 { call.warn("“beats” counts whole beats, so \(Read.quoted(call["beats"] ?? .null)) was read as \(n).") }
+            else if let digits, n > 0, raw[digits.upperBound...].contains(where: \.isNumber) { call.warn("“beats” is one number, so \(Read.quoted(call["beats"] ?? .null)) was read as \(n).") }
             guard (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
             return n
         }
@@ -355,12 +356,16 @@ enum Montage {
         call.progress(0.95, "Putting it together")
 
         let r: (ids: [ID], music: ID?, base: Double, markers: Int, joins: Int, project: Project) = try call.edit { p in
-            let raw = wish == nil && !p.mainComp.clips.isEmpty && isRaw(p.mainComp, p), replace = wish ?? raw
+            // (What is locked is to stay.)
+            let old = p.mainComp, shut = old.clips.filter(old.isLocked)
+            try Finder.open(0, old, p)
+            if wish == true, !shut.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") locked, so this montage can't take \(shut.count == 1 ? "its" : "their") place. With \"replace\": false it comes after all there is. Or unlock \(shut.count == 1 ? "it" : "them"): \(Finder(project: p, comp: old, open: nil, call: call).unlock(shut)).") }
+            let raw = wish == nil && !p.mainComp.clips.isEmpty && shut.isEmpty && isRaw(p.mainComp, p), replace = wish ?? raw
             if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") }
             let main = Timeline.lane(0, of: p.mainComp)
             if replace { p.mainComp.clips = []; p.mainComp.markers = [] }
             // Cut again, now to the music: nobody wants to see the same files a second time after the first.
-            let again = wish == nil && !raw && isDraft(main, p)
+            let again = wish == nil && !raw && !main.contains(where: \.locked) && isDraft(main, p)
             if again {
                 let gone = Set(main.map(\.id)), tune = song.map { s in Set(p.media.filter { $0.path == s.path }.map(\.id)) } ?? []
                 p.mainComp.clips.removeAll { k in gone.contains(k.id) || k.kind == .audio && k.media.map(tune.contains) ?? false || grade != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect] }

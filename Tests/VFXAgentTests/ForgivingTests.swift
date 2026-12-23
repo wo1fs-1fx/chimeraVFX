@@ -870,7 +870,7 @@ import VFXCore
 
     /// Descriptions say what comes without an argument, and small models send just these words.
     @Test func theWordsOfADescriptionAreNoValue() throws {
-        let style = Arg("style", .text, "A caption design (list_titles with captions); a plain box without it"), clip = Arg("clip", .clip, "The video; without it the one that lies there at that moment")
+        let style = Arg("style", .text, "A caption design: Word Pop, Boxed Captions, Karaoke or Plain Subtitle; a plain box without it"), clip = Arg("clip", .clip, "The video; without it the one that lies there at that moment")
         #expect(style.isUsual("plain box") && style.isUsual("A plain box.") == false && style.isUsual("a plain box") && clip.isUsual("the one that lies there at that moment"))
         #expect(!style.isUsual("box") && !style.isUsual("neon box") && !style.isUsual("") && !clip.isUsual("c2") && !Arg("title", .text, "Which design; Clean Title without it").isUsual("Clean Title"))
         #expect(!Arg.need("text", .text, "What it says; a plain box without it").isUsual("plain box"))

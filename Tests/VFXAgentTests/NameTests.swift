@@ -216,7 +216,7 @@ import VFXRender
     @Test func whatIsAThingOfItsOwnIsNoEffect() throws {
         let b = try Bench.colors()
         for (n, words) in [("text", "add_text {\"text\": \"<your words>\", \"at\": 2, \"duration\": 2}"), ("music", "add_clip {\"media\": \"<the sound file>\"}"), ("sound effect", "list_effects {\"kind\": \"sounds\"}"), ("photo", "\"lane\": 1"), ("picture in picture", "\"scale\": 32"),
-                           ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "set {\"clip\": \"c2\", \"speed\": 2}"),
+                           ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "\"clip\": \"c2\", \"set\": {\"speed\": 2}}"),
                            ("background", "add_effect {\"clip\": \"c2\", \"effect\": \"backgroundBlur\"}"), ("background", "\"lane\": -1")] { b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], words) }
         b.no(["op": "add_effect", "clip": "c6", "effect": "text", "settings": ["text": "Bye"]], "set {\"clip\": \"c6\"")
         #expect(b.k("c2").effects.isEmpty && b.k("c6").prop("text").value.text == "Hello")
@@ -417,7 +417,7 @@ import VFXRender
         #expect(b.ok(["op": "add_effect", "clip": .string(m), "effect": "distorted"]).warnings == ["There is no effect called “distorted”, so “Distortion” was taken."])
         let n = b.no(["op": "add_effect", "clip": .string(m), "effect": "loud"], "no sound effect “loud”", "compressor").message
         #expect(EffectRegistry.shared.all.allSatisfy { $0.kind == .audio || !n.contains($0.id) }, "\(n)")
-        b.no(["op": "add_effect", "clip": .string(m), "effect": "sped up"], "\"clip\": \"\(m)\", \"set\": {\"speed\": 1.25}}")
+        b.no(["op": "add_effect", "clip": .string(m), "effect": "sped up"], #""clip": "\#(m)", "set": {"speed": 1.25}}"#)
     }
 
     // MARK: Effects that wait or change nothing

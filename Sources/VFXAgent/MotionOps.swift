@@ -12,7 +12,7 @@ extension Op {
             Arg("start", .time, "Seconds from the clip's start; 0 without it. Negative counts from its end", aliases: ["at", "start_time", "begin", "from_time"]),
             Arg("end", .time, "Seconds from the clip's start; the clip's end without it", aliases: ["end_time", "until", "to_time"]),
             Arg("duration", .time, "Seconds it takes, instead of an end", aliases: ["length", "dur"]),
-            Arg("ease", .text, "easyEase (default), easeOut, snappy, overshoot, bounce, linear… (list_easings) or a cubic bezier \"0.2, 0.9, 0.1, 1\"", aliases: ["easing", "curve", "interpolation", "timing"]),
+            Arg("ease", .text, "easyEase (default), easeOut, snappy, overshoot, bounce, linear… (list_effects: easings) or a cubic bezier \"0.2, 0.9, 0.1, 1\"", aliases: ["easing", "curve", "interpolation", "timing"]),
             Arg("keyframes", .list, "Instead of from and to: {\"time\": 0, \"value\": 100, \"ease\": \"snappy\"} for each; ease is how it goes on from there", aliases: ["keys", "frames", "points"]),
             Arg("loop", .choice(["no", "cycle", "pingpong"]), "Repeats it until the clip ends; pingpong goes back and forth", aliases: ["repeat"]), .comp,
         ], aliases: ["add_keyframes", "keyframe", "keyframes", "set_keyframes", "add_animation", "tween", "add_keyframe", "animate_property"], order: ["clip", "property", "from", "to"],
@@ -29,7 +29,7 @@ extension Op {
         Op("clear_animation", .motion, .changes, "Removes keyframes and expressions; the clip stays as it is in its middle", [
             .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties", "parameter", "attribute"]), .comp,
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
-        Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions)", [
+        Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_effects: motions)", [
             .clips, .need("motion", .text, "Name of the motion, or several, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions", "effect", "style"]),
             Arg("duration", .time, "Seconds it takes; of a loop: one round", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
             Arg("at", .time, "For accents: seconds from the clip's start", aliases: ["time", "start"]), .comp,
@@ -792,7 +792,7 @@ enum Motion {
     static func apply(_ call: Call) throws -> CommandResult {
         let given = try call.names("motion"), names = named(given, note: call.warn), amount = try call.number("amount") ?? 1
         if given.count == 1, let d = try Track.meant(by: "motion", given[0], call) { throw d }
-        guard !names.isEmpty else { throw CommandError(given.isEmpty ? "Say which motion; list_motions shows them." : "Nothing was changed. clear_animation takes the movement off a clip.") }
+        guard !names.isEmpty else { throw CommandError(given.isEmpty ? "Say which motion. All of them: \(Show.call("list_effects", ["kind": "motions"]))." : "Nothing was changed. clear_animation takes the movement off a clip.") }
         if names.count == 1, let d = own(names[0], call) { throw d }
         if names.count == 1 { _ = try call.detoured("motion") { try preset(names[0]) } }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in

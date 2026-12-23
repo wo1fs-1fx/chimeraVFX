@@ -250,7 +250,7 @@ enum Media {
             let found = try probe(try Tools.files([w]).files, call)
             return looks ? found : try kept(found, call)
         }
-        for m in list.prefix(4) where f.project.item(m.id) != nil && Places.file(m, project: f.project.id) == nil { call.onceDone("The file of \(m.label) is missing: \(m.path). Its clips are empty until relink_media says where it is.") }
+        for m in list.filter({ f.project.item($0.id) != nil && Places.file($0, project: f.project.id) == nil }).prefix(4) { call.onceDone("The file of \(m.label) is missing: \(m.path). Its clips are empty until relink_media says where it is.") }
         return list
     }
 
@@ -516,7 +516,11 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
-        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) {
+            // (Behind clips of the same files it would show all of them twice, so it takes their place.)
+            let there = Timeline.lane(0, of: p.mainComp).contains { $0.media != nil && $0.kind.isVisual }
+            said.append("To cut the videos to it\(there ? ", in place of the clips on the main lane" : ""): \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4, "replace": there ? true : .null])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))")
+        }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
             let f = try call.engine.tools.footage(of: new, project: p.id)
@@ -575,7 +579,9 @@ enum Media {
 
     static func relink(_ call: Call) throws -> CommandResult {
         guard let path = try call.text("file") else { throw CommandError("“file” is the full path of the file.") }
-        let given = try call.engine.tools.probe(path), new = try kept([given], call, replaces: true)[0]
+        let given = try call.engine.tools.probe(path), there = try call.project()
+        // (Asked before the file is copied: a copy can take the place of the one that was lost.)
+        let gone = ((try? call.finder(there).media(call["media"] ?? .null)) ?? []).contains { Places.file($0, project: there.id) == nil }, new = try kept([given], call, replaces: true)[0]
         let text: String = try call.edit { p in
             let f = try call.finder(p), items = try f.media(call["media"] ?? .null)
             guard items.count == 1, let i = p.media.firstIndex(where: { $0.id == items[0].id }) else { throw CommandError("Relink one media item at a time.") }
@@ -584,7 +590,7 @@ enum Media {
             var m = old.playing(new)
             // (The number that a copy got behind its name is nobody's concern.)
             m.name = given.name == old.name ? old.name : new.name
-            if m == old { return ("Nothing to change: \(old.label) plays \(m.path) already.", "Relink “\(old.name)”") }
+            if m == old { return (gone ? "\(old.label) plays \(m.path) again." : "Nothing to change: \(old.label) plays \(m.path) already.", "Relink “\(old.name)”") }
             p.media[i] = m
             let short = p.comps.flatMap(\.clips).filter { $0.media == m.id && m.duration > 0 && $0.sourceIn + $0.sourceDuration > m.duration + 0.05 }
             if !short.isEmpty { call.warn("The new file is shorter than \(Finder.some(short)) need\(short.count == 1 ? "s" : ""); the last frame will stand still there.") }

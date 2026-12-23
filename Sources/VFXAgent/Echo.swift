@@ -33,6 +33,9 @@ struct Echo {
     /// The one of these that a call was about last.
     func last(of ids: [ID]) -> ID? { ids.filter { memory[$0] != nil }.max { memory[$0]?.call ?? 0 < memory[$1]?.call ?? 0 } }
 
+    /// Who asks, by the name that is in the log of a project.
+    var who = ""
+
     /// The project of the last call, for those that forget to name one, and whether they were told that it was taken.
     private(set) var project: ID? { didSet { if project != oldValue { told = false } } }
     var told = false
@@ -211,11 +214,13 @@ struct Echo {
         if op.name == "create_project", did, let id, let v = r.data["version"], let b = back, b.clips { r.warnings.append("What you took back before is kept as an earlier version. To have it back: \(Show.call("versions", ["project": .string(id), "restore": v])).") }
         let times = same && !did ? (old?.times ?? 0) + 1 : 1, sent = still ? (old?.sent ?? 0) + 1 : 1, done = (still ? old?.done ?? 0 : 0) + (did ? 1 : 0)
         past[key] = Past(answer: r, project: id, times: times, sent: sent, done: done, at: changes(in: id), call: calls, when: moment)
+        /// Whether the last changes of it are all by the one who asks. (Undo takes back what others did as well.)
+        func own(_ n: Int) -> Bool { id.flatMap { read($0).data["authors"]?.strings }?.suffix(n).allSatisfy { $0 == who } ?? false }
         /// Whether a call from before deleted that clip.
         func deleted(_ clip: ID) -> Past? { past.values.first { $0.project == id && $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(clip) == true } }
         // Whoever deletes a clip and goes on with it is told where it went.
         if !r.ok, let c = r.message.range(of: #"(?<=There is no clip “)c\d+(?=”)"#, options: [.regularExpression, .caseInsensitive]).map({ r.message[$0].lowercased() }), let x = deleted(c) {
-            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) ? " To have it back: undo." : " What is added new has a new id.")"
+            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) && own(1) ? " To have it back: undo." : " What is added new has a new id.")"
             return r
         }
         guard let old, same || !reads else { return r }
@@ -241,10 +246,10 @@ struct Echo {
             } else if done > 1, !["create_project", "import_media"].contains(op.name), !r.warnings.contains(where: { $0.contains("took their place") }) {
                 // The last clip, deleted twice, was two clips. (One way to put it right. With another one beside it both are taken, and nothing is left.)
                 out.warnings.removeAll { $0.contains(" twice now") || $0.contains(" times now") }
-                let steps = Show.call("undo", ["project": .str(id), "steps": .num(min(done - 1, 30))])
+                let more = min(done - 1, 30)
                 out.warnings.insert(op.name == "duplicate_project" || makes ? "You sent exactly this just before, so there is one \(makes ? "project" : "copy") more now. One is enough: go on with \(r.project ?? "it")."
-                    : done == 2 ? "You sent exactly this just before, so it was done twice. If once was meant, take this one back with undo."
-                    : "You sent exactly this \(done) times now, and it was done each time. If once was meant: \(steps).", at: 0)
+                    : (done == 2 ? "You sent exactly this just before, so it was done twice." : "You sent exactly this \(done) times now, and it was done each time.")
+                    + (more > 1 && own(more) ? " If once was meant: \(Show.call("undo", ["project": .str(id), "steps": .num(more)]))." : " If once was meant, take this one back with undo."), at: 0)
             }
             return out
         }

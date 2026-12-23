@@ -180,6 +180,22 @@ import VFXCore
         b.no(["op": "split"], "at")
     }
 
+    @Test func aCutThatIsThereAlready() throws {
+        let b = try Bench.colors(), two: JSON = ["op": "split", "clip": "c6", "at": "0.5, 1.5"], all: JSON = ["op": "split", "clip": "all", "at": 5], marks: JSON = ["op": "split", "clip": "c4", "at": "markers"]
+        #expect(b.ok(["op": "split", "clip": "c2", "at": 4]).message == "Nothing was cut: c2 “Solid” and c3 “Solid” meet at 0:04.00 already.")
+        b.ok(two)
+        #expect(b.ok(two).message == "Nothing was cut: clips begin or end at 0:00.50 and 0:01.50 already.")
+        // Not counted from the start of the long one either.
+        b.ok(["op": "add_text", "text": "Long", "at": 3, "duration": 17]); b.ok(all)
+        #expect(b.ok(all).message == "Nothing was cut: c3 “Solid” and c11 “Solid” meet at 0:05.00 already.")
+        b.ok(["op": "add_markers", "at": "7, 9"]); b.ok(marks)
+        let before = try b.row()
+        #expect(b.ok(marks).message.hasPrefix("Nothing was cut: c4 “Solid” and "))
+        #expect(try b.row() == before && b.row(1) == "c6 0-0.5, c7 0.5-1.5, c8 1.5-2, c9 3-5, c10 5-20")
+        // One of these times is none where it is cut.
+        b.no(["op": "split", "clip": "c6", "at": "0.5, 1"], "isn't running at 0:00.50, 0:01.00")
+    }
+
     /// What is between the two goes, or it is all that stays: one of the two destroys most of the clip.
     @Test func aCutWithAStartAndAnEnd() throws {
         let b = try Bench.colors(), before = try b.row()
@@ -285,7 +301,7 @@ import VFXCore
         #expect(try b.comp.clips.allSatisfy { $0.kind != .text })
         b.ok(["op": "delete", "clip": "all"])
         #expect(try b.comp.clips.isEmpty)
-        b.no(["op": "delete_clips", "clip": "all"])
+        #expect(b.ok(["op": "delete_clips", "clip": "all"]).message.contains("Nothing to delete"))
     }
 
     @Test func aCopyOverTheOriginal() throws {
