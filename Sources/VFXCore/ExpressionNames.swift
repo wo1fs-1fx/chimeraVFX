@@ -73,6 +73,8 @@ extension Timeline {
     private static let references = try! NSRegularExpression(pattern: #"(?:\bthisComp\s*\.\s*|\bcomp\(\s*(["'`])((?:\\.|[^\\])*?)\1\s*\)\s*\.\s*)?\blayer\(\s*(["'`])((?:\\.|[^\\])*?)\3"#
         + #"(?:\s*\)\s*\.\s*effect\(\s*(["'`])((?:\\.|[^\\])*?)\5)?|(?<![\w$.])(?<!\.\s)(?:thisLayer\s*\.\s*)?effect\(\s*(["'`])((?:\\.|[^\\])*?)\7"#
         + #"|(?:\bthisComp|\bcomp\(\s*(["'`])((?:\\.|[^\\])*?)\9\s*\))\s*\.\s*(?=(?:marker|duration|time)\b)"#)
+    /// An effect of a clip that a word stands for: `parent.effect("Controls")`, and `c.effect("Controls")` after `var c = thisComp.layer("Card")`.
+    private static let held = try! NSRegularExpression(pattern: #"(?<![\w$.])([\w$]+)\s*\.\s*effect\(\s*(["'`])((?:\\.|[^\\])*?)\2"#)
 
     /// When a clip, an effect or a composition is called something else, by hand or because its words changed, when another one takes its name, and when
     /// clips go into another composition or come out of one: the expressions that read it are changed so that they still do. All of them, or those
@@ -93,7 +95,7 @@ extension Timeline {
                 // (What is new was written, or copied, for how things are now.)
                 let id = now.p.comps[i].clips[j].id
                 guard only?.contains(id) ?? true, let from = was.place(id, near: now.p.comps[i].id) else { continue }
-                p.comps[i].clips[j].eachProp { _, q in q.expression = q.expression.map { follow($0, was, from, now, (i, j)) } }
+                p.comps[i].clips[j].eachProp { _, q in q.expression = q.expression.map { followHeld(follow($0, was, from, now, (i, j)), was, now, (i, j)) } }
             }
         }
     }
@@ -192,6 +194,26 @@ extension Timeline {
             let asks = place.map { now.comp($0) } ?? to.comp
             if now.clip(layer, in: here.comp)?.id != k.id { write(now.clip(k.name, in: here.comp)?.id == k.id ? k.name : nil, k.id, 4) }
             if asks != here.comp { out.replaceCharacters(in: NSRange(location: m.range.location, length: m.range(at: 3).location - m.range.location), with: (here.comp == to.comp ? "thisComp." : name(here.comp)) + "layer(") }
+        }
+        return out as String
+    }
+
+    /// The same for effects of a clip that a word stands for, when the expression says once which one that is. Clips are called what they are now.
+    private static func followHeld(_ code: String, _ was: Names, _ now: Names, _ at: Names.Place) -> String {
+        guard code.contains("effect(") else { return code }
+        let out = NSMutableString(string: code), whole = NSRange(location: 0, length: out.length), comp = now.p.comps[at.comp]
+        for m in held.matches(in: code, range: whole).reversed() {
+            guard let word = part(1, m, code), word != "thisLayer", let e = part(3, m, code) else { continue }
+            var clip = word == "parent" ? comp.clips[at.clip].parent.flatMap { now.clip($0, near: comp.id) } : nil
+            if clip == nil {
+                func all(_ s: String) -> [NSTextCheckingResult] { (try? NSRegularExpression(pattern: #"(?<![\w$.])"# + NSRegularExpression.escapedPattern(for: word) + s))?.matches(in: code, range: whole) ?? [] }
+                let set = all(#"\s*=\s*(?:thisComp\s*\.\s*|comp\(\s*(["'`])((?:\\.|[^\\])*?)\1\s*\)\s*\.\s*)?layer\(\s*(["'`])((?:\\.|[^\\])*?)\3\s*\)\s*(?:[;,\n]|$)"#)
+                guard set.count == 1, all(#"\s*=(?!=)"#).count == 1, let c = part(2, set[0], code).map({ now.comp($0) }) ?? at.comp else { continue }
+                clip = part(4, set[0], code).flatMap { now.clip($0, in: c) }
+            }
+            guard let k = clip, let id = was.clip(k.id, near: comp.id)?.effect(called: e), k.effects.contains(where: { $0.id == id }), k.effect(called: e) != id else { continue }
+            let mark = (code as NSString).substring(with: m.range(at: 2)), r = m.range(at: 3)
+            out.replaceCharacters(in: NSRange(location: r.location - 1, length: r.length + 2), with: k.effectNames[id].flatMap { k.effect(called: $0) == id ? quoted($0, mark) : nil } ?? mark + id + mark)
         }
         return out as String
     }
