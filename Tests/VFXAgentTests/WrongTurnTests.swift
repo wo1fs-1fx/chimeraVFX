@@ -635,11 +635,11 @@ import VFXRender
             #expect(r.message.contains("on the main lane; \(song.label) 0:00.00–0:06.00 on lane -1") && r.warnings.contains { $0.contains("ends with the pictures; the file goes on for 18 s") }, "\(r.all)")
             b.ok(["op": "undo"])
         }
-        // Under what comes later it begins with that, and a second sound follows the first one. For one that doesn't fit any more there is a call.
+        // The first sound is under all there is, and a second one follows it. For one that doesn't fit any more there is a call.
         b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "duration": 2])
         let r = b.ok(["op": "add_clip", "media": [files[0], .string(Material.voice.path), files[2]], "volume": 50])
-        #expect(try clips(.audio).map(\.start) == [2] && clips(.audio)[0].duration == 6 && clips(.audio)[0].prop("volume").value.number == 50, "\(r.all)")
-        #expect(r.warnings.contains { $0.contains("“song” was left out") && $0.contains(#""at": 2"#) }, "\(r.all)")
+        #expect(try clips(.audio).map(\.start) == [0] && clips(.audio)[0].duration == 8 && clips(.audio)[0].prop("volume").value.number == 50, "\(r.all)")
+        #expect(r.warnings.contains { $0.contains("“song” was left out") && $0.contains(#""at": 0"#) }, "\(r.all)")
         // Sound alone is as long as it is.
         #expect(try b.clip(b.ok(["op": "add_clip", "media": files[2]]).clip).duration == 24)
     }
@@ -694,7 +694,7 @@ import VFXRender
         // One that isn't on the screen stays what it is, and the new one is told apart by its id: asked which is meant, a model that was to make
         // a new video worked on the old one.
         let other = CommandEngine(host: Screen(FileHost(store: b.store), "trip-2")).run(["op": "create_project", "name": "Trip"], who: "hydra")
-        #expect(other.ok && other.warnings.contains { $0.contains("This is a second one") }, "\(other.message)")
+        #expect(other.ok && other.warnings == ["The one from before is kept as trip, with 6 clips."], "\(other.message)")
     }
 
     /// The last bracket of the list is missing. As it was sent, twice.
@@ -719,6 +719,95 @@ import VFXRender
         b.ok(["op": "undo"])
         b.ok(["op": "add_transition", "at": "end", "clip": "c1,c2,c3,c4,c5", "transition": "crossfade"])
         #expect(try joined().isEmpty && b.clip("c5").transitionOut != nil)
+    }
+
+    /// "Fade the text “Hello” out" began with adding it once more, in three of three runs, and there were up to four of it.
+    @Test func theSameWordsAtTheSameTime() throws {
+        let b = Bench()
+        b.ok(["op": "create_project", "name": "Trip"])
+        b.ok(["op": "add_solid", "color": "navy", "duration": 10])
+        let id = try #require(b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3]).clip), before = try b.comp.clips
+        for more: [String: JSON] in [["at": "0:01"], [:], ["at": "0:01", "color": "white", "size": 96, "position": "center", "duration": "5"]] {
+            let r = b.ok(.object(more.merging(["op": "add_text", "project": "Trip", "text": "Hello"]) { a, _ in a }))
+            #expect(r.message.contains("\(id) “Hello” says that already, at 0:01.00–0:04.00. To change it: set {\"clip\": \"\(id)\", \"set\": {\"fadeOut\": 0.5}}") && r.clip == id, "\(more): \(r.all)")
+        }
+        #expect(try b.comp.clips == before)
+        // At another time, in another place or with other looks it is another one.
+        for more: [String: JSON] in [["at": 5], ["at": 1, "position": "top"], ["at": 1, "color": "red"], ["at": 1, "motion": "fade out"]] {
+            #expect(b.ok(.object(more.merging(["op": "add_text", "text": "Hello"]) { a, _ in a })).message.hasPrefix("Added"), "\(more)")
+            b.ok(["op": "undo"])
+        }
+    }
+
+    /// First "in": 3, "out": 5, then "in": 0, "out": 3: “its end can't go to 0:03.00”. And 3 to 6 of a clip that is at 3–8 was refused as more than
+    /// its file has, eight times in a row.
+    @Test func anotherPartOfAFile() throws {
+        let b = try Bench.colors(), id = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 3, "out": 5]).clip
+        func part(_ id: ID) throws -> [Double] { let k = try b.clip(id); return [k.start, k.end, k.sourceIn].map { ($0 * 100).rounded() / 100 } }
+        b.ok(["op": "trim", "project": "trip", "clip": .string(id), "in": "0", "out": "3"])
+        #expect(try part(id) == [10, 13, 0])
+        b.ok(["op": "trim", "clip": .string(id), "in": "4", "out": "5"])
+        #expect(try part(id) == [10, 11, 4])
+        b.ok(["op": "trim", "clip": .string(id), "in": 0, "out": 6])
+        let r = b.ok(["op": "trim", "clip": .string(id), "in": "10", "out": "13"])
+        #expect(try part(id) == [10, 13, 0] && r.warnings.contains { $0.contains("So 0:10.00–0:13.00 was read as times on the timeline") }, "\(r.all)")
+        // On a lane of its own a clip can begin earlier. Where there is no room for that, it stays where it is.
+        let top = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 2, "lane": 3, "in": 3, "out": 5]).clip
+        b.ok(["op": "trim", "clip": .string(top), "in": 2, "out": 5])
+        #expect(try part(top) == [1, 4, 2])
+        let s = b.ok(["op": "trim", "clip": .string(top), "in": 0, "out": 3])
+        #expect(try part(top) == [1, 4, 0] && s.message.contains("3 s long as before (0:01.00–0:04.00), plays 0:00.00–0:03.00 of the file") && s.warnings.isEmpty, "\(s.all)")
+    }
+
+    /// "side": "both" without a clip: the video faded in and out, and no cut had anything.
+    @Test func bothSidesOfEveryClip() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "add_transition", "project": "trip", "side": "both", "transition": "crossfade"])
+        #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id) == ["c2", "c3", "c4", "c5"] && b.comp.clips.allSatisfy { $0.transitionOut == nil }, "\(r.all)")
+        #expect(r.warnings.contains { $0.contains(#"add_transition {"project": "trip", "transition": "dipToColor", "side": "both"}"#) }, "\(r.all)")
+        b.ok(["op": "undo"])
+        b.ok(["op": "add_transition", "project": "trip", "side": "both", "transition": "fade to black"])
+        #expect(try b.clip("c1").transitionIn != nil && b.clip("c5").transitionOut != nil && b.clip("c2").transitionIn == nil)
+    }
+
+    /// The last picture and the song in one call, when the other pictures are there already: the song began with the last picture.
+    @Test func theSongComesWithTheLastPicture() throws {
+        let b = try Bench.colors(), files = JSON.string("\(Material.beach.path), \(Material.song.path)")
+        b.ok(["op": "add_clip", "media": files])
+        #expect(try b.comp.clips.filter { $0.kind == .audio }.map { [$0.start, $0.end] } == [[0, 16]])
+        // The next one is for the pictures it came with.
+        b.ok(["op": "add_clip", "media": .string("\(Material.beach.path), \(Material.voice.path)")])
+        #expect(try b.comp.clips.filter { $0.kind == .audio && $0.start > 0 }.map { [$0.start, $0.end] } == [[16, 22]])
+    }
+
+    /// "Let me start fresh": create_project with the same name, eighteen times in a row, and each time the answer that it is there.
+    @Test func whoWantsToBeginAgain() throws {
+        let b = try Bench.trip(), t = Talk(b), args: JSON = ["name": "City Night", "format": "vertical (1080×1920)", "fps": 30]
+        func new() -> String { t.call("create_project", args).text }
+        func fill(_ id: String) { _ = t.call("add_solid", ["project": .string(id), "color": "red"]) }
+        #expect(new().contains("Its id is city-night,"))
+        fill("city-night")
+        #expect(new().contains("so nothing new was made"))
+        // Work that went on in between makes it a new question.
+        fill("city-night")
+        #expect(new().contains("so nothing new was made"))
+        for _ in 0..<2 {
+            let r = new()
+            #expect(r.contains("A new project “City Night” is created: 1080×1920, 30 fps, empty. Its id is city-night-2,") && r.contains("The one from before is kept as city-night, with 2 clips"), "\(r)")
+        }
+        fill("city-night-2")
+        #expect(new().contains("so nothing new was made") && new().contains("so nothing new was made") == false)
+        #expect(b.store.list().filter { $0.id.hasPrefix("city-night") }.count == 3)
+    }
+
+    /// “For another project use another name”: "birthday_video" after "birthday-video" was answered with the first one, eleven times.
+    @Test func anotherNameIsAnotherProject() throws {
+        let b = Bench(), new: (String) -> CommandResult = { b.ok(["op": "create_project", "name": .string($0), "format": "1920x1080", "fps": 30]) }
+        let first = new("birthday-video").project
+        b.ok(["op": "add_solid", "color": "red", "project": .string(first ?? "")])
+        #expect(new("Birthday-Video").project == first)
+        let r = new("birthday_video")
+        #expect(r.project != first && r.warnings == ["The one from before is kept as birthday-video, with 1 clip."], "\(r.all)")
+        #expect(new("birthday-video").project == r.project)
     }
 
     /// "end": 12 behind clips that go until 10 is two seconds. It was counted from the start of the video, and five seconds were added. "end": "end"

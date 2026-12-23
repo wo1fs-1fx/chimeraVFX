@@ -501,7 +501,7 @@ struct Setter {
         let want = abs(atStart ? k.end - t : t - k.start)
         if abs(n.duration - want) > c.frame * 0.6 {
             let room = Timeline.handles(k, in: p), out = atStart ? want > k.duration + room.before + c.frame : want > k.duration + room.after + c.frame
-            call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): the next clip on lane \(k.lane) is in the way.")
+            call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): \(atStart && n.start < c.frame / 2 ? "nothing comes before the start of the timeline" : "the next clip on lane \(k.lane) is in the way").")
         }
         if abs(n.duration - k.duration) < 1e-6 { return nil }
         // The words of a title design come and go by its length. (Any other movement went along with the edge it is at.)

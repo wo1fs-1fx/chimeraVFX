@@ -52,6 +52,13 @@ public final class CommandEngine: @unchecked Sendable {
     public var stops: @Sendable () -> Bool = { false }
     public func stopExport(_ id: String) { exports.stop(id) }
 
+    /// Projects that somebody asked for and was told are there already, with their timelines as they were then.
+    private var told: [String: [Comp]] = [:]
+    private let lock = NSLock()
+    func tell(_ who: String, of p: Project) { lock.withLock { told[who + "/" + p.id] = p.comps } }
+    /// Whoever was told and asks once more, with nothing changed in between, wants a new one. (Small models would ask for ever.)
+    func insists(_ who: String, on p: Project) -> Bool { lock.withLock { told[who + "/" + p.id] == p.comps } }
+
     public init(host: CommandHost) {
         self.host = host
         _ = CommandEngine.library

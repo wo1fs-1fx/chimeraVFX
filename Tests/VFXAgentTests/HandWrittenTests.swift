@@ -20,7 +20,7 @@ struct HandWrittenTests {
         #expect(kept().count == 1)
         if let u = kept().first { #expect(try Data(contentsOf: u) == Data(file.utf8)) }
         // The file is right from now on.
-        #expect(!b.ok(["op": "add_text", "text": "Hi"]).all.contains("In the project file") && kept().count == 1)
+        #expect(!b.ok(["op": "add_text", "text": "Ho"]).all.contains("In the project file") && kept().count == 1)
         #expect(try b.comp.clips.count == 4 && b.project.comps[0].clips[0].effects.map(\.type) == ["glow"])
         // Undo brings back the first version, letter by letter.
         #expect(b.ok(["op": "undo"]).ok && b.ok(["op": "undo"]).ok)
