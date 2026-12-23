@@ -57,6 +57,9 @@ enum Habits {
         case "positionclip", "reposition", "repositionclip": return valued("position", &given)
         case "rename", "renameclip": return valued("name", &given)
         case "center", "centerclip": return ("set", ["position": "center"])
+        case "setportrait", "makeportrait", "setvertical", "makevertical", "converttovertical", "setsquare", "makesquare", "setlandscape", "makelandscape": return ("update_project", ["format": .string(["portrait", "vertical", "square"].first(where: key.hasSuffix) ?? "landscape")])
+        case "setframerate", "setvideoframerate", "changeframerate": return ("update_project", given.keys.first { ["value", "rate", "to"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.map { ["fps": $0] } ?? [:])
+        case "denoiseaudio", "cleanaudio", "cleanupaudio", "removebackgroundnoise", "reducebackgroundnoise": return ("add_effect", ["effect": "remove noise"])
         case "styletext", "settextstyle", "transform", "transformclip": return ("set", [:])
         case "removeaudio", "removesound", "deleteaudio", "stripaudio": return ("delete_clips", [:])
         // Without a clip the whole video is meant.
@@ -156,7 +159,7 @@ enum Habits {
         if let r = known(verb + "clip", &given) ?? known(verb, &given) { return r }
         // What can be done without naming a clip is something else: "list", "extract".
         if let op = Op.find(verb), op.args.contains(where: { $0.name == "clip" && $0.required }) || op.name == "show" { return (op.name, [:]) }
-        return built(w.joined(separator: "_") + "_clip", &given)
+        return built(w.joined(separator: "_") + "_clip", &given) ?? (["color", "align"].contains(verb) ? valued(verb, &given) : nil)
     }
 
     /// What there is on a timeline, by what it shows or sounds like.
@@ -168,18 +171,17 @@ enum Habits {
     private static func thing(_ last: String, _ w: [String], _ named: Bool, _ given: inout [String: JSON]) -> (String, [String: JSON])? {
         var g = given, same = given
         let isSound = sounds.contains(last), word = w.joined(separator: "_") + "_clip"
-        guard isSound || things.contains(last) else { return nil }
+        guard isSound ? w != ["align"] : things.contains(last) else { return nil }
         // "mute_layer" {"layer": 2} is about a lane, and "change_text" about a property.
         if !named && ["layer", "layers"].contains(last) || last == "text", let r = built(w.joined(separator: "_") + "_" + last, &same), r.0 == "set_lane" || r.0 == "set" { return nil }
         if let r = several(word, &g), ["split", "trim", "move", "duplicate", "set", "reverse", "animate", "apply_motion", "freeze_frame", "update_project"].contains(r.0) {
             // "change_music" {"file": "…"} is another file, and "split_audio" can take the sound off its picture.
             func isFile(_ k: String, _ v: JSON) -> Bool { ["media", "file", "path", "source", "src", "url", "replacement"].contains(Easing.key(k)) || v.text?.range(of: #"\.[A-Za-z0-9]{2,4}$"#, options: .regularExpression) != nil }
-            if r.0 == "set", !last.hasPrefix("t"), given.contains(where: isFile) { return nil }
+            if r.0 == "set", !sorts[0].words.contains(last), given.contains(where: isFile) { return nil }
             if r.0 == "split", isSound, Stretch(given) == nil, !given.keys.contains(where: { ["at", "time", "times", "position", "splittime", "splitat"].contains(Easing.key($0)) }) { return nil }
             given = g
             return r
         }
-        if ["color", "align"].contains(w.joined()) { return valued(w.joined(), &given) }
         return named && !isSound && library(w.joined(separator: "_") + "_" + last, given) == nil ? library(word, given) : nil
     }
 
@@ -331,7 +333,8 @@ enum Habits {
     analyze_media | detect find get analyze analyse scene beat silence music audio | scenes scene beats beat tempo bpm silence silences shots detection music song audio video | in changes cuts
     look_at_media | get read show inspect view probe ffprobe describe understand media video image file | info information metadata details media video image probe ffprobe file | the
     look_at_media | probe ffprobe metadata mediainfo | - | get read
-    list_media | get list show | media assets asset files footage sources bin | all imported
+    list_media | get list show | media assets asset files footage sources bin videos images photos pictures songs | all imported
+    list_media | list | video image photo picture music audio song | all imported
     apply_look | load import apply add use | lut cube | file color
     add_clip | import | add place insert | and to timeline clip media
     import_media | import upload load bring | media video videos audio image images photo photos clip clips asset assets file files song music footage folder | in
@@ -348,7 +351,7 @@ enum Habits {
     move | change swap sort shuffle rearrange reorder nudge slide shift set drag | order clips clip start position sequence | time of
     move | nudge rearrange swap | - | -
     duplicate | loop repeat clone copy | clip video segment audio music clips | -
-    animate | set create add make insert animate value | keyframe keyframes | clip text layer property at time value position scale opacity rotation
+    animate | set create add make insert animate value | keyframe keyframes | clip text layer property at time value position scale opacity rotation video audio volume
     animate | animate | clip text title layer image photo video property position scale opacity rotation | value over time
     ease | ease smooth | keyframes keyframe animation | -
     add_effect | add apply put use insert | fx vfx effect effects filter filters | video image clip visual to audio
@@ -371,7 +374,11 @@ enum Habits {
     speed_ramp | ramp ramping | - | speed velocity create add apply
     reverse | reverse | video clip playback audio | -
     freeze_frame | freeze | - | add create insert make frame
-    group | create make | compound group nested | clip clips comp composition
+    group | create make | compound group nested | clip clips comp composition sequence
+    ungroup | unnest | - | clip clips sequence comp composition
+    check | verify validate review lint | - | video timeline project edit the
+    check | check | video timeline edit | the
+    check | check find get list show | errors problems issues mistakes | for the all in video timeline project
     set | set change adjust update modify edit transform increase decrease | property properties attribute attributes element transform params clip layer | values value of
     """.split(separator: "\n").map { line in
         let p = line.split(separator: "|").map { Set($0.split(separator: " ").map(String.init).filter { $0 != "-" }) }
@@ -418,7 +425,7 @@ enum Habits {
         if kind != nil { w.removeLast() } else if given.keys.contains(where: { ["fromclip", "toclip", "between", "side"].contains(Easing.key($0)) }) { kind = "transition" }
         let name = w.joined(separator: " "), k = Easing.key(name)
         // (A sticker to add is a picture, not the effect that makes a sticker of one. A clip that is stretched gets slower, and no transition.)
-        guard k.count > 1, k != "sticker" || given.keys.contains(where: Finder.isClip), k != "stretch" || kind != nil || w.count == Op.words(word).count else { return nil }
+        guard k.count > 1, k != "sticker" || given.keys.contains(where: Finder.isClip), k != "stretch" || kind != nil || w.count == Op.words(word).count, k != "splitscreen" || kind != nil else { return nil }
         func want(_ s: String) -> Bool { kind == nil || kind == s }
         func same(_ id: String, _ n: String) -> Bool { Easing.key(id) == k || Easing.key(n) == k }
         // What is put on a clip, and what makes a new one.
@@ -459,6 +466,7 @@ enum Habits {
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
         case "swap", "swapclips": return "Two clips change places with move {\"clip\": \"c1\", \"swap\": \"c3\"}; another order is move {\"clip\": \"c3\", \"before\": \"c1\"}."
+        case "splitscreen", "sidebyside": return "Two clips side by side: move one of them to the start of the other with “lane”: 1. Then set both with \"cropLeft\": 25 and \"cropRight\": 25, one with \"x\": \"25%\" and the other with \"x\": \"75%\"."
         case "sticker", "addsticker", "addstickers", "addgif", "addsvg": return "Stickers are pictures: add_clip with the file, \"position\": \"top right\" and “scale”. add_text writes an emoji, add_shape draws a star, heart or bubble."
         case "closeproject", "close", "publish", "upload", "download", "install": return "Everything is saved already. export_video writes the finished file."
         default: return nil

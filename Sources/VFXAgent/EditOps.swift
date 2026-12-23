@@ -781,17 +781,25 @@ enum Editing {
         let to = call["to"].map(Call.unpacked), xy = call.takeRest { ["x", "y"].contains(Easing.key($0)) }, word = Easing.key(to?.text ?? "")
         func isSide(_ j: JSON) -> Bool { Read.number(j) != nil || j.text.flatMap(ParamSpec.namedSpot) != nil }
         let isPlace = to?.object?.keys.contains { ["x", "y"].contains(Easing.key($0)) } ?? to?.array.map { $0.count == 2 && $0.allSatisfy(isSide) } ?? (to?.text.flatMap(ParamSpec.namedSpot) != nil)
-        guard isPlace || !xy.isEmpty, !call.has("lane") else { return nil }
+        guard isPlace || !xy.isEmpty else { return nil }
         // (What fills the frame has its place in the row: “top” is a lane then, and “middle” a time.)
-        if xy.isEmpty, ["top", "bottom", "middle", "center", "centre"].contains(word), try call.finder(call.project()).editable().contains(where: { $0.lane == 0 && $0.kind != .text }) {
+        if xy.isEmpty, !call.has("lane"), ["top", "bottom", "middle", "center", "centre"].contains(word), try call.finder(call.project()).editable().contains(where: { $0.lane == 0 && $0.kind != .text }) {
             if word == "top" || word == "bottom" { call.forget("to"); call.put(.string(word), as: "lane") }
             return nil
         }
         let what: [String: JSON] = isPlace ? ["position": to ?? .null] : Dictionary(xy.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a })
+        let said = isPlace ? "\(Read.quoted(to ?? .null)) is a place" : xy.count == 1 ? "“\(xy[0].name)” is a place" : "“x” and “y” are places"
+        // With a time or a lane beside it that is done, and the place is a call of its own.
+        if ["lane", "by", "after", "before"].contains(where: call.has) || !isPlace && to != nil {
+            if isPlace { call.forget("to") }
+            let there: [String: JSON] = what.merging(["clip": call["clip"] ?? .null]) { a, _ in a }
+            call.warn("\(said) in the picture, and move is about time and lanes, so \(isPlace || xy.count == 1 ? "it was" : "they were") left out. To put \(call["clip"]?.text ?? "it") there: \(Show.call("set", .object(there))).")
+            return nil
+        }
         // From one place to another it moves while it plays.
         if isPlace, let from = call.takeRest({ ["from", "start"].contains(Easing.key($0)) }).first { return call.handed(to: "animate", without: "to", ["property": "position", "from": from.value, "to": to ?? .null], "\(Read.quoted(to ?? .null)) is a place in the picture, so animate was used.") }
         let lane = ["top": "front", "bottom": "back"][word].map { l in call.otherwise("If \(l == "front" ? "over" : "under") the other clips was meant", Show.call("move", ["clip": call["clip"] ?? .null, "lane": .string(l)])) } ?? ""
-        return call.handed(to: "set", without: "to", ["set": .object(what)], "\(isPlace ? "\(Read.quoted(to ?? .null)) is a place" : "“x” and “y” are places") in the picture, so set was used. move is about time and lanes.\(lane)")
+        return call.handed(to: "set", without: "to", ["set": .object(what)], "\(said) in the picture, so set was used. move is about time and lanes.\(lane)")
     }
 
     static func move(_ call: Call) throws -> CommandResult {

@@ -426,11 +426,17 @@ import VFXCore
         b.ok(["op": "move_text", "clip": "c6", "to": 3]); b.ok(["op": "edit_title", "clip": "c6", "text": "Bye"]); b.ok(["op": "color_text", "clip": "c6", "color": "red"]); b.ok(["op": "rename_text", "clip": "c6", "to": "End"])
         let t = try b.clip("c6")
         #expect(t.start == 3 && t.prop("text").value.text == "Bye" && t.prop("color").value.color == RGBA(1, 0, 0) && t.name == "End")
+        b.ok(["op": "change_caption", "clip": "c6", "text": "example.com"])
+        #expect(try b.clip("c6").prop("text").value.text == "example.com")
         b.ok(["op": "hide_text", "clip": "c6"])
         #expect(try !b.clip("c6").enabled && b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil && $0.effects.isEmpty })
         // What makes one, shows it, takes it away or puts another file in its place has words of its own.
-        for (w, op) in ["insert_text": "add_text", "get_texts": "get_clip", "get_captions": "get_clip", "delete_title": "delete_clips", "replace_image": "replace_media", "mute_layer": "set_lane", "crossfade_clip": "add_transition", "blur_clip": "add_effect"] { #expect(Habits.op(w)?.name == op, "\(w)") }
-        #expect(Habits.op("split_audio") == nil)
+        for (w, op) in ["set_portrait": "update_project", "list_videos": "list_media", "check_video": "check", "get_errors": "check", "unnest_sequence": "ungroup", "denoise_audio": "add_effect", "split_screen_transition": "add_transition", "insert_text": "add_text", "get_texts": "get_clip", "get_captions": "get_clip", "delete_title": "delete_clips", "replace_image": "replace_media", "mute_layer": "set_lane", "crossfade_clip": "add_transition", "blur_clip": "add_effect"] { #expect(Habits.op(w)?.name == op, "\(w)") }
+        #expect(Habits.op("split_audio") == nil && Habits.op("align_audio") == nil)
+        // Two pictures beside each other are no transition of that name.
+        b.no(["op": "split_screen", "clips": ["c1", "c2"]], "with “lane”: 1")
+        b.ok(["op": "set_frame_rate", "value": 25])
+        #expect(try b.comp.fps == 25 && b.ok(["op": "color_layer", "clip": "c6", "color": "blue"]).changed != false && b.clip("c6").prop("color").value.color == RGBA(0, 0, 1))
         b.ok(["op": "blur_image", "clip": "c1"])
         #expect(try b.clip("c1").effects.map(\.type) == ["gaussianBlur"])
     }
@@ -465,6 +471,10 @@ import VFXCore
         #expect(try b.clip("c6").prop("position").isAnimated)
         b.ok(["op": "move", "clip": "c6", "to": "lane 3"])
         #expect(try b.clip("c6").lane == 3)
+        // With a time or a lane beside it that is done, and the place isn't lost.
+        #expect(b.ok(["op": "move", "clip": "c6", "to": 3, "x": 40]).all.contains("To put c6 there: set {\"clip\": \"c6\", \"x\": 40}."))
+        #expect(b.ok(["op": "move", "clip": "c6", "to": "top right", "lane": 2]).all.contains("To put c6 there: set {\"clip\": \"c6\", \"position\": \"top right\"}."))
+        #expect(try b.clip("c6").start == 3 && b.clip("c6").lane == 2)
         // What fills the frame has its place in the row and in the lanes.
         b.ok(["op": "move", "clip": "c2", "to": "top"])
         #expect(try b.clip("c2").lane > 0 && point(b, "c2", "position") == .zero)
@@ -476,6 +486,8 @@ import VFXCore
         b.ok(["op": "set", "text_id": "c6", "opacity": 50]); b.ok(["op": "set", "layer": "c2", "opacity": 40]); b.ok(["op": "trim", "video_id": "c5", "end": 9])
         #expect(try number(b, "c6", "opacity") == 50 && number(b, "c2", "opacity") == 40 && b.clip("c5").duration == 1)
         #expect(b.ok(["op": "delete_clips", "element_id": "c4"]).warnings.contains("“element_id” was taken as “clip”."))
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "glow"]); b.ok(["op": "copy_effects", "video_id": "c1", "to": "c2"])
+        #expect(try b.clip("c2").effects.map(\.type) == ["glow"])
         // Two of them don't say which, and a number is a lane.
         b.no(["op": "set", "text_id": "c6", "video_id": "c2", "opacity": 10], "“text_id”")
         b.no(["op": "set", "layer": 1, "opacity": 10], "set needs “clip”")
