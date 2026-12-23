@@ -445,8 +445,10 @@ public final class Expressions: @unchecked Sendable {
             if b.codes.count > 400 { b.codes.removeAll() }
             // Numbers alone don't need functions for lists.
             let lists = spec.kind == .point || spec.kind == .color || ["[", "this", "velocity", "osition", "scale", "anchor", "effect", "parent", "omp", "World", "ormal", "cross", "gb"].contains { code.contains($0) }
-            let text = lists && b.isValid(code) ? ListMath.rewrite(code).flatMap { b.isValid($0) ? $0 : nil } : nil
-            let c = (text: JSValue(object: text ?? code, in: b.ctx)!, assigns: code.contains("=") || code.contains("for"))
+            // The lines of a text end with \r in After Effects, and with \n here.
+            let lined = code.replacingOccurrences(of: #"(?<!\\)\\r"#, with: #"\\n"#, options: .regularExpression)
+            let text = lists && b.isValid(lined) ? ListMath.rewrite(lined).flatMap { b.isValid($0) ? $0 : nil } : nil
+            let c = (text: JSValue(object: text ?? lined, in: b.ctx)!, assigns: code.contains("=") || code.contains("for"))
             b.codes[code] = c
             return c
         }()

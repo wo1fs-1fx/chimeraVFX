@@ -210,6 +210,8 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
             let r = ask(code, "text", at: t, own: title, among: [card], from: .text("Typed on"))
             #expect(r.error == nil && r.value.text == want, "\(code) gave \(r.value.text) \(r.error ?? "")")
         }
+        let lines = ask(#"text.sourceText.split("\r")[1] + "\r" + "C:\\red""#, "text", own: title, from: .text("one\ntwo"))
+        #expect(lines.error == nil && lines.value.text == "two\nC:\\red", "\(lines)")
         #expect(ask("clamp(value, [-100, -50], [100, 50])", "position", from: .point(Vec2(500, -900))).value.point == Vec2(100, -50) && ask("thisProperty.smooth(0.2, 5)", from: 7).value.number == 7)
         // What isn't there isn't just nothing, which would make a NaN of a time and a wrong number of an angle.
         #expect(ask("thisComp.shutterAngle * 2").error == "a composition has no “shutterAngle”" && ask("thisProperty.propertyIndex").error == "a setting has no “propertyIndex”")
