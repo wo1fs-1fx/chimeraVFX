@@ -384,7 +384,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `describe_effect` | `effect` | All settings of an effect, generator or transition with their ranges, its presets, and an example |
 | `add_effect` | `clip`, `effect`, `settings?`, `preset?`, `mask?`, `called?` | Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look |
 | `set_effect` | `clip`, `effect?`, `settings?`, `preset?`, `enabled?`, `mask?`, `at?`, `called?` | Changes an effect that is on a clip, or switches it off and on |
-| `remove_effect` | `clip`, `effect?` | Takes an effect off clips |
+| `remove_effect` | `clip`, `effect?` | Deletes an effect from clips. To switch it off for a while: set_effect |
 | `reorder_effects` | `clip`, `effect`, `to` | Changes the order effects work in: the first one gets the picture first |
 | `copy_effects` | `from`, `to`, `effects?`, `replace?`, `properties?` | Copies the effects of one clip to others |
 | `apply_stack` | `clip`, `stack`, `replace?` | Puts several effects that make one look together on clips (list_effects with kind stacks) |

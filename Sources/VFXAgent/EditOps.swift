@@ -527,7 +527,13 @@ enum Editing {
         } else if call.has("in") || call.has("out") {
             // Without a file it is the clip's own time that counts: from 0 to “out” is how long it gets.
             let from = try call["in"].map { try f.time($0, "in", in: k) } ?? 0
-            guard let to = try call["out"].map({ try f.time($0, "out", in: k) }), from < f.comp.frame, to > f.comp.frame else { throw CommandError("\(k.label) is \(k.article) clip: it has no file to trim in time. Use “duration”.") }
+            guard let to = try call["out"].map({ try f.time($0, "out", in: k) }), from < f.comp.frame, to > f.comp.frame else {
+                // ("in": 0.5, "out": 3.5 of a text of three seconds: it should be there.)
+                let there = try call["in"].map { try f.time($0, "in") }, until = try call["out"].map { try f.time($0, "out") }
+                let way = there.flatMap { a in until.map { b in b <= a ? "" : abs(b - a - k.duration) < f.comp.frame ? " To have it at \(Show.span(a, b)): \(Show.call("move", ["clip": .string(k.id), "to": .number(a.tidy)]))."
+                    : " To have it at \(Show.span(a, b)): \(Show.call("set", ["clip": .string(k.id), "set": ["start": .number(a.tidy), "duration": .number((b - a).tidy)]]))." } } ?? ""
+                throw CommandError("\(k.label) is \(k.article) clip: it has no file to trim in time. Use “duration”.\(way)")
+            }
             b = a + to
             if !call.has("duration") { call.warn("\(k.id) has no file, so “out” was read as its length.") }
         }
@@ -665,8 +671,11 @@ enum Editing {
             guard let a = try f.moment("from"), let b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
             guard a < f.comp.duration - 1e-6 else {
                 // ("from": "end", "to": 2 are its last two seconds.)
-                let last = call["from"]?.text?.trimmingCharacters(in: .whitespaces).lowercased() == "end" && b > 0 && b < f.comp.duration / 2
-                throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).\(last ? " Its last \(Show.seconds(b)) are \(Show.call("delete_range", ["from": .string("end-\(b.short)"), "to": "end"]))." : "")")
+                var tip = ""
+                if call["from"]?.text?.trimmingCharacters(in: .whitespaces).lowercased() == "end" {
+                    tip = b > 0 && b < f.comp.duration / 2 ? " Its last \(Show.seconds(b)) are \(Show.call("delete_range", ["from": .string("end-\(b.short)"), "to": "end"]))." : " Its last seconds begin at \"end-<seconds>\"."
+                }
+                throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).\(tip)")
             }
             // ("from": "end-2", "to": 12 can only be about the end of the video.)
             if b < a, call["from"]?.text?.lowercased().hasPrefix("end") ?? false { throw CommandError("“to” is before “from”, which is at \(Show.time(a)). To let the video end at \(Show.time(b)): \(Show.call("delete_range", ["from": .number(b.tidy), "to": "end"])).") }

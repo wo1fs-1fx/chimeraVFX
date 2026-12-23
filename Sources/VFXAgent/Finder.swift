@@ -341,6 +341,8 @@ final class Finder {
         case "last", "newest", "latest": return all.last.map { [$0] } ?? []
         default: break
         }
+        // "m10 “zebra25” video 1920×1080 0:04.00": a line of the list as it stands there.
+        if let first = w.split(separator: " ").first, first.count < w.count, let m = all.first(where: { $0.id.lowercased() == first.lowercased() }), k.contains(bare(m.name)) { return [m] }
         if w.contains("/") { let p = URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path; return all.filter { $0.path == p } }
         for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
             let m = all.filter(test)

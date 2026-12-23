@@ -268,6 +268,14 @@ enum Motion {
             return hit
         }
         let start = mine(call["from"])
+        // "text" from 100 to 130 should make the letters bigger. The words were gone, and the two numbers showed instead.
+        if Easing.key(name) == "text", k.kind == .text, !call.has("keyframes"), let a = start, let b = mine(call["to"]), let x = Read.number(a)?.value, Read.number(b) != nil {
+            let words = k.prop("text").value.text
+            if !words.contains(where: \.isNumber) {
+                let what = x == 0 ? "reveal" : "scale"
+                throw CommandError("“text” are the words themselves: \(k.id) would say \(Read.quoted(a)) and then \(Read.quoted(b)) instead of “\(words.prefix(40))”. To let it \(x == 0 ? "appear letter by letter" : "grow or shrink"): \(Show.call("animate", ["clip": .string(k.id), "property": .string(what), "from": a, "to": b])). If these are to be its words, give them as “keyframes”.")
+            }
+        }
         // "from": 100, "end": 120: a clip of six seconds has no second 120, so that is the value. "end": 0 is one, too.
         var late: JSON?
         if !call.has("to"), start != nil, !call.has("keyframes"), let j = call["end"], Double(j.text ?? "").map({ $0 > k.duration + 1 }) ?? false || Read.number(j)?.value == 0 { late = j }

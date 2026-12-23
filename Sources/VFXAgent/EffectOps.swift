@@ -37,7 +37,7 @@ extension Op {
             Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
             Arg("at", .time, "Sets keyframes at this second of the clip instead"), .called, .comp,
         ], aliases: ["rename_effect", "update_effect", "edit_effect", "change_effect", "set_effect_params", "set_effect_settings"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 30]], run: Effects.set),
-        Op("remove_effect", .effects, .changes, "Takes an effect off clips", [
+        Op("remove_effect", .effects, .changes, "Deletes an effect from clips. To switch it off for a while: set_effect", [
             .clips, Arg("effect", .text, "Its id, type or name; \"all\" for every effect", aliases: ["name", "type", "effect_id", "effects"]), .comp,
         ], aliases: ["delete_effect", "remove_effects", "clear_effects", "delete_effects"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow"], run: Effects.remove),
         Op("reorder_effects", .effects, .changes, "Changes the order effects work in: the first one gets the picture first", [
@@ -600,18 +600,28 @@ public enum Effects {
 
     static func remove(_ call: Call) throws -> CommandResult {
         let names = try call.names("effect"), all = names.contains { ["all", "everything", "*"].contains($0.lowercased()) }
+        var drawn: [ID] = []
         let (done, there, comp, p): ([(clip: ID, changes: [String])], String, ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), there = "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have")"
             var done: [(clip: ID, changes: [String])] = []
+            drawn = []
             for k in clips where !k.effects.isEmpty {
                 if names.isEmpty, k.effects.count > 1 { throw CommandError("\(k.label) has \(k.effects.count) effects: \(k.effects.map { Show.effect($0, k) }.joined(separator: ", ")). Say which, or \"all\".") }
                 let gone = all || names.isEmpty ? k.effects : clips.count > 1 ? names.compactMap { Finder.effect($0, k) } : try names.map { try one($0, k) }
                 if gone.isEmpty { continue }
                 Edits.change(k.id, f.comp.id, in: &p) { x in x.effects.removeAll { e in gone.contains { $0.id == e.id } } }
+                func draws(_ e: Effect) -> Bool { EffectRegistry.shared[e.type]?.kind == .generator }
+                if k.kind == .solid, gone.contains(where: draws), !k.effects.contains(where: { e in draws(e) && !gone.contains { $0.id == e.id } }) { drawn.append(k.id) }
                 done.append((k.id, ["\(gone.map(k.called).joined(separator: ", ")) removed"]))
             }
             if done.isEmpty, !names.isEmpty, !all { throw CommandError("\(there) no effect “\(names.joined(separator: ", "))” to remove.") }
             return ((done, there, f.comp.id, p), "Remove effects")
+        }
+        // What a generator shows is its effect. Two plain areas were left when "the clouds and the stripes" should go.
+        let bare = drawn.compactMap { (id: ID) -> Clip? in p.comp(comp)?.clip(id) }
+        if !bare.isEmpty {
+            let one = bare.count == 1, way = Show.call("delete_clips", ["clip": .string(bare.map(\.id).joined(separator: ", "))])
+            call.warn("\(Finder.some(bare)) \(one ? "is only a plain area" : "are only plain areas") of one color now: that effect was \(one ? "its" : "their") picture. To take \(one ? "the clip" : "the clips") out as well: \(way).")
         }
         return CommandResult(done.isEmpty ? "Nothing to remove: \(there) no effects." : Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }

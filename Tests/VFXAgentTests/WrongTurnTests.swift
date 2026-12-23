@@ -827,7 +827,7 @@ import VFXRender
         let b = try Bench.colors(), long = try b.comp.duration
         #expect(long == 10)
         b.no(["op": "delete_range", "from": "end", "to": "2"], #"nothing to take out after 0:10.00. Its last 2 s are delete_range {"from": "end-2", "to": "end"}."#)
-        #expect(!b.no(["op": "delete_range", "from": "end", "to": 8], "nothing to take out after").message.contains("last"))
+        #expect(!b.no(["op": "delete_range", "from": "end", "to": 8], "nothing to take out after").message.contains("end-8"))
         b.ok(["op": "delete_range", "from": "end-2", "to": "end"])
         #expect(try b.comp.duration == 8)
         b.ok(["op": "trim", "clip": "c4", "duration": 2])
@@ -837,6 +837,39 @@ import VFXRender
         #expect(try b.ok(["op": "trim", "clip": "c4", "end": 7, "duration": 1]).warnings.isEmpty && b.comp.clip("c4")?.duration == 1)
         // A length that is only near: the length counts, as ever.
         #expect(try b.ok(["op": "trim", "clip": "c1", "end": 1.5, "duration": 1]).warnings.contains { $0.contains("“end” was left out") } && b.comp.clip("c1")?.duration == 1)
+    }
+
+    /// Four calls that were really sent, and led nowhere or to something that nobody wanted.
+    @Test func smallWrongTurns() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.song.path)]])
+        let m = try #require(try b.project.media.first)
+        // A line of the list, as it stands in read_project.
+        b.ok(["op": "add_clip", "media": .string("\(m.id) \"\(m.name)\" video \(m.width)×\(m.height) 0:06.00 30 fps unused")])
+        b.ok(["op": "add_clip", "media": .string("\(m.id) “\(m.name)” video")])
+        b.no(["op": "add_clip", "media": .string("\(m.id) forest")], "There is no media")
+        #expect(try b.comp.clips.map(\.media) == [m.id, m.id])
+        // Without its effect a generator is one color.
+        let g = b.ok(["op": "add_generator", "generator": "clouds", "duration": 4]).clip, e = try #require(try b.clip(g).effects.first?.id)
+        b.ok(["op": "add_effect", "clip": .string(g), "effect": "glow"])
+        #expect(b.ok(["op": "remove_effect", "clip": .string(g), "effect": "glow"]).warnings.isEmpty)
+        #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("only a plain area of one color now") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
+        // The words of a text don't grow from 100 to 130, and don't appear from 0 to 100.
+        let t = b.ok(["op": "add_text", "text": "Good morning", "at": 1, "duration": 3]).clip
+        for (from, to, what) in [("100", "130", "scale"), ("0", "100", "reveal")] {
+            let r = b.no(["op": "animate", "project": "trip", "clip": .string(t), "property": "text", "from": .string(from), "to": .string(to)], "instead of “Good morning”")
+            #expect(r.message.contains(#"animate {"clip": "\#(t)", "property": "\#(what)", "from": "\#(from)", "to": "\#(to)"}"#), "\(r.message)")
+        }
+        b.ok(["op": "animate", "clip": .string(t), "property": "text", "keyframes": [["time": 0, "value": "3"], ["time": 1, "value": "2"]]])
+        b.ok(["op": "undo"])
+        b.ok(["op": "animate", "clip": .string(t), "property": "text", "from": "Good", "to": "morning"])
+        b.ok(["op": "undo"])
+        // A text has no file. Its “in” and “out” are where it should be.
+        b.no(["op": "trim", "project": "trip", "clip": .string(t), "in": "0:00.5", "out": "0:03.5"], "no file to trim", #"To have it at 0:00.50–0:03.50: move {"clip": "\#(t)", "to": 0.5}"#)
+        let r = b.no(["op": "trim", "project": "trip", "clip": .string(t), "in": 2, "out": 3.5], #"set {"clip": "\#(t)", "set": {"#)
+        #expect(r.message.contains(#""start": 2"#) && r.message.contains(#""duration": 1.5"#), "\(r.message)")
+        #expect(b.no(["op": "trim", "clip": .string(t), "in": 2], "no file to trim").message.hasSuffix("Use “duration”."))
+        b.no(["op": "delete_range", "from": "end", "to": "end"], #"Its last seconds begin at "end-<seconds>"."#)
     }
 
     /// Half speed led to the style "slow_down". Now a ramp is called what it does, and the old names still work.
