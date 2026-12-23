@@ -1451,20 +1451,21 @@ import VFXCore
         #expect(b.ok(["op": "set", "clip": "c1", "set": ["scale.x": 50]]).warnings.contains { $0.contains("scale of c1 had 3 keyframes; they were removed so that 50, 100% holds") })
     }
 
-    /// One number says how large it gets, and what is mirrored stays that. A zoom went through nothing to the other side.
+    /// Numbers say how large it gets, one for both sides or one for each, and what is mirrored stays that. A zoom went through nothing to the other side.
     @Test func aMirroredClipGetsLarger() throws {
         let b = try Bench.colors(), note = #"c1 “Solid” stays mirrored left to right. To turn it back: set {"clip": "c1", "set": {"flip": false}}."#
         b.ok(["op": "set", "clip": "c1", "set": ["flip": true]])
         func scale() -> [[Double]] { let s = b.k("c1").prop("scale"); return (s.keys.isEmpty ? [s.value] : s.keys.map(\.v)).map { [$0.point.x, $0.point.y] } }
-        for (call, now) in [(["op": "set", "clip": "c1", "scale": 120], [[-120, 120]]), (["op": "set", "clip": "c1", "set": ["width": "50%"]], [[-50, 50]]), (["op": "set", "clip": "c1", "set": ["width": 320, "height": 180]], [[-50, 50]]),
+        for (call, now) in [(["op": "set", "clip": "c1", "scale": 120], [[-120, 120]]), (["op": "set", "clip": "c1", "scale": [120, 120]], [[-120, 120]]), (["op": "set", "clip": "c1", "scale": ["x": 50, "y": 60]], [[-50, 60]]), (["op": "set", "clip": "c1", "set": ["width": "50%"]], [[-50, 50]]), (["op": "set", "clip": "c1", "set": ["width": 320, "height": 180]], [[-50, 50]]),
                             (["op": "set", "clip": "c1", "at": 1, "set": ["scale": 150]], [[-100, 100], [-150, 150]]), (["op": "animate", "clip": "c1", "property": "scale", "to": 120], [[-100, 100], [-120, 120]]),
+                            (["op": "animate", "clip": "c1", "property": "scale", "from": [100, 100], "to": "130, 130"], [[-100, 100], [-130, 130]]), (["op": "set", "clip": "c1", "at": 1, "set": ["scale": [150, 150]]], [[-100, 100], [-150, 150]]),
                             (["op": "animate", "clip": "c1", "property": "scale", "from": 80, "to": 120], [[-80, 80], [-120, 120]]), (["op": "animate", "clip": "c1", "property": "scale", "keyframes": [["time": 0, "value": 100], ["time": 1, "value": 130]]], [[-100, 100], [-130, 130]])] as [(JSON, [[Double]])] {
             let r = b.ok(call)
             #expect(scale() == now && r.warnings.contains(note), "\(call.string()): \(r)")
             b.ok(["op": "undo"])
         }
-        // Two numbers, one below 0 and a flip beside it say themselves how it is turned.
-        for (call, now) in [(["op": "set", "clip": "c1", "scale": [120, 120]], [[120, 120]]), (["op": "animate", "clip": "c1", "property": "scale", "from": -100, "to": 100], [[-100, -100], [100, 100]]),
+        // One below 0 and a flip beside it say themselves how it is turned.
+        for (call, now) in [(["op": "animate", "clip": "c1", "property": "scale", "from": [-100, 100], "to": [100, 100]], [[-100, 100], [100, 100]]), (["op": "animate", "clip": "c1", "property": "scale", "from": -100, "to": 100], [[-100, -100], [100, 100]]),
                             (["op": "set", "clip": "c1", "set": ["flip": true, "scale": 120]], [[-120, 120]]), (["op": "set", "clip": "c1", "set": ["flip": false, "scale": 120]], [[120, 120]])] as [(JSON, [[Double]])] {
             let r = b.ok(call)
             #expect(scale() == now && !r.warnings.contains(note), "\(call.string()): \(r)")

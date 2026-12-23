@@ -121,9 +121,9 @@ enum Motion {
     }
 
     /// “transparency” is opacity the other way round: at 100 nothing is seen. A brightness counts as in `set`: 50 is one stop.
-    private static func seen(_ j: JSON, _ name: String, _ s: Slot, of all: [JSON]? = nil, note: (String) -> Void) -> JSON {
+    private static func seen(_ j: JSON, _ name: String, _ s: Slot, of all: [JSON]? = nil, both: Bool = false, note: (String) -> Void) -> JSON {
         if s.spec.id == "exposure", s.owner != .clip { return Settings.value(j, s.spec, as: name, note: note) }
-        if s.spec.id == "position", s.owner == .clip { return Read.parts(j, of: all ?? [j], name, note: note) }
+        if s.spec.id == "position", s.owner == .clip { return Read.parts(j, of: all ?? [j], both: both, name, note: note) }
         guard s.spec.id == "opacity", Easing.key(name).hasSuffix("transparency"), let n = Read.number(j), n.unit.isEmpty || n.unit == "%", (0...100).contains(n.value) else { return j }
         return .string("\((100 - (n.unit.isEmpty && n.value <= 1 ? n.value * 100 : n.value)).tidy.short)%")
     }
@@ -435,11 +435,17 @@ enum Motion {
         let loud = [start, goal].compactMap { $0 } + (call["keyframes"].flatMap { try? points($0, name, all: alone, note: { _ in }) } ?? []).map(\.value)
         let decibels = s.spec.id == "volume" && s.owner == .clip && loud.contains { Read.number($0).map { $0.unit == "db" || $0.unit.isEmpty && $0.value < 0 } ?? false }
         func unit(_ j: JSON) -> JSON { decibels ? Read.number(j).flatMap { $0.unit.isEmpty && (0...24).contains($0.value) ? .string("\($0.value.tidy.short)dB") : nil } ?? j : j }
-        let turns = loud.contains { Read.number($0).map { $0.value < 0 } ?? false }
+        let turns = loud.contains { Read.numbers($0)?.contains { $0.value < 0 } ?? false }
         // (x and y of one movement are one place.)
         let beside = ["x": "y", "y": "x"][Easing.key(name)].map { o in [call["from"], call["to"]].compactMap { $0.map(Call.unpacked)?.object?.first { Easing.key($0.key) == o }?.value } + (call["keyframes"].flatMap { try? points($0, o, all: false, note: { _ in }) } ?? []).map(\.value) } ?? []
+        /// How much percent a size in pixels is.
+        func share(_ j: JSON) throws -> JSON {
+            var still = p
+            guard s.owner == .clip, s.part == nil, let px = Setter.pixels(name, j, k, of: loud, note: call.warn) else { return j }
+            return try Setter(call: call, comp: f.comp.id).moving(("widthheight", px), k.id, in: &still)?.value ?? j
+        }
         func value(_ j: JSON, at t: Double) throws -> Value {
-            let v = s.merged(try Read.value(unit(seen(j, name, s, of: loud + beside, note: call.warn)), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t))
+            let j = try share(j), v = s.merged(try Read.value(unit(seen(j, name, s, of: loud + beside, both: !beside.isEmpty, note: call.warn)), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t))
             return turns ? v : Setter.facing(v, j, s, k, note: call.warn)
         }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
@@ -599,6 +605,7 @@ enum Motion {
             var said: [String] = []
             for var x in k.kind.hasSourceTime ? Setter.parted(list) : list {
                 guard var now = p.comp(f.comp.id)?.clip(k.id) else { continue }
+                if let px = Setter.pixels(x.name, x.value, now, note: call.warn) { x = ("widthheight", px) }
                 var there = Finder.slot(x.name, now, value: x.value, note: call.warn)
                 if there == nil || x.value.object != nil && Setter.inEffect(x.name) != nil, let y = try Setter(call: call, comp: f.comp.id).moving(x, k.id, in: &p), let n = p.comp(f.comp.id)?.clip(k.id) { (x, now, there) = (y, n, Finder.slot(y.name, n, note: call.warn)) }
                 guard let s = there, s.spec.animatable else {
