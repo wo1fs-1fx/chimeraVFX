@@ -13,6 +13,8 @@ enum ModelBench {
     /// One home for the whole run, set before anything asks where home is, and taken away at the end.
     nonisolated static let home: URL = {
         let u = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("chimeravfx-model-tests-\(getpid())", isDirectory: true)
+        // (A run that was stopped took nothing away, and its number comes again some day.)
+        try? FileManager.default.removeItem(at: u)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         setenv("CHIMERAVFX_HOME", u.path, 1)
         EffectLibrary.install()

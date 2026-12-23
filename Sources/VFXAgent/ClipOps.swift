@@ -693,11 +693,16 @@ public enum Adding {
     // MARK: Text, shapes, colors
 
     static func text(_ call: Call) throws -> CommandResult {
-        let words = Read.plain(try call.text("text") ?? "")
+        let given = try call.text("text") ?? "", words = Read.plain(given), isBold = given.range(of: #"(?is)^\s*<(b|strong)>((?!</\1).)*</\1>\s*$"#, options: .regularExpression) != nil
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         try Missing.words([words])
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
+        if Read.untagged(given) != given {
+            let all = isBold && !more.contains { ["bold", "weight"].contains(Easing.key($0.name)) }
+            if all { more.append(("weight", 800)) }
+            call.warn("Tags like <b> aren't shown: a text has one look all through.\(all ? " All of it is bold." : " For bold letters: “weight”: 800.")")
+        }
         if let (k, same) = try there(words, more, call) {
             let c = try call.finder(call.project()).comp
             return CommandResult("Nothing was added: \(k.label) \(same ? "is there already, at \(Show.span(k)), and looks like that." : "says that already, at \(Show.span(k)). For a second one say where or when, with “position” or “at”.")\(unseen(k, c))\n\(changes(k))", data: ["clip": .string(k.id), "clips": .list([k.id])])
@@ -1094,7 +1099,7 @@ public enum Adding {
             try set.apply(place.filter { $0.name != "scale" }, to: ids, in: &p)
             let isPlaced = call.has("position") || place.contains { Titles.isPlace($0.name) }
             if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
-            // A movement as add_text has it comes to the design's own. (One that isn't known costs nobody the title.)
+            // A movement as add_text has it takes the place of the design's own. (One that isn't known costs nobody the title.)
             moves = []
             var odd: [String] = []
             for w in ways {
@@ -1211,7 +1216,7 @@ public enum Adding {
             return a.count > 1 && (keys.count == 1 || !keys.contains { field($0) != nil }) ? Read.lines(.array(a))?.map(JSON.string) ?? a : a
         }
         if let o = j?.object { put(o, nil) } else if let a = j?.array.map({ plain($0.map { x in Call.unpacked(x).object.map(JSON.object) ?? x }) }) {
-            if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").\(call.otherwise("For lines of one size", Show.call("add_text", .object(["at", "duration", "end", "after", "before", "position", "color"].reduce(into: ["text": .string(String(a.compactMap { $0.text ?? $0.object?.values.first?.text }.joined(separator: "\n").prefix(300)))]) { o, n in o[n] = call[n] }))))") }
+            if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.onceDone("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").\(call.otherwise("For lines of one size", Show.call("add_text", .object(["at", "duration", "end", "after", "before", "position", "color"].reduce(into: ["text": .string(String(a.compactMap { $0.text ?? $0.object?.values.first?.text }.joined(separator: "\n").prefix(300)))]) { o, n in o[n] = call[n] }))))") }
             for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text { further(s) } }
         } else if let s = j?.text.map(Read.plain) {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.

@@ -29,6 +29,11 @@ import VFXCore
             b.ok(["op": "undo"])
         }
         #expect(try b.project.same(as: all))
+        // (That it is still there is told of what wasn't to stay.)
+        #expect(b.ok(["op": "delete_clips", "clip": .string(beach)]).all.contains("“Hello” lay over what was deleted and is still there"))
+        b.ok(["op": "undo"])
+        #expect(!b.ok(["op": "delete_clips", "clip": "everything except texts"]).all.contains("still there"))
+        b.ok(["op": "undo"])
         b.ok(["op": "delete_clips", "clip": "all except the music and beach"])
         #expect(try left(b).count == 2 && left(b).contains("beach"))
         b.ok(["op": "undo"])
@@ -612,6 +617,10 @@ import VFXCore
 
     /// What wasn't running at the time of a cut isn't among its parts.
     @Test func onlyWhatWasCut() throws {
+        // (The time can stand behind the clip.)
+        let c = try Bench.colors()
+        c.ok(["op": "split", "clip": "c2 at 3"])
+        #expect(try c.clip("c2").end == 3 && c.comp.clips.contains { $0.start == 3 && $0.end == 4 })
         let b = try film(), beach = try id("beach", b), street = try id("street", b)
         let all = b.ok(["op": "split", "clip": "all", "at": 3])
         #expect(all.message.hasPrefix("Cut 3 times: ") && !all.message.contains("street") && !all.message.contains("World") && all.warnings.isEmpty, "\(all.all)")
@@ -631,13 +640,13 @@ import VFXCore
             b.ok(["op": "undo"])
             return l
         }
-        for s in ["\(hello) “Hello” and \(world) “World”", "\(hello) \"Hello\", \(world) \"World\"", "\(hello): Hello, \(world): World", "\(hello) / \(world)", "\(hello)|\(world)", "\(hello) und \(world)", "both \(hello) and \(world)", "\(hello) and World",
+        for s in ["\(hello) “Hello” and \(world) “World”", "\(hello) \"Hello\", \(world) \"World\"", "\(hello): Hello, \(world): World", "\(hello) / \(world)", "\(hello)|\(world)", "\(hello) und \(world)", "Hello (\(hello)), “World” (\(world))", "clip ids \(hello), \(world)", "both \(hello) and \(world)", "\(hello) and World",
                   "\(hello) text “Hello” 0:01.00–0:04.00\n\(world) text “World” 0:06.00–0:09.00"] { #expect(try gone(s) == [hello, world], "\(s)") }
         #expect(try gone("\(hello), \(world) and the song") == [hello, world, song])
         let whole = try Set(Titles.parts(id("Salt & Pepper", b), b.comp).map(\.id))
         for s in [title, title.prefix(1).uppercased() + title.dropFirst()] { #expect(try gone(s) == whole, "\(s)") }
         for s in ["\(hello) “Hello” and \(title)", "\(title) and \(hello) “Hello”"] { #expect(try gone(s) == whole.union([hello]), "\(s)") }
-        for s in ["\(hello)", "\(hello) “Hello”", "\(hello) text “Hello” 0:01.00–0:04.00 [effects: glow (e8)]", "\(hello), not \(world)", "clip \(hello)", "\(hello) at 0:01.00"] { #expect(try gone(s) == [hello], "\(s)") }
+        for s in ["\(hello)", "\(hello) “Hello”", "\(hello) text “Hello” 0:01.00–0:04.00 [effects: glow (e8)]", "\(hello), not \(world)", "clip \(hello)", "\(hello) at 0:01.00", "\(hello) | text | Hello", "Hello (\(hello))", "clip_id: \(hello)"] { #expect(try gone(s) == [hello], "\(s)") }
         // The cut that is written is the one behind the first clip.
         let c = try Bench.colors()
         func with() throws -> [ID] { try c.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() }
@@ -665,6 +674,10 @@ import VFXCore
         b.no(["op": "delete_clips", "clip": .string("the last second of \(hello)")], #"split {"at": "3", "clip": "\#(hello)"}, then delete_clips with that part"#)
         for list in [["\(hello)", "\(beach) audio"], .string("\(hello), \(beach) audio")] as [JSON] { b.no(["op": "delete_clips", "clip": list], "“\(beach) audio” is only a part of", #""clip": "\#(hello), \#(beach)"}"#) }
         #expect(try left(b) == ["song", "beach", "street", "Hello", "World"])
+        b.ok(["op": "add_effect", "clip": .string(hello), "effect": "glow"])
+        let glow = try #require(try b.clip(hello).effects.first).id
+        for said in ["\(hello) \(glow)", "the glow on \(hello)", "\(hello) (Glow)"] { b.no(["op": "delete_clips", "clip": .string(said)], #"To take only that effect off: remove_effect {"clip": "\#(hello)", "effect": "\#(glow)"}"#) }
+        b.ok(["op": "undo"])
         for said in ["(first clip)", "video “beach” 0:00.00–0:06.00 (from 0:00.00 of its file) {volume 50%} <from \(hello) with Wipe 0.7 s>"] {
             #expect(b.ok(["op": "delete_clips", "clip": .string("\(beach) \(said)")]).message.hasPrefix("Deleted \(beach) “beach”."), "\(said)")
             b.ok(["op": "undo"])
@@ -691,5 +704,25 @@ import VFXCore
         }
         b.ok(["op": "delete_clips", "clip": .string(beach), "keep": "audio"])
         #expect(try b.clip(own).kind == .audio)
+    }
+
+    /// The names of transitions lie in the names of effects: "transition": "rgb" put the effect RGB Split on every clip.
+    @Test func aTransitionIsLookedForAmongTransitions() throws {
+        let b = try Bench.colors()
+        for (said, name) in ["rgb": "RGB Swipe", "chromatic aberration": "Glitch Cut", "halftone": "Halftone Dots", "dither": "Dither", "kaleidoscope": "Kaleidoscope", "heat": "Heat", "chrome": "Chrome", "film": "Film", "checker": "Checker", "sliding": "Slide", "color": "Dip"] {
+            let r = b.ok(["op": "add_transition", "clip": "c2", "transition": .string(said)])
+            #expect(r.message.hasPrefix(name) && r.message.contains(" on c1 → c2"), "\(said): \(r.all)")
+            #expect(try b.comp.clips.allSatisfy(\.effects.isEmpty), "\(said)")
+            b.ok(["op": "undo"])
+        }
+    }
+
+    /// What an effect is called goes before a look that only has one of the words in it: “old VHS tape” was “Old Postcard”.
+    @Test func anEffectInsteadOfALook() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "apply_look", "clip": "c1", "look": "old VHS tape"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["vhs"] && r.warnings.contains { $0.contains("has “VHS Tape” in it, which is an effect") }, "\(r.all)")
+        // A look by its name, and words that only look like one, are looks.
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "Golden Reel"]).message.contains("Golden Reel"))
+        #expect(b.ok(["op": "describe_effect", "effect": "all"]).message.contains("vhs, crt"))
     }
 }
