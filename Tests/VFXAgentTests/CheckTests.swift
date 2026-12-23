@@ -55,6 +55,21 @@ import VFXCore
         #expect(try !lines(c).contains("black at the end") && c.row(0) == "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10", "\(lines(c))")
     }
 
+    /// A clip that is off, on a hidden lane or at no opacity is there. Whoever hears of a gap adds another one.
+    @Test func aPictureThatIsThereAndNotSeen() throws {
+        let b = try Bench.colors()
+        for (hide, why, show) in [(["op": "set", "clip": "c2", "enabled": false], "c2 “Solid” is there, but switched off.", #"set {"clip": "c2", "set": {"enabled": true}}"#), (["op": "set", "clip": "c2", "opacity": 0], "c2 “Solid” is there, but at 0% opacity.", #"set {"clip": "c2", "set": {"opacity": 100}}"#)] as [(JSON, String, String)] {
+            b.ok(hide)
+            #expect(lines(b).contains("The picture is black from 0:02.00 to 0:04.00: \(why) → \(show)"), "\(lines(b))")
+            #expect(b.run(.string(show)).ok && !lines(b).contains("is black"), "\(lines(b))")
+        }
+        // At the end of the video, and on a lane that is hidden.
+        b.ok(["op": "set", "clip": "c4, c5", "enabled": false])
+        #expect(lines(b).contains(#"The picture is black from 0:06.00 to 0:10.00: c4 “Solid” and c5 “Solid” are there, but switched off. → set {"clip": "c4, c5", "set": {"enabled": true}}"#), "\(lines(b))")
+        b.ok(["op": "set", "clip": "c4, c5", "enabled": true]); b.ok(["op": "add_solid", "color": "red", "at": 10, "duration": 2, "lane": 2]); b.ok(["op": "set_lane", "lane": 2, "hidden": true])
+        #expect(lines(b).contains(#"is there, but on a hidden lane. → set_lane {"lane": 2, "hidden": false}"#), "\(lines(b))")
+    }
+
     @Test func wordsOnBlackAreAStyle() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_solid", "color": "teal", "duration": 4])

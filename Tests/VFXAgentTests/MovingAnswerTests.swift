@@ -175,6 +175,25 @@ import VFXCore
         #expect(!b.ok(["op": "apply_motion", "clip": clip, "motion": "slow push in"]).warnings.contains { $0.contains("for the scale already") })
     }
 
+    /// What one of several clips lacks is no reason to leave the others as they are. It is told, and refused only when none of them has it.
+    @Test func someHaveItAndSomeDont() throws {
+        let (b, id) = try film(), other = b.ok(["op": "add_clip", "media": .string(Material.street.path)]).clip, song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0, "duration": 4]).clip
+        b.no(["op": "clear_animation", "clip": "all", "property": "scale"], "has no keyframes")
+        b.ok(["op": "apply_motion", "clip": .string(other), "motion": "slow push in"])
+        let eased = b.ok(["op": "ease", "clip": "all", "property": "scale", "ease": "snappy"])
+        #expect(eased.message.hasPrefix("\(other) ") && eased.warnings.contains { $0.contains(song) && $0.contains(id) && $0.hasSuffix("have no keyframes there and stayed as before.") }, "\(eased)")
+        let r = b.ok(["op": "clear_animation", "clip": "videos", "property": "scale"])
+        #expect(try !b.clip(other).prop("scale").isAnimated && r.warnings == ["\(b.clip(id).label) has no such movement and stayed as it was."], "\(r)")
+        let wiggle: JSON = ["op": "set_expression", "clip": "all", "property": "rotation", "expression": "wiggle(2, 3)"]
+        for call in [wiggle, ["op": "bake_expression", "clip": "all", "property": "rotation"]] as [JSON] {
+            let r = b.ok(call)
+            #expect(try b.clip(id).prop("rotation").isAnimated && b.clip(other).prop("rotation").isAnimated && r.warnings == ["\(b.clip(song).label) has no “rotation” and stayed as it was."], "\(r)")
+        }
+        // A mistake in what is asked for is still one for all of them.
+        b.no(["op": "set_expression", "clip": "all", "property": "rotation", "expression": "wigle(2, 3)"], "wigle")
+        b.no(["op": "clear_animation", "clip": "all", "property": "scael"], "scael")
+    }
+
     // MARK: Values
 
     /// From -20 to 0 is from faint to as recorded. 0 was silence, in percent.
