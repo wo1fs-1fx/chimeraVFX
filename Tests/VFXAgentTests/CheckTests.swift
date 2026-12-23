@@ -256,7 +256,7 @@ import VFXCore
         b.ok(["op": "undo"])
         b.ok(["op": "move", "clip": "c6", "after": "c1", "lane": 0])
         let laid = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 2, "duration": 2, "lane": 1])
-        #expect(laid.warnings.contains { $0.hasPrefix("c6 “Hello” can't be seen: \(laid.clip) “beach” lies in front of it") } && !laid.all.contains("c1 “Solid” can't be seen"), "\(laid.all)")
+        #expect(laid.warnings.contains { $0.hasPrefix("c6 “Hello” can't be seen: \(laid.clip) “beach” lies in front of it") && $0.hasSuffix("The clips after it on the main lane start earlier then.") } && !laid.all.contains("c1 “Solid” can't be seen"), "\(laid.all)")
         b.ok(["op": "undo"]); b.ok(["op": "undo"])
         // A group hides as much as what is in it, a half-clear color doesn't.
         b.ok(["op": "delete_clips", "clip": .string("\(over), \(next)")])

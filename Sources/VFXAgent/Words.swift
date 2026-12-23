@@ -96,13 +96,14 @@ enum Words {
         backgroundBlur: blur background, blurred background, portrait mode, portrait, depth of field
         motionEcho: echo
         trails: trail, motion trails, light trails, ghosting
+        longExposure: light painting, slow shutter
         velocity: speed ramp, time remap, time remapping, velocity edit
         motionExtraction: motion detection, extract motion
         stopMotion: claymation, low frame rate, low fps, posterize time
         dropShadow: shadow, shadows
         outline: stroke, contour
         roundCorners: rounded, rounded corners, round, corner radius
-        border: frame, photo frame
+        border: frame, photo frame, picture frame
         vignette: vignetting, dark edges, darken edges
         cinemaBars: letterbox, black bars, cinematic bars, widescreen, movie bars, bars
         instantPhoto: polaroid
@@ -147,7 +148,7 @@ enum Words {
         """
     private static let transitions = """
         crossfade: fade, dissolve, cross dissolve, mix, blend, smooth, default, distance, simple, cross, x fade, crossing, fade cross, cross blend
-        dipToColor: dip, fade to black, fade through black, dip to black, black, fade from black, fade out, fade in, fade to white, dip to white, fade through white
+        dipToColor: dip, color, colour, fade to black, fade through black, dip to black, black, fade from black, fade out, fade in, fade to white, dip to white, fade through white
         dipToColor.color=#808080: fadegrays
         blurDissolve: blur, cross blur, motion blur, blur fade, hblur
         wipe: linear wipe, swipe, soft wipe, smooth wipe, gradient wipe, fade wipe
@@ -159,7 +160,7 @@ enum Words {
         whipPan: whip, pan, fast pan, camera pan, swish, swish pan, whoosh, swoosh
         spin: rotate, rotation
         flashCut: flash, white flash, camera flash
-        glitchCut: glitch, digital glitch
+        glitchCut: glitch, digital glitch, rgb split, rgb shift, chromatic aberration
         tapeRoll: vhs, tape, vcr, rewind
         staticBurst: static, tv static, noise
         filmBurnCut: film burn, burn
@@ -182,7 +183,7 @@ enum Words {
         heartWipe: heart
         warpSpeed: warp
         matrixDissolve: matrix
-        slide: cover, uncover, reveal, slide over
+        slide: cover, uncover, reveal, slide over, sliding
         blinds: venetian blinds, venetian, shutters, slices, slice, hlslice, hrslice, vuslice, vdslice
         cameraShutter: shutter
         barnDoors: barn door, curtain, curtains, horzopen, vertopen, horzclose, vertclose
@@ -193,6 +194,14 @@ enum Words {
         stretchPan: stretch, squeeze, rubber, squeezeh, squeezev
         slideshowSpin: newspaper, spinning newspaper
         additiveDissolve: film dissolve
+        rgbSwipe: rgb, color split, colour split
+        halftoneCut: halftone, dots, halftone dots
+        ditherCut: dither, dithering, dithered
+        kaleidoCut: kaleidoscope, kaleido
+        heatWave: heat, heat haze
+        chromeSweep: chrome
+        filmRoll: film, film strip, movie
+        checkerWipe: checker, checkers, checkerboard, chessboard
         """
     private static let generators = """
         gradient: color gradient, background gradient, gradient background, linear gradient, radial gradient
@@ -231,22 +240,27 @@ enum Words {
     private static let looks = """
         Golden Reel: cinematic, warm cinematic, cinematic warm, cinema, movie, film look, film, warm film, film stock, filmic, kodak, 90s, 1990s
         Soft Negative: fuji, portra, portra 400, portrait, portrait film, negative, analog, analogue
-        Teal Punch: teal and orange, orange and teal, teal orange, blockbuster, action, hollywood
-        Honey Hour: golden hour, golden, sunset, sunny, summer
+        Long Take: cold cinematic, cinematic cold, cool cinematic, cinematic cool, muted cinematic, cinematic muted
+        Teal Punch: teal and orange, orange and teal, teal orange, orange teal, blue orange, orange blue, blockbuster, action, hollywood
+        Honey Hour: golden hour, golden, sunset, sunny, summer, warm bright, bright warm
+        Candle Room: warm dark, dark warm, warm moody, moody warm
         North Light: cold, blue, winter, icy
-        Quiet Natural: neutral, natural, subtle, documentary, desaturated, muted
+        Glacier: cold bright, bright cold
+        After the Rain: desaturated, muted
+        Quiet Natural: neutral, natural, subtle, documentary
         Clear Morning: bright, fresh, airy, instagram, high key
         Neon Alley: neon, cyberpunk, city night, 80s, 1980s, synthwave
-        Midnight Blue: dark, moody, horror, scary, thriller, night, day for night, low key
-        Terracotta: autumn, fall, earthy, desert
+        Midnight Blue: dark, moody, gloomy, mysterious, horror, scary, thriller, night, day for night, low key, cold dark, dark cold
+        Terracotta: autumn, fall, earthy, earth, desert
         Office Green: matrix, green, toxic
         Old Postcard: retro, old, old photo, 70s, nostalgic
-        Attic Reel: old film, super 8, 60s
-        Faded Denim: faded, matte, washed out
+        Attic Reel: old film, vintage film, super 8, 60s
+        Faded Denim: faded, matte, washed out, cold vintage, cool vintage
         Silver: bw, b&w, black white, monochrome, grayscale, greyscale
         Hard Shadow: noir, film noir
         Tea Stain: sepia
         Cloud Nine: dream, soft, romantic, wedding, pastel
+        Blush: wes anderson
         Party Flash: y2k, flash, disposable camera, digicam
         Carnival: vivid, vibrant, colorful, colourful, saturated, pop
         """
@@ -358,18 +372,24 @@ enum Words {
     /// “Strong vignette”, “more contrast” and “grain, a little”: how much, and of what. What is really called like that is no part of something: “Light Leak”.
     /// (“Less grain” is about some that is there. Only of what counts both ways from 0 there can be less.)
     static func portion(_ name: String, _ kinds: Set<EffectDef.Kind>) -> (how: String, of: String)? {
-        portion(name) { how, of in
-            guard !["edge", "edges", "key"].contains(of), let d = known(of, kinds), case let a = about(of, d), a?.value == nil, d.kind != .generator || Settings.main(d)?.id != "mix" else { return false }
+        // (“Strong colors” are a lot of color. What soft ones are is another question.)
+        func thing(_ how: String, _ of: String) -> String { hue.contains(of) && Set(Op.words(how)).isDisjoint(with: ["soft", "light", "subtle", "gentle", "mild", "small"]) ? "saturation" : of }
+        return portion(name) { how, of in
+            let of = thing(how, of)
+            guard !["edge", "edges", "key"].contains(of), let d = known(of, kinds), case let a = about(of, d), a?.value == nil, a != nil || !Effects.idle.contains(d.id), d.kind != .generator || Settings.main(d)?.id != "mix" else { return false }
             return Read.degree(how) != nil || Read.change(how) ?? 0 > 1 || a.flatMap { d.param($0.setting) }.flatMap { Read.step(how, $0) } != nil
-        }.flatMap { p in known(name, kinds) == nil && preset(name, kinds) == nil && !(place(name, except: "")?.sure ?? false) ? p : nil }
+        }.flatMap { p in known(name, kinds) == nil && preset(name, kinds) == nil && !(place(name, except: "")?.sure ?? false) ? (p.how, thing(p.how, p.of)) : nil }
     }
+
+    static let hue: Set<String> = ["color", "colors", "colour", "colours"]
 
     /// The same of anything that `fits`.
     static func portion(_ name: String, _ fits: (_ how: String, _ of: String) -> Bool) -> (how: String, of: String)? {
-        let w = name.utf8.count < 200 ? Op.words(name) : []
+        let w = name.utf8.count < 200 ? Op.words(name.replacingOccurrences(of: "[&+]", with: " and ", options: .regularExpression)) : []
         guard w.count > 1, w.count < 9 else { return nil }
         let all = (1..<w.count).flatMap { n in [(w[..<n].joined(separator: " "), w[n...].drop { $0 == "of" }.joined(separator: " ")), (w[n...].joined(separator: " "), w[..<n].joined(separator: " "))] }
-        return all.first { how, of in (Read.degree(how) != nil || Read.change(how) != nil) && fits(how, of) }
+        // (“VHS and louder” are two things.)
+        return all.first { how, of in (Read.degree(how) != nil || Read.change(how) != nil && !of.hasPrefix("and ") && !of.hasSuffix(" and")) && fits(how, of) }
     }
 
     /// The entry that has a preset of this name, when it is just one: "creepy fog", "chipmunk".
@@ -524,13 +544,16 @@ enum Words {
     }
 
     private static let looksByWord = read(looks)
+    /// These can be said of a movement or an effect, too.
+    private static let looksAskedFor = ["spring": "Clear Morning", "dramatic": "Teal Punch", "cute": "Blush", "ethereal": "Cloud Nine", "evening": "Honey Hour", "sunrise": "Honey Hour", "cozy": "Honey Hour", "cosy": "Honey Hour", "candlelight": "Candle Room"]
 
     /// The look that is usually meant by a word like "cinematic". One that is really called that goes first, and the user's own before ours.
     /// - Parameter asked: Somebody wants a look, and not an effect that this may be, too.
     static func look(_ word: String, asked: Bool = false) -> Look? {
         let k = Easing.key(word), list = LookStore.shared.all, all = list.filter { $0.origin == .mine } + list.filter { $0.origin == .builtIn }
+        func by(_ w: String) -> String? { looksByWord[w] ?? (asked ? looksAskedFor[w] : nil) }
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
-            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? looksByWord[w].flatMap({ n in all.first { $0.name == n } }) { return l }
+            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? by(w).flatMap({ n in all.first { $0.name == n } }) { return l }
         }
         guard word.utf8.count < 400, !denies(word) else { return nil }
         // "the Golden Reel look, please"
@@ -544,10 +567,23 @@ enum Words {
         let own = named.filter { $0 == "light" || Read.degree($0) == nil }, telling = own.isEmpty ? named : own
         // (Several words that are one: “high contrast black and white”.)
         let long = stride(from: telling.count, to: 1, by: -1).lazy.compactMap { n in (0...(telling.count - n)).lazy.compactMap { looksByWord[telling[$0..<($0 + n)].joined()] }.first.map { (name: $0, words: n) } }.first
-        let hits = long.map { [$0.name] } ?? telling.compactMap { looksByWord[$0] }
-        guard let n = hits.first, asked || named.count < some.count || long?.words ?? hits.count == telling.count || Set(hits).count < hits.count else { return nil }
+        let hits = long.map { [$0.name] } ?? telling.compactMap(by)
+        // (“Silent film” is an effect, and no look for “film”.)
+        guard let n = hits.first(where: { !isOpposite($0, parts) }), long?.words == telling.count || known(said, [.filter]) == nil,
+              asked || named.count < some.count || long?.words ?? hits.count == telling.count || Set(hits).count < hits.count else { return nil }
         return all.first { $0.name == n }
     }
+
+    /// What such words want, and the looks that are the opposite of it: “warm and moody” is no blue night.
+    private static let opposites: [(words: Set<String>, looks: Set<String>)] = [
+        (["warm", "warmer", "golden", "orange", "sunny", "earth", "earthy"], ["North Light", "Glacier", "After the Rain", "Midnight Blue", "Moon Garden", "Party Flash", "Chrome Dream", "Office Green"]),
+        (["cold", "colder", "cool", "cooler", "icy", "blue"], ["Honey Hour", "Candle Room", "Terracotta", "Golden Reel", "Old Postcard", "Attic Reel", "Sodium Glow", "Tea Stain"]),
+        (["dark", "darker", "night"], ["Clear Morning", "Daylight Studio", "Cloud Nine", "Glacier", "Party Flash"]),
+        (["bright", "brighter", "airy"], ["Midnight Blue", "Moon Garden", "Candle Room", "Sodium Glow", "Hard Shadow"]),
+        (["desaturated", "muted"], ["Carnival", "Teal Punch", "Cross Current", "Neon Alley", "Party Flash", "Clear Morning"]),
+        (["vivid", "vibrant", "colorful", "colourful", "saturated"], ["After the Rain", "Faded Denim", "Silver", "Hard Shadow", "Tea Stain"])]
+
+    static func isOpposite(_ look: String, _ words: [String]) -> Bool { opposites.contains { $0.looks.contains(look) && !$0.words.isDisjoint(with: words) } }
 
     /// “Not too dark” and “less saturated” want the opposite of the word that says something in them.
     static func denies(_ s: String) -> Bool { s.utf8.count < 400 && !Set(Op.words(s)).isDisjoint(with: ["no", "not", "without", "less", "never", "too"]) }

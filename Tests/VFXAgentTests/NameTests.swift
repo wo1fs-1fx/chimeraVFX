@@ -225,6 +225,10 @@ import VFXRender
         #expect(t.kind == .text && t.prop("text").value.text == "Hi" && t.start == 2 && t.prop("position").value.point.y < 0)
         let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "transition", "settings": ["type": "wipe", "duration": 0.5]])
         #expect(b.k("c3").transitionIn?.type == "wipe" && b.k("c3").transitionIn?.duration == 0.5 && r.warnings == ["“transition” is no effect. What joins two clips is a transition, so add_transition was used."], "\(r.all)")
+        // How a clip mixes with what lies below it belongs to every clip.
+        let mix = b.ok(["op": "add_effect", "clip": "c4", "effect": "soft light", "settings": ["opacity": 50]])
+        #expect(b.k("c4").blend == .softLight && b.k("c4").prop("opacity").value.number == 50 && b.k("c4").effects.isEmpty && mix.warnings == ["“soft light” is no effect: every clip has a “blend”, so set was used."], "\(mix.all)")
+        for n in [JSON("screen"), ["multiply", "vignette"]] { b.no(["op": "add_effect", "clip": "c4", "effect": n], #"set {"clip": "c4", "blend": "\#(n.text ?? "multiply")"}"#) }
         // Something that only has to do with the word says so.
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "camera"]).warnings.first?.hasPrefix("There is no effect called “camera”, so “") ?? false)
     }
@@ -264,6 +268,33 @@ import VFXRender
         #expect(r.message.contains("the look “Honey Hour” with your changes: Warm / Cool (Warmer 39.5") && r.warnings == ["“a bit warmer” is no look, so “temperature” was changed by 17.5."], "\(r.all)")
         #expect(b.ok(["op": "apply_look", "clip": "c3", "look": "less saturated"]).message.contains("(Sat 60%"))
         b.no(["op": "add_adjustment", "at": 0, "duration": 1, "look": "more contrast"], #"{"look":{"contrast":35}}"#, #"apply_look {"clip": "<the clip>", "contrast": "+=35"}"#)
+    }
+
+    /// All of the words count, whichever comes first: warm and moody is no blue night. What no look is gets none.
+    @Test func aLookIsNeverTheOppositeOfAWord() throws {
+        let b = try Bench.colors()
+        for (words, name) in [("warm and moody", "Candle Room"), ("cold and dark", "Midnight Blue"), ("bright and cold", "Glacier"), ("cinematic cold blue", "Long Take"), ("film, cold", "North Light"), ("desaturated", "After the Rain"), ("muted earth tones", "Terracotta"),
+                              ("warm vintage film", "Attic Reel"), ("evening", "Honey Hour"), ("spring", "Clear Morning"), ("orange teal", "Teal Punch")] {
+            let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(words)])
+            #expect(b.k("c1").effects.compactMap(Show.look) == [name], "\(words): \(r.all)")
+        }
+        for words in ["bright night", "desaturated and warm"] { b.no(["op": "apply_look", "clip": "c2", "look": .string(words)], "There is no look called “\(words)”. There are: Clear Morning") }
+        // What several words call an effect is that, and no look for one of them.
+        for (clip, words, type) in [("c2", "silent film", "oldFilm"), ("c3", "90s camcorder", "camcorder"), ("c4", "old movie", "oldFilm")] {
+            b.ok(["op": "apply_look", "clip": .string(clip), "look": .string(words)])
+            #expect(b.k(clip).effects.map(\.type) == [type], "\(words)")
+        }
+        // “Spring” is one only where a look is asked for.
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "spring"])
+        #expect(b.k("c6").effects.isEmpty && b.k("c6").prop("scale").isAnimated)
+        // The list has every look that clearly goes the other way.
+        for l in LookStore.shared.all {
+            let j = try JSON.parse(l.json), warmth = ChimeraFX.amount(of: "temperature", in: j), light = ChimeraFX.amount(of: "exposure", in: j)
+            #expect(warmth > -6 || Words.isOpposite(l.name, ["warm"]), "\(l.name)")
+            #expect(warmth < 7 || Words.isOpposite(l.name, ["cold"]), "\(l.name)")
+            #expect(light >= 0 || Words.isOpposite(l.name, ["bright"]), "\(l.name)")
+            #expect(light <= 0 || Words.isOpposite(l.name, ["dark"]), "\(l.name)")
+        }
     }
 
     /// A clip has one look. Another one isn't meant by its name, “none” takes it off, and with a mask or for a part of the clip there is one more.
@@ -423,6 +454,13 @@ import VFXRender
             let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(name), "called": .string(name)]), e = b.k("c1").effects.last
             #expect(e?.type == type && e?.params[id]?.value.number == v, "\(name): \(r.all)")
         }
+        // Small is a size, the same in every frame, and strong colors are a lot of color.
+        for (name, type, id, v) in [("small dots", "dotGrid", "size", 42), ("small halftone", "halftone", "size", 7.2), ("big pixels", "pixelate", "size", 42), ("strong colors", "colorAdjust", "saturation", 70), ("slow shutter", "longExposure", "time", nil), ("picture frame", "border", "width", nil), ("more film", "filmTone", "mix", nil), ("big vignette", "vignette", "amount", 100)] as [(String, String, String, Double?)] {
+            let r = b.ok(["op": "add_effect", "clip": "c3", "effect": .string(name), "called": .string(name)]), e = b.k("c3").effects.last
+            #expect(e?.type == type && e?.params[id]?.value.number == v, "\(name): \(r.all)")
+        }
+        #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "more cinematic"]).warnings.contains("“filmTone.mix” stays at 100%: that is the most."))
+        for e in ["e1", "all"] { _ = b.run(["op": "remove_effect", "clip": "c3, c4", "effect": .string(e)]) }
         for (name, type) in [("light leak", "lightLeak"), ("soft focus", "softFocus"), ("low poly", "lowPoly"), ("super 8", "homeMovie")] {
             b.ok(["op": "add_effect", "clip": "c2", "effect": .string(name)])
             #expect(b.k("c2").effects.last?.type == type, "\(name)")
@@ -456,7 +494,7 @@ import VFXRender
         // An effect stays one, and the opposite is never put on.
         b.ok(["op": "apply_look", "clip": "c3", "look": "heavy film grain"])
         #expect(b.k("c3").effects.map(\.type) == ["filmGrain"] && b.k("c3").effects.last?.params["amount"]?.value.number == 81)
-        b.no(["op": "apply_look", "clip": "c3", "look": "less vivid"], "There is no look called “less vivid”")
+        #expect(b.ok(["op": "apply_look", "clip": "c3", "look": "less vivid"]).message.contains("a grade from your values: Saturation (Sat 80%)"))
     }
 
     /// One word that fits anything says nothing beside others, and neither do letters inside another word.

@@ -693,11 +693,16 @@ public enum Adding {
     // MARK: Text, shapes, colors
 
     static func text(_ call: Call) throws -> CommandResult {
-        let words = Read.plain(try call.text("text") ?? "")
+        let given = try call.text("text") ?? "", words = Read.plain(given), isBold = given.range(of: #"(?is)^\s*<(b|strong)>((?!</\1).)*</\1>\s*$"#, options: .regularExpression) != nil
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         try Missing.words([words])
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
+        if Read.untagged(given) != given {
+            let all = isBold && !more.contains { ["bold", "weight"].contains(Easing.key($0.name)) }
+            if all { more.append(("weight", 800)) }
+            call.warn("Tags like <b> aren't shown: a text has one look all through.\(all ? " All of it is bold." : " For bold letters: “weight”: 800.")")
+        }
         if let (k, same) = try there(words, more, call) {
             let c = try call.finder(call.project()).comp
             return CommandResult("Nothing was added: \(k.label) \(same ? "is there already, at \(Show.span(k)), and looks like that." : "says that already, at \(Show.span(k)). For a second one say where or when, with “position” or “at”.")\(unseen(k, c))\n\(changes(k))", data: ["clip": .string(k.id), "clips": .list([k.id])])
@@ -1094,7 +1099,7 @@ public enum Adding {
             try set.apply(place.filter { $0.name != "scale" }, to: ids, in: &p)
             let isPlaced = call.has("position") || place.contains { Titles.isPlace($0.name) }
             if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
-            // A movement as add_text has it comes to the design's own. (One that isn't known costs nobody the title.)
+            // A movement as add_text has it takes the place of the design's own. (One that isn't known costs nobody the title.)
             moves = []
             var odd: [String] = []
             for w in ways {
@@ -1124,6 +1129,7 @@ public enum Adding {
             let other = first.flatMap { again($0, s, c, call, except: Set(ids), elsewhere: call.has("position") || place.contains { Titles.isPlace($0.name) }) }, own = Set(ids).union(other.map { o in [o.id] + Titles.parts(o.id, c).map(\.id) } ?? [])
             for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: own).forEach(call.warn) }
         }
+        if let c = new.comp(comp) { Titles.tellCount(ids.compactMap { c.clip($0) }, from: texts.first.flatMap(Titles.countFrom), call) }
         if !call.has("title") { call.warn("No design was named, so it is \(t.name). The others: \(Show.call("list_effects", ["kind": "titles"])).") }
         var r = report(ids, call, comp, new, title: t.name)
         if !moves.isEmpty { r.message += " It \(Read.list(moves))." }
@@ -1157,9 +1163,31 @@ public enum Adding {
     /// Everything that a line of a title is called, except for what a clip has itself.
     static let lineNames = Set(PresetRegistry.shared.titles.flatMap { $0.fields.map { Easing.key($0.name) } }).union(second).subtracting(["start", "place"])
 
+    /// A countdown counts by itself. Of "3, 2, 1, Go!", in one text or in four, it takes the number it begins with and what comes after the last one.
+    private static func count(_ j: JSON?, _ call: Call) -> JSON? {
+        guard var all = j.flatMap({ j in Read.lines(j) ?? j.text.map { [Read.plain($0)] } }), all.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return j }
+        func isBetween(_ c: Character) -> Bool { c.isWhitespace || ",.;:…-–—/|>→".contains(c) }
+        let said = all.joined(separator: "\n")
+        var rest = Substring(said), n: [Int] = []
+        while case let t = rest.drop(while: isBetween), case let d = t.prefix(while: \.isNumber), let x = Int(d), n.last.map({ x == $0 - 1 }) ?? true { n.append(x); rest = t.dropFirst(d.count) }
+        if n.count > 1 {
+            let run = said.dropLast(rest.count).replacingOccurrences(of: "\n", with: ", "), word = String(rest.drop(while: isBetween))
+            call.warn("This design counts by itself, so “\(run)” was read as a count from \(n[0]).")
+            return .list([String(n[0])] + (word.isEmpty ? [] : [word]))
+        }
+        if all.count == 1 { all = all[0].split { $0 == "\n" || $0 == "|" }.map { $0.trimmingCharacters(in: .whitespaces) } }
+        let i = all.firstIndex { $0.contains(where: \.isNumber) }
+        if i == 0, Int(all[0]) != nil { return j }
+        let number = i.map { all.remove(at: $0) } ?? "3", word = all.joined(separator: "\n"), first = String(Titles.countFrom(number) ?? 3)
+        if i != 0 { call.warn("It counts from \(first)\(i == nil ? ", because no number was named," : "") and shows “\(word.replacingOccurrences(of: "\n", with: " / "))” at the end.") }
+        if number != first { call.warn("A countdown shows only numbers, so “\(number)” was read as a count from \(first).\(number.contains(where: \.isLetter) ? " Other words: add_text." : "")") }
+        return .list([first] + (word.isEmpty ? [] : [word]))
+    }
+
     /// The texts of a title, by the order or the names of its fields.
     /// `more` gets what else is said there, like {"text": "HELLO", "position": "top"}.
     private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call, _ more: inout [(name: String, value: JSON)]) throws -> [String] {
+        let j = t.id == "countdownNumber" ? count(j, call) : j
         var out = t.fields.map { _ in "" }
         /// What is too much goes on in the last field, as it does with the lines of one text.
         func further(_ s: String) { if !out.isEmpty { out[out.count - 1] += (out[out.count - 1].isEmpty ? "" : "\n") + s } }
@@ -1188,7 +1216,7 @@ public enum Adding {
             return a.count > 1 && (keys.count == 1 || !keys.contains { field($0) != nil }) ? Read.lines(.array(a))?.map(JSON.string) ?? a : a
         }
         if let o = j?.object { put(o, nil) } else if let a = j?.array.map({ plain($0.map { x in Call.unpacked(x).object.map(JSON.object) ?? x }) }) {
-            if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").\(call.otherwise("For lines of one size", Show.call("add_text", .object(["at", "duration", "end", "after", "before", "position", "color"].reduce(into: ["text": .string(String(a.compactMap { $0.text ?? $0.object?.values.first?.text }.joined(separator: "\n").prefix(300)))]) { o, n in o[n] = call[n] }))))") }
+            if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.onceDone("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").\(call.otherwise("For lines of one size", Show.call("add_text", .object(["at", "duration", "end", "after", "before", "position", "color"].reduce(into: ["text": .string(String(a.compactMap { $0.text ?? $0.object?.values.first?.text }.joined(separator: "\n").prefix(300)))]) { o, n in o[n] = call[n] }))))") }
             for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text { further(s) } }
         } else if let s = j?.text.map(Read.plain) {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.

@@ -102,7 +102,10 @@ final class Call {
         }
         // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
         if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.quoted(but)).") }
+        // ("from": "end-2" are its last two seconds.)
+        if op.name == "delete_range", given["to"] == nil, given["from"]?.text?.lowercased().hasPrefix("end-") ?? false { given["to"] = "end"; warn("No “to” was given, so it was read as the end of the video.") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
+        if !missing.isEmpty, op.name == "delete_range" { throw CommandError("delete_range needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")). \(Editing.ways(self, of: rest.first { Arg.clips.answers(to: Easing.key($0.key)) }?.value))") }
         if !missing.isEmpty {
             // (What `set` is to change lies there until it runs.)
             let odd = rest.isEmpty || op.name == "set" ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
@@ -280,7 +283,8 @@ final class Call {
     /// Settings by their names. (An empty list is what some languages make of an empty object.)
     func settings(_ name: String = "settings", like example: String = "{\"amount\": 40}") throws -> [String: JSON] {
         guard let j = self[name], j != .array([]) else { return [:] }
-        guard let o = j.object else { throw CommandError("“\(name)” is an object like \(example), not \(Read.quoted(j)).") }
+        // [{"name": "noise", "value": 85}] and "noise=85, mix=40" say it as well.
+        guard let o = j.object ?? Spoken.pairs(j)?.object ?? j.text.flatMap({ try? Editing.pairs($0) }).map({ Dictionary($0.map { ($0.name, $0.value) }) { a, _ in a } }) else { throw CommandError("“\(name)” is an object like \(example), not \(Read.quoted(j)).") }
         return o.filter { Missing.says($1, $0) }
     }
 

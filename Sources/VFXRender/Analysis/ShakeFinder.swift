@@ -37,6 +37,15 @@ final class ShakeFinder {
     /// What was sent for a frame.
     struct Sent { fileprivate let fields: MTLBuffer, commands: MTLCommandBuffer, size: SIMD2<Double> }
 
+    /// What the graphics processor reads, until it is done with it. The view goes before the cache that it came from: a finder is gone with its last answer, and a
+    /// view that went after that took the whole program with it.
+    private final class Used: @unchecked Sendable {
+        private var view: CVMetalTexture?, picture: CVPixelBuffer?
+        private let cache: CVMetalTextureCache
+        init(_ view: CVMetalTexture, _ picture: CVPixelBuffer, _ cache: CVMetalTextureCache) { (self.view, self.picture, self.cache) = (view, picture, cache) }
+        func letGo() { view = nil; picture = nil }
+    }
+
     private let tools: Tools, queue = GPUQueue()
     private var cache: CVMetalTextureCache?
     /// The frame before, at several sizes.
@@ -102,7 +111,8 @@ final class ShakeFinder {
                 run(tools.follow, ShakeFinder.across, ShakeFinder.down, Array(before[..<4]) + sizes[..<4], [lead, fields])
             }
             before = sizes
-            c.addCompletedHandler { _ in withExtendedLifetime((v, b)) {} }
+            let used = Used(v, b, cache)
+            c.addCompletedHandler { _ in used.letGo() }
             return Sent(fields: fields, commands: c, size: SIMD2(Double(w), Double(h)))
         }
     }

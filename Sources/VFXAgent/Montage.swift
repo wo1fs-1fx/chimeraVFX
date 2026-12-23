@@ -341,7 +341,7 @@ enum Montage {
         func isRaw(_ c: Comp, _ p: Project) -> Bool {
             return c.clips.allSatisfy { k in
                 guard let m = p.item(k.media), mine.contains(m.path) else { return false }
-                return k.realEffects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || m.kind == .audio && k.sourceIn < 0.05 || abs(k.sourceDuration - m.duration) < 0.1)
+                return k.realEffects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .audio || k.props.isEmpty) && (m.kind == .image || m.kind == .audio && k.sourceIn < 0.05 || abs(k.sourceDuration - m.duration) < 0.1)
             }
         }
         /// Shots of a montage before this one, or clips that were named to be cut: only cut and moved, so nobody's work is lost.
@@ -385,7 +385,7 @@ enum Montage {
                 Timeline.remove(out, comp: old.id, in: &p)
                 if song != nil { p.mainComp.markers.removeAll { $0.kind == .beat } }
                 let stayed = rest.isEmpty ? "" : "; \(names(rest, old)) stayed"
-                if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") } else if again {
+                if raw, main.isEmpty {} else if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") } else if again {
                     call.warn("The main lane only had cuts of these files, so this montage took their place\(more.isEmpty ? "" : " and that of \(names(more, old))")\(stayed). With \"replace\": false it comes after them.")
                 } else if !gone.isEmpty { call.warn("This montage took the place of \(names(main + more, old, 14))\(stayed).") }
             }
@@ -465,8 +465,9 @@ enum Montage {
                 let m = Edits.media(s, in: &p)
                 if s.beats != nil, let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats; p.media[i].bars = s.bars; p.media[i].bpm = s.bpm }
                 // The song may lie there already, from trying it out.
-                p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id && $0.start >= base - 0.01 } }
-                if base == 0 { p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id } } }
+                let there = (p.comp(c.id)?.clips ?? []).filter { $0.kind == .audio && $0.media == m.id && (base == 0 || $0.start >= base - 0.01) }, shut = there.filter(old.isLocked)
+                if !shut.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") locked, so this montage can't take \(shut.count == 1 ? "its" : "their") place. Unlock \(shut.count == 1 ? "it" : "them"): \(Finder(project: p, comp: old, open: nil, call: call).unlock(shut)).") }
+                p.edit(c.id) { c in c.clips.removeAll { k in there.contains { $0.id == k.id } } }
                 var k = Edits.clip(m, id: p.newID("c"), c)
                 k.kind = .audio
                 k.start = base
@@ -474,11 +475,29 @@ enum Montage {
                 k.duration = min(end - base, m.duration > 0 ? m.duration - from : end - base)
                 if from > 0.05 { k.props["fadeIn"] = Prop(.number(0.03)) }
                 if from + k.duration < m.duration - 0.2 { k.props["fadeOut"] = Prop(.number(min(1.6, k.duration * 0.12).tidy)) }
+                // What was set on it stays, but for what belongs to the seconds that played before.
+                if let w = old.clips.filter({ x in x.kind == .audio && x.media == m.id && p.comp(c.id)?.clip(x.id) == nil }).max(by: { $0.duration < $1.duration }) {
+                    var kept: [String] = []
+                    for (n, q) in w.props.sorted(by: { $0.key < $1.key }) where !q.isAnimated && q.value != k.prop(n).value {
+                        // (The fades of a montage before this one were made for its length.)
+                        if ["fadeIn", "fadeOut"].contains(n), q.value.number < 0.05 || abs(q.value.number - min(1.6, w.duration * 0.12)) < 0.01 { continue }
+                        k.props[n] = n.hasPrefix("fade") ? Prop(.number(min(q.value.number, k.duration / 2))) : q
+                        kept.append("“\(n)”")
+                    }
+                    k.effects = w.effects
+                    kept += w.effects.map { "“\(EffectRegistry.shared[$0.type]?.name ?? $0.type)”" }
+                    if main.isEmpty { call.warn("\(k.label) took the place of \(w.label)\(kept.isEmpty ? "" : " and has its \(Read.list(kept))").") } else if !kept.isEmpty { call.warn("\(k.label) has the \(Read.list(kept)) of \(w.label).") }
+                }
                 p.edit(c.id) { c in
                     k.lane = Timeline.freeLane(from: -1, k.start, k.end, in: c, down: true)
                     c.clips.append(k)
                 }
                 music = k.id
+                // Two songs at once nobody wants.
+                for x in p.comp(c.id)?.clips ?? [] where x.id != k.id && x.kind == .audio && x.enabled && !x.muted && x.duration > long && x.start < k.end - e && x.end > k.start + e && p.item(x.media).map({ tunes.contains($0.path) }) ?? false {
+                    let way = old.isLocked(x) ? "" : x.start < k.start - 0.5 ? " To let it end where \(k.id) begins: \(Show.call("trim", ["clip": .string(x.id), "end": .number(k.start.tidy)]))." : " To take it out: \(Show.call("delete_clips", ["clip": .string(x.id)]))."
+                    call.warn("\(x.label) plays at the same time as \(k.label), from \(Show.time(max(x.start, k.start))) to \(Show.time(min(x.end, k.end))).\(way)")
+                }
                 if let b = s.beats, !b.isEmpty { markers = Timeline.markBeats(b, bars: bars, of: m.id, in: &p) }
                 // The picture goes out with the music.
                 if end - base > 6, let d = EffectRegistry.shared["crossfade"], let last = ids.last { Edits.change(last, c.id, in: &p) { $0.transitionOut = Transition(type: d.id, duration: 1, ease: "linear") } }

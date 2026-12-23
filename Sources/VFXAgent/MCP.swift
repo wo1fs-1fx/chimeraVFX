@@ -164,9 +164,10 @@ public final class MCPServer: @unchecked Sendable {
         if forgot, let p = echo.project { command["project"] = .string(p) }
         if let op { command = echo.patient(op, command) }
         // (Not in a batch: that is one step, and has its own order.)
-        let undone = op.flatMap { echo.forgotUndo($0, said) }.map { takeBack("Trim", .string($0), who) } ?? false
         func look(_ id: ID) -> CommandResult { run(["op": "read_project", "project": .string(id)], who) { _, _ in } }
-        let told = Late<(at: Date, k: Double)>(), left = op.flatMap { echo.again($0, said) }.flatMap { look($0).data["modified"]?.double }, from = Date()
+        func changed(_ id: ID) -> Double? { look(id).data["modified"]?.double }
+        let undone = op.flatMap { echo.forgotUndo($0, said, changed: changed) }.map { takeBack("Trim", .string($0), who) } ?? false
+        let told = Late<(at: Date, k: Double)>(), left = op.flatMap { echo.again($0, said) }.flatMap(changed), from = Date()
         told.value = (.distantPast, -1)
         func send() -> CommandResult { run(.object(command), who) { [self] k, text in
             guard let token, token != .null else { return }

@@ -143,6 +143,63 @@ import VFXEffects
         #expect(b.c.clips == old.clips.filter { $0.id != "c4" } && cut.warnings.contains { $0.contains("stays: ") }, "\(cut)")
     }
 
+    /// A countdown is one number that all the others come from. They share the time that it has, whatever was changed first, and the answer says from where it counts.
+    @Test func aCountdownCountsInTheTimeItHas() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "navy", "duration": 9])
+        func count() throws -> (id: ID, numbers: [String], times: [Double]) {
+            let k = try #require(b.c.clips.first { $0.kind == .text && !$0.prop("text").keys.isEmpty }), q = k.prop("text").keys
+            return (k.id, q.map(\.v.text), q.map(\.t))
+        }
+        /// From that number down to one, evenly.
+        func isRight(_ n: Int, _ long: Double) throws -> Bool { let c = try count(); return c.numbers == (1...n).reversed().map(String.init) && zip(c.times, 0...).allSatisfy { abs($0 - Double($1) * long / Double(n)) < 0.035 } }
+        func last() -> String? { b.c.clips.first { $0.kind == .text && $0.prop("text").keys.isEmpty }?.prop("text").value.text }
+        let ways: [(texts: JSON, from: Int, last: String?, note: String)] = [
+            (["3", "2", "1"], 3, nil, "“3, 2, 1” was read as a count from 3"), (["3", "2", "1", "Go!"], 3, "Go!", "a count from 3"), ("5 4 3 2 1 Lift off, now!", 5, "Lift off, now!", "“5 4 3 2 1” was read"), ("3...2...1...GO!", 3, "GO!", "a count from 3"),
+            ([["text": "3"], ["text": "2"], ["text": "1"]], 3, nil, "a count from 3"), (["Get ready"], 3, "Get ready", "It counts from 3, because no number was named, and shows “Get ready” at the end."), (["Get ready", "4"], 4, "Get ready", "It counts from 4 and shows “Get ready” at the end."),
+            (["Starts in 10"], 10, nil, "“Starts in 10” was read as a count from 10"), (["10-1"], 10, nil, "“10-1” was read as a count from 10."), (["0:10", "Go!"], 10, "Go!", "“0:10” was read as a count from 10."), ("8 seconds", 8, nil, "a count from 8"), (["5"], 5, nil, ""), (["5", "Go!"], 5, "Go!", ""), ("5\nGo!", 5, "Go!", ""), ([], 3, "Go!", ""),
+        ]
+        for w in ways {
+            let r = b.ok(["op": "add_title", "title": "countdown", "texts": w.texts, "at": 0, "duration": 6]), c = try count()
+            #expect(c.numbers.first == String(w.from) && c.numbers.count == w.from && last() == w.last && (w.note.isEmpty ? !r.all.contains("count") : r.all.contains(w.note)), "\(w.texts): \(c) \(last() ?? "-") \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Too short for all of its numbers it begins with a lower one, and that is said.
+        let few = b.ok(["op": "add_title", "title": "countdown", "texts": ["60"], "at": 0, "duration": 5]), k = JSON.string(try count().id)
+        #expect(try isRight(41, 5) && few.all.contains("It counts from 41, not from 60: a number shows for at least 0.12 s, so for 60 it has to last 7.2 s."), "\(few.all)")
+        let less = b.ok(["op": "trim", "clip": k, "duration": 2])
+        #expect(try isRight(16, 2) && less.all.contains("It counts from 16, not from 41"), "\(less.all)")
+        // (The time that is named is enough.)
+        b.ok(["op": "trim", "clip": k, "duration": 5])
+        b.ok(["op": "set", "clip": k, "text": "41"])
+        #expect(try isRight(41, 5))
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        #expect(less.all.contains("so for 41 it has to last 5 s"), "\(less.all)")
+        let more = b.ok(["op": "trim", "clip": k, "duration": 4])
+        #expect(try isRight(16, 4) && !more.all.contains("It counts"), "\(more.all)")
+        // Another number, alone and with another length, in either order.
+        for j in [["text": "5"], ["text": "4", "duration": 2], ["duration": 3, "text": "6"], ["text": "7 seconds", "start": 1, "duration": 3.5], ["text": "3", "duration": 1]] as [JSON] {
+            let n = try #require(Int((j["text"]?.text ?? "").filter(\.isNumber))), long = j["duration"]?.double ?? 4, r = b.ok(["op": "set", "clip": k, "set": j])
+            #expect(try isRight(n, long) && r.message.contains("counts from \(n) now") && !r.all.contains("holds for the whole clip"), "\(j): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        for same in ["16", "60"] {
+            let r = b.ok(["op": "set", "clip": k, "set": ["text": .string(same)]])
+            #expect(try same == "60" ? isRight(33, 4) && r.all.contains("It counts from 33, not from 60") : isRight(16, 4) && r.message.hasPrefix("Nothing to change"), "\(r.all)")
+        }
+        b.ok(["op": "undo"])
+        b.no(["op": "set", "clip": k, "set": ["text": "Go"]], "counts down, so it takes a number", #"then add_title {"title": "Countdown", "texts": ["16", "Go"], "at": 0, "duration": 4}"#)
+        // Its number and its last word by the names of the lines, and as a list.
+        b.ok(["op": "delete_clips", "clip": k])
+        b.ok(["op": "add_title", "title": "countdown", "texts": ["3", "Go!"], "at": 0, "duration": 4])
+        let n = JSON.string(try count().id)
+        b.ok(["op": "set", "clip": n, "number": 6])
+        #expect(try count().numbers.count == 6 && last() == "Go!")
+        b.ok(["op": "set", "clip": n, "texts": ["4", "Now"]])
+        #expect(try count().numbers.count == 4 && last() == "Now")
+        b.no(["op": "set", "clip": n, "text": "Los"], "To show “Los” after it: set {", #""text": "Los"}"#)
+    }
+
     /// Below the main lane it lies with all its clips. None of them gets into the row of pictures, where it would push those on.
     @Test func aTitleGoesToTheBackAsAWhole() throws {
         let b = try bench(), all = ["c1", "c2", "c3", "c4"], old = b.c

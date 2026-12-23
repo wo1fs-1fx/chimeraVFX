@@ -97,6 +97,15 @@ import VFXCore
             let once = try b.comp, r = b.ok(j)
             #expect(try b.comp == once && r.message.hasPrefix("Nothing to trim"), "\(j.string()): \(r.all)")
         }
+        // In the row of the main lane an earlier part of the file begins earlier there. It is no frame longer than what was asked for.
+        for (a, z) in [(1.65, 2.0), (0.5, 1.99), (2.51, 2.99), (0.01, 0.35)] {
+            b.ok(["op": "trim", "clip": "c2", "in": 4, "out": 4.5])
+            let j: JSON = ["op": "trim", "clip": "c2", "in": .number(a), "out": .number(z)], r = b.ok(j), n = try b.clip("c2"), once = try b.comp
+            #expect(abs(n.sourceIn - a) < 0.018 && abs(n.sourceIn + n.sourceDuration - z) < 0.018, "\(a)–\(z): \(r.all)")
+            b.ok(j)
+            #expect(try b.comp == once, "\(a)–\(z) twice")
+            b.ok(["op": "set", "clip": "c2", "set": ["in": 0, "duration": 6]])
+        }
         // The first second lies in the middle between two frames when the clip began half a frame off.
         let half = b.ok(["op": "add_clip", "media": beach, "lane": 2, "at": 1, "in": .number(1 + 0.5 / 30)]).clip
         for second in [2, 2.5] as [JSON] {
@@ -126,6 +135,10 @@ import VFXCore
         let moved = try shown()
         #expect(near(moved, [0.5, 2.5]), "\(moved)")
         b.no(["op": "trim", "clip": "c2", "in": 4], "has a speed ramp and shows only 0:00.50–0:02.4", #"set {"clip": "c2", "set": {"in": 4}}"#)
+        // (Where the file is too short for that the other call isn't named in turn.)
+        let far = b.ok(["op": "set", "clip": "c2", "set": ["in": 5]])
+        #expect(far.all.contains("c2 can only start at 0:04.0") && !far.all.contains("trim {"), "\(far.all)")
+        b.ok(["op": "undo"])
         // Backwards one picture is the same, and the same ramp once more is the same ramp.
         let still2 = b.ok(["op": "set", "clip": .string(still), "set": ["reversed": true]])
         #expect(still2.message.hasPrefix("Nothing to change") && still2.all.contains("shows one frame all the time, so “reversed” does nothing there"), "\(still2.all)")
@@ -504,7 +517,8 @@ import VFXCore
         b.no(["op": "set", "clip": "c2", "set": ["opacity": 20]], "locked")
         b.no(["op": "delete_clips", "clip": "c2"], "locked")
         let all = b.ok(["op": "set", "clip": "all", "set": ["opacity": 20]])
-        #expect(all.warnings.contains { $0.contains("c2") && $0.contains("locked") })
+        // (It is told what it is: a locked clip on the main lane can move all the same when the one before it goes.)
+        #expect(all.warnings.contains { $0.contains("c2") && $0.contains("is locked, so it was left out.") })
         #expect(try b.clip("c2").props["opacity"] == nil && b.clip("c3").props["opacity"]?.value == .number(20))
         b.ok(["op": "set", "clip": "c2", "locked": false])
         b.ok(["op": "set_lane", "lane": "main", "locked": true, "name": "Story"])

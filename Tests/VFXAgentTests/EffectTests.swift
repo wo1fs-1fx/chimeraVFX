@@ -393,6 +393,9 @@ import VFXRender
         // “warmer” is meant from how it looks now.
         b.ok(["op": "style", "clip": "c1", "style": "a bit warmer, brighter"])
         #expect(try has("temperature") == 39.5 && has("exposure") == 40 && look("c1")["name"]?.text == "Honey Hour")
+        // “Contrast 20” in the place of a look is what it is to have, however often it is sent.
+        for _ in 1...2 { b.ok(["op": "apply_look", "clip": "c1", "look": "contrast 20, brightness 1.2"]) }
+        #expect(try has("contrast") == 20 && has("exposure") == 13.2 && look("c1")["name"]?.text == "Honey Hour")
         b.ok(["op": "apply_look", "clip": "c3", "black_white": true])
         #expect(b.ok(["op": "apply_look", "clip": "c3", "contrast": 20]).message.contains("keeps its grade with your changes: Contrast (+16%), Black & White"))
         let all = b.ok(["op": "apply_look", "clip": "c1, c3, c5", "grain": 30]).message
@@ -511,7 +514,8 @@ import VFXRender
         #expect(b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "thisComp.layer(\"Nobody\").rotation"]).message.utf8.count < 160)
         #expect(try b.clip("c1").props["rotation"]?.expression == "time * 90")
         b.ok(["op": "clear_animation", "clip": "c1"])
-        #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
+        let k = try b.clip("c1")
+        #expect(k.prop("rotation").expression == nil && k.prop("opacity").keys.isEmpty && k.prop("opacity").value == .number(100))
     }
 
     /// "name" beside "effect" is what it is called. Lists say so, and commands and expressions find it by that, also after it was renamed.

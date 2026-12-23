@@ -174,9 +174,8 @@ import simd
         for m in PresetRegistry.shared.motions where m.kinds != [.text] && m.kinds.contains(.shape) {
             let b = try bench("two boxes")
             b.ok(["op": "apply_motion", "clip": "title", "motion": .string(m.id)])
-            let once = b.c
-            b.ok(["op": "apply_motion", "clip": "c1", "motion": .string(m.id)])
-            #expect(b.c == once, "\(m.id)")
+            let once = b.c, again = b.ok(["op": "apply_motion", "clip": "c1", "motion": .string(m.id)])
+            #expect(b.c == once && !again.message.contains("instead of"), "\(m.id): \(again)")
         }
         let b = try bench()
         for name in ["blur in", "blur out", "slow push in"] { b.ok(["op": "apply_motion", "clip": "title", "motion": .string(name)]) }
@@ -185,6 +184,29 @@ import simd
         #expect(title(b).flatMap(\.effects).allSatisfy { $0.params["radius"]?.keys.map(\.v.number) == [0, 60] }, "\(title(b))")
         b.ok(["op": "clear_animation", "clip": "c3", "property": "exit"])
         #expect(title(b).flatMap(\.effects).isEmpty, "\(title(b))")
+        // A fade that came with it goes with it, and what its clips still do by themselves is told with the call that stops that.
+        let d = try bench()
+        d.ok(["op": "apply_motion", "clip": "c3", "motion": "rise, blur out"])
+        #expect(["c1", "c3", "c4"].allSatisfy { d.k($0).prop("opacity").keys.count == 4 })
+        let still = d.ok(["op": "clear_animation", "clip": "c3"])
+        #expect(["c1", "c3", "c4"].allSatisfy { !d.k($0).prop("opacity").isAnimated } && d.k("c3").prop("position").isAnimated && still.message.contains("c1, c3 and c4 don't fade in any more"), "\(still)")
+        #expect(still.warnings == [#"What its clips do by themselves goes on. To stop that, too: clear_animation {"clip": "c1, c3, c4"}."#], "\(still)")
+        d.ok(["op": "clear_animation", "clip": "c1, c3, c4"])
+        #expect(d.c.clips.allSatisfy { Motion.moving($0).isEmpty })
+        for end in ["arrival", "exit"] {
+            d.ok(["op": "apply_motion", "clip": "c4", "motion": "blur in, fade out"])
+            d.ok(["op": "clear_animation", "clip": "c4", "property": .string(end)])
+            #expect(["c1", "c3", "c4"].allSatisfy { d.k($0).prop("opacity").keys.count == 2 }, "\(end)")
+            d.ok(["op": "undo", "steps": 2])
+        }
+        // Of two ways to leave at once both give way: its own, and the fade of the title.
+        let e = try bench()
+        e.ok(["op": "apply_motion", "clip": "c3", "motion": "blur out"])
+        let sink = e.ok(["op": "apply_motion", "clip": "c3", "motion": "letters sink"]), once = e.c
+        e.ok(["op": "apply_motion", "clip": "c3", "motion": "letters sink"])
+        #expect(sink.message.contains(" instead of Fade Out and Slide to Left") && e.c == once, "\(sink)")
+        let c = try bench(), t = Talk(c), blur: JSON = ["project": "trip", "clip": "title", "motion": "blur in"], said = [t.call("apply_motion", blur).text, t.call("apply_motion", blur).text]
+        #expect(said[0].hasPrefix("The title c1–c4") && said[1].hasPrefix("The same again changed nothing more. The title c1–c4"), "\(said)")
         // What somebody gave one of its clips stays there, and there alone.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "glow"])
         b.ok(["op": "animate", "clip": "c3", "property": "glow.amount", "from": 0, "to": 80])
@@ -278,6 +300,13 @@ import simd
         // By name what the design does can be stopped, too.
         b.ok(["op": "clear_animation", "clip": "c3", "property": "position"])
         #expect(!b.k("c3").prop("position").isAnimated && b.k("c4").prop("position").isAnimated)
+        // Where nothing moves it as one thing it stands still with all of its clips, as it is for most of its time.
+        let c = try bench()
+        c.ok(["op": "apply_motion", "clip": "c3", "motion": "flash"])
+        let clear = c.ok(["op": "clear_animation", "clip": "c3"]), was = boxes(try bench(), 4), now = boxes(c, 5.5)
+        #expect(title(c).allSatisfy { Motion.moving($0).isEmpty && $0.effects.allSatisfy { $0.params["amount"]?.value.number == 0 } } && ["c1", "c3", "c4"].allSatisfy { near(was[$0]?.min ?? Vec2(9, 9), now[$0]?.min ?? .zero) }, "\(was) \(now) \(clear.all)")
+        #expect(clear.warnings.contains { $0.hasPrefix("c1–c4 are one title, so all of it stands still. To change c3 alone, ") }, "\(clear.all)")
+        #expect(c.ok(["op": "clear_animation", "clip": "c3"]).all.hasPrefix("Nothing moves there"))
     }
 
     @Test func expressionsMoveAllOfIt() throws {
@@ -398,5 +427,49 @@ import simd
         b.ok(["op": "add_title", "title": "solid bar", "texts": ["Ada", "Poet"], "at": 10])
         #expect(b.ok(["op": "set", "clip": "title", "color": "red"]).warnings.contains { $0.contains("fits") })
         #expect(b.ok(["op": "set", "clip": "titles", "color": "white"]).warnings.isEmpty)
+    }
+
+    // MARK: What a design brings with it
+
+    /// Which ready-made way a clip comes or goes in.
+    private func way(_ g: MotionPreset.Group, _ k: Clip, _ b: Bench) -> String? { MotionPreset.applied(g, to: k, comp: b.c, size: Sizing.natural(k, b.p, b.c))?.preset.name }
+    private func words(_ b: Bench) -> Clip? { b.c.clips.first { $0.kind == .text } }
+
+    /// “A title that bounces in”: it did, and nobody saw it, because the design had it come out of the depth at the same time.
+    @Test func whatIsAskedForReplacesTheDesignsOwnWay() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_title", "title": "Chrome Y2K", "texts": ["Y2K DREAMS"], "at": 0, "duration": 4])
+        let plain = try #require(words(b))
+        try #require(way(.enter, plain, b) == "Zoom In" && way(.leave, plain, b) == "Zoom Past")
+        b.ok(["op": "delete_clips", "clip": "all"])
+        let r = b.ok(["op": "add_title", "title": "Chrome Y2K", "texts": ["Y2K DREAMS"], "motion": "bounce in", "at": 0, "duration": 4])
+        #expect(r.message.contains("It arrives with Pop") && r.message.contains("instead of Zoom In") && r.warnings.isEmpty, "\(r.all)")
+        let now = try #require(words(b)), all = try #require(Carrier.of(Titles.parts(now.id, b.c)))
+        /// Whether the words come in at once, as Pop has it, and from no distance.
+        func popped() -> Bool { let k = b.k(now.id), o = k.props["opacity"]?.keys ?? []; return (k.props["depth"]?.keys ?? []).allSatisfy { $0.t > 3 } && o.count > 1 && o[1].t < 0.1 }
+        #expect(popped() && way(.leave, now, b) == "Zoom Past" && !(all.props["scale"]?.keys.isEmpty ?? true))
+        // Other words leave it like that, and the end can be another one as well.
+        b.ok(["op": "set", "clip": .string(now.id), "text": "Y2K FOREVER"])
+        #expect(popped())
+        let out = b.ok(["op": "apply_motion", "clip": .string(now.id), "motion": "fade out"])
+        #expect(out.message.contains("leaves with Fade Out") && out.message.contains("instead of Zoom Past") && way(.leave, b.k(now.id), b) == "Fade Out" && b.k(now.id).props["depth"] == nil, "\(out.all)")
+    }
+
+    /// Words that come from behind an edge do that later than the title begins, and letters that are typed are what the design is: both stay, and the first is told.
+    @Test func whatIsTheDesignStays() throws {
+        let b = try Bench.trip(width: 1920, height: 1080), r = b.ok(["op": "add_title", "title": "Line Reveal", "texts": ["Rome"], "motion": "bounce in", "at": 0, "duration": 4])
+        #expect(r.warnings.contains { $0.contains("come 0.4 s later, in a way of their own") && $0.contains("not much of Pop") }, "\(r.all)")
+        let there = try #require(words(b))
+        #expect(way(.enter, there, b) == "Slide from Bottom")
+        for d in PresetRegistry.shared.titles {
+            b.ok(["op": "delete_clips", "clip": "all"])
+            b.ok(["op": "add_title", "title": .string(d.id), "texts": ["Rome", "in May"], "at": 0, "duration": 5])
+            let typed = b.c.clips.filter { way(.enter, $0, b) == "Typewriter" }.map(\.id)
+            // (A title of one clip is moved like any other text: the new way in takes the place of the old one, and that is told.)
+            guard let one = typed.first, Titles.parts(one, b.c).count > 1 else { continue }
+            let letters = typed.map { b.k($0).props["reveal"] }
+            b.ok(["op": "apply_motion", "clip": .string(one), "motion": "pop"])
+            #expect(typed.map { b.k($0).props["reveal"] } == letters, "\(d.name)")
+        }
     }
 }

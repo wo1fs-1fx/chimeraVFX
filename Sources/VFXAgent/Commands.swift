@@ -208,7 +208,7 @@ public final class CommandEngine: @unchecked Sendable {
             tidy(false)
             var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
             // (Of several that were made of one call none was done.)
-            if !r.ok, d.op.name == "batch", op.name != "batch" { r.message = CommandEngine.withoutSteps(r.message) } else { r.warnings = (d.note.isEmpty ? [] : [d.note]) + read.filter { !r.warnings.contains($0) && !d.note.contains($0) } + r.warnings }
+            if !r.ok, d.op.name == "batch", op.name != "batch" { let why = CommandEngine.withoutSteps(r.message); r.message = draft != nil || why.hasPrefix("Nothing") ? why : "None of it was done: \(why)" } else { r.warnings = (d.note.isEmpty ? [] : [d.note]) + read.filter { !r.warnings.contains($0) && !d.note.contains($0) } + r.warnings }
             CommandEngine.settle(&r, d.op)
             return r
         } catch {
