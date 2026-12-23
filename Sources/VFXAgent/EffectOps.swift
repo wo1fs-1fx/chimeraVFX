@@ -823,6 +823,26 @@ public enum Effects {
         return out
     }
 
+    /// What values make of the look a clip has: they change it, and are a grade of their own where there is none. "+=17" counts from what is there.
+    private static func graded(_ values: [String: JSON], on old: String, _ call: Call) throws -> (json: String, name: String, kept: Bool) {
+        let base = (try? JSON.parse(old)).flatMap { $0["passes"] == nil ? nil : $0 }, gray = base?["passes"]?.array?.first?["tools"]?.array?.contains { $0["type"]?.text == "blackWhite" } ?? false
+        func isNone(_ j: JSON) -> Bool { j.bool == false || Read.number(j)?.value == 0 }
+        let some = values.contains { !isNone($0.value) }
+        var v = values, kept: [String] = []
+        for (k, j) in values {
+            let now = base.map { ChimeraFX.amount(of: k, in: $0) } ?? 0, isGray = k == "blackAndWhite"
+            if let t = j.text, ["+=", "-="].contains(t.prefix(2)), let n = Double(t.dropFirst(2)) { v[k] = .number(now + (t.hasPrefix("-") ? -n : n)) }
+            // Many send every value there is, with a 0 for those they say nothing about.
+            else if isNone(j), isGray ? some || !gray : some && base != nil { v[k] = nil; if isGray ? gray : now != 0 { kept.append(isGray ? "black_white" : k) } }
+        }
+        guard !v.isEmpty else { throw CommandError(whichLook) }
+        if let one = kept.min() { call.warn("0 beside other values says nothing, so the look keeps its \(Read.list(kept.sorted())). To take \(kept.count == 1 ? "it" : "one of them") out: \(Show.call("apply_look", ["clip": call["clip"] ?? "all", one: 0])).") }
+        guard let base else { v["name"] = v["name"] ?? "Grade"; return (try ChimeraFX.build(from: .object(v)), "a grade from your values", false) }
+        v["base"] = base
+        let name = base["name"]?.text ?? "Grade"
+        return (try ChimeraFX.build(from: .object(v)), name == "Grade" ? "" : "the look “\(name)”", true)
+    }
+
     private static let whichLook = "Say which “look” (list_looks), or values like \"exposure\": 15, \"contrast\": 15, \"temperature\": 20."
 
     /// Some looks, and the call for the first of them.
@@ -881,24 +901,24 @@ public enum Effects {
                 call.forget("look")
                 // (An effect that was meant isn't there because of that.)
                 let other = Words.known(n, [.filter]).map { " “\($0.name)” is an effect, and it wasn't put on. For that: \(Show.call("add_effect", ["clip": call["clip"] ?? "all", "effect": .string($0.id)]))." } ?? ""
-                call.warn("There is no look called “\(n)”, so the colors were made from your values.\(other)")
+                call.warn("There is no look called “\(n)”, so only your values were used.\(other)")
             } else if let x = call.detour("look", n) { throw x }
         }
         let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")
         var values: [String: JSON] = [:]
-        for n in amounts { if let v = call[n], n != "black_white" || v.bool != false { values[n == "black_white" ? "blackAndWhite" : n] = v } }
+        for n in amounts { if let v = call[n] { values[n == "black_white" ? "blackAndWhite" : n] = v } }
         for r in call.takeRest() { values[r.name] = r.value }
         values = described(values, call)
-        var json: String?, name = "a grade from your values"
+        var json: String?, name = "", changed = false, onTop: [String: JSON] = [:]
         if let j = call["look"], values.isEmpty || ![.object([:]), .array([])].contains(Call.unpacked(j)) {
             let l = try look(named: j, call)
             json = l.json
             name = "the look “\(l.name)”"
             // Values together with a look change that look.
-            if !values.isEmpty { values["base"] = try JSON.parse(l.json); json = try ChimeraFX.build(from: .object(values)); name += " with your changes" }
-        } else if !values.isEmpty { values["name"] = values["name"] ?? "Grade"; json = try ChimeraFX.build(from: .object(values)) }
-        guard json != nil || strength != nil else { throw CommandError(whichLook) }
-        let does = json.map(ChimeraFX.describe)
+            if values["blackAndWhite"]?.bool == false { values["blackAndWhite"] = nil }
+            if !values.isEmpty { values["base"] = try JSON.parse(l.json); json = try ChimeraFX.build(from: .object(values)); changed = true }
+        } else { onTop = values }
+        guard json != nil || strength != nil || !onTop.isEmpty else { throw CommandError(whichLook) }
         let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable()
             var clips = once(all.filter(\.kind.isVisual), call)
@@ -913,21 +933,33 @@ public enum Effects {
                 clips = footage
             }
             guard !clips.isEmpty else { throw CommandError("A look changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
-            var fx: [ID] = [], none: [Clip] = []
+            var fx: [ID] = [], none: [Clip] = [], built: [String: (json: String, name: String, kept: Bool)] = [:], got: [(json: String, name: String, share: Double?, kept: Bool, clips: [Clip])] = []
             for k in clips {
-                let old = k.effects.last { $0.type == d.id }
+                let old = k.effects.last { $0.type == d.id }, was = old?.params["look"]?.value.text ?? ""
+                var json = json, name = name, share = strength, kept = false
+                if !onTop.isEmpty {
+                    let b = try built[was] ?? graded(onTop, on: was, call)
+                    (built[was], json, name, kept) = (b, b.json, b.name, b.kept)
+                    share = strength ?? old?.params["strength"]?.value.number
+                }
                 if json == nil, old == nil { none.append(k); continue }
                 var e = old ?? Effect(id: p.newID("e"), type: d.id)
                 if let json { e.params["look"] = Prop(.text(json)) }
                 // A new look shows completely unless it is told otherwise.
-                if json != nil { e.params["strength"] = nil }
+                if json != nil, onTop.isEmpty { e.params["strength"] = nil }
                 if let strength { e.params["strength"] = strength >= 100 ? nil : Prop(.number(strength.clamped(0, 100))) }
                 fx.append(e.id)
+                if let json { if let i = got.firstIndex(where: { $0.json == json && $0.name == name && $0.share == share }) { got[i].clips.append(k) } else { got.append((json, name, share, kept, [k])) } }
                 Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.add([e]) } }
             }
             if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. \(looks(for: call["clip"] ?? "all", strength.map { ["strength": .number($0)] } ?? [:]))") }
-            let done = clips.filter { k in !none.contains { $0.id == k.id } }, who = Finder.some(done)
-            return ((json == nil ? "The look on \(who) shows at \((strength ?? 100).short)% now." : "\(who) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "")\(does.map { ": \($0)" } ?? ""). It is the effect \(Show.made(zip(done, fx).map { ($0.id, [$1]) })).\(spared)", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
+            let done = clips.filter { k in !none.contains { $0.id == k.id } }
+            // (What each of many looks does would be too long to read.)
+            let said = got.map { l in
+                let one = l.clips.count == 1, verb = l.kept ? (one ? "keeps" : "keep") : one ? "has" : "have", what = l.name.isEmpty ? (one ? "its grade" : "their grade") : l.name
+                return "\(Finder.some(l.clips)) \(verb) \(what)\(l.share.map { " at \($0.short)%" } ?? "")\(l.kept || changed ? " with your changes" : "")\(got.count > 3 ? "" : ": \(ChimeraFX.describe(l.json))")."
+            }.joined(separator: " ")
+            return ((got.isEmpty ? "The look on \(Finder.some(done)) shows at \((strength ?? 100).short)% now." : "\(said) It is the effect \(Show.made(zip(done, fx).map { ($0.id, [$1]) })).\(spared)", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
         }
         return CommandResult(text, data: Editing.data(ids, ["effect": .str(fx.first), "effects": .list(fx)]))
     }

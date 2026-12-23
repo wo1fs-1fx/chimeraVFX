@@ -147,7 +147,7 @@ public final class CommandEngine: @unchecked Sendable {
             o[k] = nil
             // "list_stacks" is list_effects with a kind. (Its own name says nothing: it looks everywhere.)
             if op.name == "list_effects", !o.keys.contains(where: { op.arg($0)?.name == "kind" }), let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
-            return (op, o, nil)
+            return (op.name == "delete_clips" ? Habits.taking(&o, op) : op, o, nil)
         }
         // {"add_text": {…}}
         let bare = o.filter { Easing.key($0.key) != "project" }
@@ -163,10 +163,16 @@ public final class CommandEngine: @unchecked Sendable {
         _ = library
         if name.utf8.count > 400 { return "“\(name.prefix(60))…” isn't the name of a command. \"help\" lists them all." }
         if let a = Habits.advice(name) { return "There is no command “\(name)”. \(a)" }
-        let k = Easing.key(name), all = Op.all.map(\.name)
+        // (All of a project only goes when that is what is named.)
+        let k = Easing.key(name), ops = Op.all.filter { $0.name != "delete_project" || k.contains("project") }, all = ops.map(\.name)
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
         let near = Words.near(name, all)
-        let like = Op.all.filter { o in words.contains { w in o.name.contains(w) || o.aliases.contains { $0.contains(w) } } }.map(\.name)
+        if let v = words.first, ["delete", "remove", "clear", "erase"].contains(v), !k.contains("project"), near.map({ Slug.distance(Easing.key($0), k) > 2 }) ?? true {
+            // What takes something away is known by what that is.
+            let what = words.dropFirst(), those = ops.filter { o in ([o.name] + o.aliases).contains { n in ["delete", "remove", "clear"].contains { n.hasPrefix($0) } && what.contains { n.contains($0) } } }.map(\.name)
+            return "There is no command “\(name)”. " + (those.isEmpty ? "delete_clips takes out clips, delete_range a stretch of time, remove_effect an effect or a look, remove_transition a transition, clear_animation a movement and remove_media a file." : "Did you mean \(Read.list(Array(those.prefix(3)), "or"))?")
+        }
+        let like = ops.filter { o in words.contains { w in o.name.contains(w) || o.aliases.contains { $0.contains(w) } } }.map(\.name)
         let effect = Words.elsewhere(name, except: "")
         let tips = ([near].compactMap { $0 } + like.filter { $0 != near }).prefix(4)
         return "There is no command “\(name)”.\(effect)\(tips.isEmpty || k.isEmpty ? " \"help\" lists them all." : " Did you mean \(Read.list(Array(tips), "or"))?")"

@@ -254,6 +254,32 @@ import VFXRender
         b.ok(["op": "apply_look", "clip": "c4", "look": ["exposure": 10, "grain": 20]])
     }
 
+    /// More light after a look took the look away again, and "a bit warmer" did, too.
+    @Test func valuesChangeTheLookThatIsThere() throws {
+        let b = try Bench.full()
+        func look(_ id: String) throws -> JSON { try JSON.parse(b.clip(id).effects.last { $0.type == ChimeraFX.effect }?.params["look"]?.value.text ?? "{}") }
+        func has(_ name: String, _ id: String = "c1") throws -> Double { ChimeraFX.amount(of: name, in: try look(id)).tidy }
+        b.ok(["op": "apply_look", "clip": "c1", "look": "Honey Hour", "strength": 40])
+        let r = b.ok(["op": "apply_look", "clip": "c1", "exposure": 15]), share = try b.clip("c1").effects.last?.params["strength"]?.value
+        #expect(r.message.contains("c1 “beach” keeps the look “Honey Hour” at 40% with your changes: ") && share == .number(40) && r.warnings.isEmpty, "\(r.all)")
+        #expect(try look("c1")["name"]?.text == "Honey Hour" && has("exposure") == 15 && has("temperature") == 22)
+        // A second value takes the place of the first, and a 0 that was only filled in says nothing.
+        let z = b.ok(["op": "apply_look", "clip": "c1", "exposure": 10, "contrast": 0, "saturation": 0, "temperature": 0, "black_white": false])
+        #expect(try has("exposure") == 10 && has("contrast") == 12.5 && has("temperature") == 22)
+        #expect(z.warnings.count == 1 && z.warnings[0].contains("the look keeps its contrast and temperature. To take one of them out: apply_look {\"clip\": \"c1\", \"contrast\": 0}"), "\(z.all)")
+        b.ok(["op": "apply_look", "clip": "c1", "contrast": 0])
+        #expect(try has("contrast") == 0 && has("temperature") == 22)
+        // “warmer” is meant from how it looks now.
+        b.ok(["op": "style", "clip": "c1", "style": "a bit warmer, brighter"])
+        #expect(try has("temperature") == 39.5 && has("exposure") == 40 && look("c1")["name"]?.text == "Honey Hour")
+        b.ok(["op": "apply_look", "clip": "c3", "black_white": true])
+        #expect(b.ok(["op": "apply_look", "clip": "c3", "contrast": 20]).message.contains("keeps its grade with your changes: Contrast (+16%), Black & White"))
+        let all = b.ok(["op": "apply_look", "clip": "c1, c3, c5", "grain": 30]).message
+        #expect(all.contains("c1 “beach” keeps the look “Honey Hour” at 40%") && all.contains("c3 “sunset” keeps its grade") && all.contains("c5 “tower” has a grade from your values"), "\(all)")
+        #expect(!b.ok(["op": "apply_look", "clip": "c3", "black_white": false]).message.contains("Black & White"))
+        b.no(["op": "apply_look", "clip": "c2", "black_white": false], "Say which “look”")
+    }
+
     // MARK: Masks and mattes
 
     @Test func masks() throws {

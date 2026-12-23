@@ -487,9 +487,9 @@ public enum Adding {
     }
 
     private static func volume(_ k: inout Clip, _ m: MediaItem, _ call: Call, _ f: Finder) throws {
-        guard let v = try call.percent("volume", fractions: 4) else { return }
+        guard let v = call["volume"] else { return }
         guard k.kind.hasAudio else { return call.warn("\(m.label) is a picture: “volume” does nothing there.") }
-        k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn))
+        k.props["volume"] = Prop(try Read.value(v, ClipProps.audio[0], old: 100, f.scene(k), note: call.warn))
     }
 
     /// Sound that comes in one call with pictures: under them, and at most until they end, several one after the other. What was said about
@@ -922,10 +922,22 @@ public enum Adding {
     /// "title" is the design here and what it says for many: a word that is no design is a line of text.
     @Sendable static func design(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         func key(_ n: String) -> String? { rest.keys.first { Easing.key($0) == n } }
-        let named = ["design", "preset", "template", "style", "type"].compactMap(key).first
+        var named = ["design", "preset", "template", "style", "type"].compactMap(key).first
+        // "style": {"color": "gold"} is no design.
+        if let n = named, let o = rest[n].map(Call.unpacked)?.object {
+            (rest[n], named) = (nil, nil)
+            for (k, v) in o { if let a = Op.find("add_title")?.arg(k) { given[a.name] = given[a.name] ?? v } else { rest[k] = rest[k] ?? v } }
+        }
         // "title": "Y2K DREAMS" beside the same words in “texts” says once more what it reads.
         if let t = given["title"]?.text, Words.title(t) == nil, let l = given["texts"], strings(l).contains(where: { Easing.key($0) == Easing.key(t) }) { given["title"] = nil }
         if named == nil, let t = given["title"]?.text, Words.title(t) != nil || (given["texts"] != nil && key("headline") == nil) { return }
+        if named != nil, let t = given["title"] {
+            func isName(_ j: JSON?) -> Bool { j?.text.map { w in PresetRegistry.shared.titles.contains { Easing.key($0.name) == Easing.key(w) } || ["lowerthird", "lowerthirds"].contains(Easing.key(w)) } ?? false }
+            // A design with its words beside it is what is meant, whatever a “style” says as well. Words come before those in “texts”.
+            let worded = given["texts"] != nil || ["headline", "heading", "header", "maintext", "name", "line1", "toptext"].contains { key($0) != nil }
+            if worded ? t.text.flatMap(Words.title) != nil : isName(t) && !isName(named.flatMap { rest[$0] }) { return }
+            if let l = given["texts"], let w = t.text, let all = Read.lines(l) ?? Call.unpacked(l).text?.split(whereSeparator: { $0 == "|" || $0.isNewline }).map({ $0.trimmingCharacters(in: .whitespaces) }) { (given["texts"], given["title"]) = (.list([w] + all), nil) }
+        }
         if let t = given["title"] { (rest["headline"], given["title"]) = (rest["headline"] ?? t, nil) }
         if let n = named { (given["title"], rest[n]) = (rest[n], nil) }
         // "name": "lower third" is the design as well when nothing else is.
@@ -1077,12 +1089,16 @@ public enum Adding {
             for (i, v) in parts.enumerated() where i < out.count { out[i] = v }
         }
         // Named directly: "Name": "Ada".
-        var odd: [String] = []
+        var odd: [String] = [], others: [(name: String, value: JSON)] = []
         for r in call.takeRest().sorted(by: { first.contains(Easing.key($0.name)) && !first.contains(Easing.key($1.name)) }) {
             let k = Easing.key(r.name)
             // "headline" and "subtitle" go to the first and the second line, whatever they are called in this design.
             if !t.fields.contains(where: { Easing.key($0.name) == k }), let i = first.contains(k) ? 0 : second.contains(k) ? 1 : nil, out.indices.contains(i), out[i].isEmpty, let s = r.value.text { out[i] = s; continue }
-            if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else { odd.append("“\(r.name)”") }
+            if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else if ["design", "preset", "template", "style", "type"].contains(k), call.has("title") { others.append(r) } else if first.contains(k), let s = r.value.text { call.warn("Every field of “\(t.name)” has its words already, so “\(s)” was left out.") } else { odd.append("“\(r.name)”") }
+        }
+        if !others.isEmpty {
+            let d = others.lazy.compactMap { o in PresetRegistry.shared.titles.first { Easing.key($0.name) == Easing.key(o.value.text ?? "") && $0.id != t.id } }.first
+            call.warn("\(Read.list(others.map { "“\($0.name)”" })) \(others.count == 1 ? "means" : "mean") the same as “title”, which was given too, so \(others.count == 1 ? "it was" : "they were") ignored.\(d.map { call.otherwise("If the design \($0.name) was meant", Show.call("add_title", ["title": .string($0.name), "texts": .list(out.filter { !$0.isEmpty }), "at": call["at"] ?? .null])) } ?? "")")
         }
         if !odd.isEmpty { call.warn("add_title doesn't take \(Read.list(odd, "or")), so \(odd.count == 1 ? "it was" : "they were") ignored. The fields of “\(t.name)”: \(t.fields.map(\.name).joined(separator: ", ")).") }
         try Missing.words(out)

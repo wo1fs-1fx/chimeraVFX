@@ -151,7 +151,9 @@ struct Setter {
         let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
-            call.warn("\(slot.name) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(slot.show(new)) holds for the whole clip. To change a movement use animate; undo brings it back.")
+            // (The keyframes of a scale are for both of its sides.)
+            let whole = slot.part == nil ? slot.name : String(slot.name.dropLast(2))
+            call.warn("\(whole) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(Show.value(new, slot.spec)) holds for the whole clip. To change a movement use animate; undo brings it back.")
         } else if prop.expression != nil { call.warn("\(slot.name) of \(id) also has an expression, which still runs on top of the new value (clear_animation removes it).") }
         let was = prop
         prop.keys = []
@@ -207,9 +209,17 @@ struct Setter {
     static let flags = Set(["name", "blend", "blendmode", "blending", "fit", "enabled", "visible", "hidden", "disabled", "locked", "lock", "muted", "mute", "solo", "motionblur", "reversed", "notes", "parent", "link",
                                      "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "starttime", "lane", "track", "layer"] + SlowMotionWords.names.keys)
 
+    /// "+1" and "-0.5" for a time or a length: that much later or longer than it is. None of them is ever below zero.
+    private func shifted(_ k: Clip, _ key: String, _ v: JSON, _ c: Comp) -> JSON {
+        guard let now = ["duration": k.duration, "length": k.duration, "start": k.start, "at": k.start, "starttime": k.start, "end": k.end][key] else { return v }
+        if let o = v.object { return .object(o.merging(["time": o["time"].map { shifted(k, "start", $0, c) }, "end": o["end"].map { shifted(k, "end", $0, c) }].compactMapValues { $0 }) { $1 }) }
+        guard let t = (v.text ?? v.double.map(\.short))?.trimmingCharacters(in: .whitespaces), let sign = t.first, "+-−".contains(sign), let d = TimeText.read(.string(String(t.dropFirst())), rate: c.rate, length: k.duration) else { return v }
+        return .number(now + (sign == "+" ? d : -d))
+    }
+
     /// Things of a clip that aren't properties. nil when the name isn't one of them, "" when nothing changed.
     private func flag(_ k: Clip, _ name: String, _ v: JSON, _ c: Comp, in p: inout Project) throws -> String? {
-        let key = Easing.key(name)
+        let key = Easing.key(name), v = shifted(k, key, v, c)
         func change(_ what: String, _ a: String, _ b: String, _ f: (inout Clip) -> Void) -> String {
             if a == b { return "" }
             Edits.change(k.id, comp, in: &p, f)
@@ -286,7 +296,7 @@ struct Setter {
                 if let up = c.clip(k.parent), Carrier.isOne(up) { x.parent = nil }
             }
         case "speed", "playbackspeed", "rate":
-            return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
+            return try speed(k, try Setter.speed(v, was: k.speed, note: call.warn), in: &p)
         case _ where SlowMotionWords.names[key] != nil: return try slowMotion(k, name, v, in: &p)
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
@@ -389,6 +399,7 @@ struct Setter {
             guard k.spec("scale") != nil else { return nil }
             let s = k.prop("scale").value.point, word = Easing.key(v.text ?? "")
             let up = key.hasSuffix("v") || key.hasSuffix("vertical") || word.hasPrefix("v") || word == "y", both = word == "both"
+            if !k.prop("scale").keys.isEmpty { return turned(k, v.bool == false ? nil : both ? [true, true] : [!up, up], in: &p) }
             if v.bool == false { return try each([("scale.x", .number(abs(s.x))), ("scale.y", .number(abs(s.y)))]) }
             return try each((up ? [] : [("scale.x", .string("\(-s.x)%"))]) + (up || both ? [("scale.y", .string("\(-s.y)%"))] : []))
         case "width", "height", "w", "h":
@@ -482,6 +493,22 @@ struct Setter {
         }
     }
 
+    /// Mirrors a clip whose scale has keyframes: each of them is turned, so it grows or shrinks as before. nil for the sides turns back what is mirrored.
+    private func turned(_ k: Clip, _ sides: [Bool]?, in p: inout Project) -> String {
+        var s = k.prop("scale")
+        func isBack(_ i: Int) -> Bool { s.keys.reduce(0) { $0 + (i == 0 ? $1.v.point.x : $1.v.point.y) } < 0 }
+        let turn = sides ?? [isBack(0), isBack(1)]
+        func eases(_ e: [Ease]) -> [Ease] { (e.count == 1 ? [e[0], e[0]] : e).enumerated().map { i, x in turn[i] ? Ease(speed: -x.speed, influence: x.influence) : x } }
+        func way(_ v: Value) -> Value { .point(Vec2(v.point.x * (turn[0] ? -1 : 1), v.point.y * (turn[1] ? -1 : 1))) }
+        guard turn.contains(true) else { return "" }
+        for i in s.keys.indices { (s.keys[i].v, s.keys[i].intoEase, s.keys[i].outEase) = (way(s.keys[i].v), eases(s.keys[i].intoEase), eases(s.keys[i].outEase)) }
+        s.value = way(s.value)
+        Edits.change(k.id, comp, in: &p) { $0.props["scale"] = s }
+        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
+        let some = [0, 1].filter { turn[$0] }, now = some.filter(isBack)
+        return "\(now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
+    }
+
     /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
     private static let effects: [String: (id: String, amount: String)] = [
         "shadow": ("dropShadow", "opacity"), "dropshadow": ("dropShadow", "opacity"), "textshadow": ("dropShadow", "opacity"), "boxshadow": ("dropShadow", "opacity"), "glow": ("glow", "amount"), "blur": ("gaussianBlur", "radius"),
@@ -531,8 +558,16 @@ struct Setter {
     }
 
     /// 2, "2x", "200%", "half": how fast something plays.
-    static func speed(_ v: JSON, note: (String) -> Void) throws -> Double {
+    static func speed(_ v: JSON, was: Double = 1, note: (String) -> Void) throws -> Double {
         if let w = ["half": 0.5, "double": 2, "normal": 1, "slow": 0.5, "slowmotion": 0.4, "slowmo": 0.4, "fast": 2][Easing.key(v.text ?? "")] { return w }
+        // "+20%" is that much faster than it is. (Below zero would be backwards.)
+        if let t = v.text?.trimmingCharacters(in: .whitespaces), let sign = ["+=", "-=", "*=", "/=", "+", "-"].first(where: { t.hasPrefix($0) }), let n = Read.number(.string(String(t.dropFirst(sign.count)))), n.value > 0, sign != "-" || n.unit == "%" {
+            let k = n.unit == "%" ? n.value / 100 : n.value, by = n.unit == "%" ? k * was : k, new = ["*=": was * k, "/=": was / k][sign] ?? (sign.hasPrefix("+") ? was + by : was - by)
+            if new > 0 {
+                if sign.count == 1 { note("“speed”: \(Read.quoted(v)) was read as a change, \(was.short)× \(sign) \(n.value.short)\(n.unit) = \(new.tidy.short)×.") }
+                return try speed(.number(new.tidy), note: note)
+            }
+        }
         guard let n = Read.number(v), n.value != 0 else { throw CommandError("“speed” is a factor: 2 is twice as fast, 0.5 half speed. \(Read.quoted(v)) isn't one.") }
         if n.value < 0 { throw CommandError("“speed” has to be more than 0. To play backwards use reverse (or \"reversed\": true).") }
         var s = n.unit == "%" ? n.value / 100 : n.value

@@ -75,7 +75,7 @@ import VFXCore
         #expect(try b.clip("c2").effects.map(\.type) == ["chimeraFX"] && r.message.contains("has the look “Teal Punch”") && r.warnings.contains { $0.contains("put on by apply_look") }, "\(r.all)")
         b.no(["op": "add_effect", "clip": "c3", "effect": "chimeraFX"], "“chimeraFX” is the tool, not one of its looks", #"apply_look {"clip": "c3", "look": "#)
         let v = b.ok(["op": "apply_look", "clip": "c4", "look": "vhs", "contrast": 20])
-        #expect(try b.clip("c4").effects.count == 1 && v.warnings.contains { $0.contains("the colors were made from your values") && $0.contains(#"add_effect {"clip": "c4", "effect": "vhs"}"#) }, "\(v.all)")
+        #expect(try b.clip("c4").effects.count == 1 && v.warnings.contains { $0.contains("so only your values were used") && $0.contains(#"add_effect {"clip": "c4", "effect": "vhs"}"#) }, "\(v.all)")
         // Nothing is on that could be switched off, and nothing is put on for it.
         #expect(b.ok(["op": "set_effect", "clip": "c5", "effect": "glow", "enabled": false]).message == "Nothing to switch off: c5 “Solid” has no effects.")
     }
