@@ -100,17 +100,37 @@ struct StyleTests {
                                   ("c2", "take the look off", #"remove_effect {"clip": "c2", "effect": "look"}"#), ("c1", "turn off the sound", #"set {"clip": "c1", "set": {"muted": true}}"#), ("c1", "captions", "add_captions"), ("c1", "bold text", "add_title {"), ("c4, c1", "bold text", #"set {"clip": "c4", "set": {"weight": "bold"}}"#),
                                   ("c1, c6", "reverb", #"add_effect {"clip": "c1, c6", "effect": "Reverb"}"#), ("c1", "cube", "add_transition {"), ("c1", "follow button", "add_title {"), ("c1", "aurora", #"add_generator {"generator": "Aurora"}"#), ("c1", "clouds", "add_effect {"), ("c1", "clear voice", "list_effects {"),
                                   ("c1", "hue", #"style {"style": "hue shift 90", "clip": "c1"}"#), ("c1", "coarse burlap", #"add_effect {"clip": "c1", "effect": "canvas", "preset": "Coarse Burlap"}"#), ("c1", "white background", #"update_project {"background": "white"}"#), ("c1", "more speed", "“speed”: 0.5"),
-                                  ("c1", "4:3", #""settings": {"ratio": "43"}}. The shape of the whole project: update_project {"format": "4:3"}."#), ("c1", "24 fps", #"update_project {"fps": 24}"#), ("c6", "cathedral", #"add_effect {"clip": "c6", "effect": "Reverb", "preset": "Cathedral"}"#)] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
-        for (id, words, none) in [("c1", "no movement", "movement"), ("c1", "original colors, no transitions", "look or transition"), ("c2", "no effects, no sound effects", "sound effects"), ("c1", "no silent movie", "Silent Movie"), ("c6", "no reverb", "Reverb")] {
+                                  ("c1", "4:3", #""settings": {"ratio": "43"}}. The shape of the whole project: update_project {"format": "4:3"}."#), ("c1", "24 fps", #"update_project {"fps": 24}"#), ("c1", "fast cuts", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "cut it in half", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "crop the top", #"set {"clip": "c1", "set": {"cropTop": 10}}"#), ("c1", "crop to 4:5", #"update_project {"format": "4:5"}"#),
+                                  ("c1", "louder", #""set": {"volume": "louder"}"#), ("c1", "faster", #""set": {"speed": 2}"#), ("c6", "cathedral", #"add_effect {"clip": "c6", "effect": "Reverb", "preset": "Cathedral"}"#)] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
+        for (id, words, none) in [("c1", "no movement", "movement"), ("c1", "original colors, no transitions", "look or transition"), ("c2", "no effects, no sound effects", "sound effects"), ("c1", "no silent movie", "Silent Movie"), ("c1", "no crop", "crop"), ("c6", "no reverb", "Reverb")] {
             let was = try b.comp, r = Talk(b, tools: .all).call("style", ["project": "trip", "clip": .string(id), "style": .string(words)])
             #expect(try b.comp == was && r.text.contains("” has no \(none)."), "\(r.text)")
         }
+        // A montage takes the place of files as they are, but not of what somebody has made.
+        let raw = try Bench.trip()
+        raw.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        raw.no(["op": "style", "clip": "all", "style": "fast cuts"], #"cut_to_beat {"project": "trip"}"#)
         // What only says how much is told with something that it can be said of.
         for (words, way) in [("more subtle", "less"), ("too much", "less"), ("tone it down", "less"), ("much stronger", "more")] { b.no(["op": "style", "clip": "c2", "style": .string(words)], "“\(words)” says how much, but not of what. For the ", #"style {"style": "\#(way) "#) }
         b.no(["op": "style", "clip": "c1", "style": "top left"], #"set {"clip": "c1", "set": {"position": "top left", "scale": 40}}"#); b.no(["op": "style", "clip": "c1", "style": "center"], "c1 “beach” is in the middle already")
         // Beside a style only what was there before is meant.
         #expect(b.ok(["op": "style", "clip": "c1", "style": "crt, no other effects"]).all.contains(#"To take off what was there: remove_effect {"clip": "c1", "effect": ["e4", "e5"]}"#))
         #expect(b.ok(["op": "style", "clip": "c2", "style": "noir, no look, no text"]).warnings.filter { $0.contains("look") }.isEmpty)
+        // What “replace” takes off needs no call for that, and without anything new it takes nothing off that wasn't named.
+        #expect(b.ok(["op": "style", "clip": "c1", "style": "crt, no other effects", "replace": true]).warnings.isEmpty)
+        let r = b.ok(["op": "style", "clip": "c1", "style": "no grain", "replace": true])
+        #expect(try b.clip("c1").effects.map(\.type) == ["crt"] && r.warnings.first?.contains(#"the other effects stayed. To take all of them off: remove_effect {"clip": "c1", "effect": "all"}"#) == true, "\(r.all)")
+    }
+
+    /// “Black and white with red accents” had been a red picture, and “only blue” a cold one.
+    @Test func oneColorStays() {
+        for s in ["black and white except red", "b&w, only red", "everything gray but the red", "black and white with red accents", "only the red stays", "color splash red"] {
+            let r = Style.read(s)
+            #expect(r.parts.count == 1 && r.parts.first?.ops.first?["effect"] == "colorPop" && r.parts.first?.ops.first?["preset"] == "Red" && r.unknown.isEmpty && r.spare.isEmpty, "\(s): \(r)")
+        }
+        #expect(Style.read("only blue").parts.first?.ops.first?["preset"] == "Blue" && Style.read("black and white with a red tint").parts.map(\.name) == ["Black & White", "Hue & Saturation"])
+        // The date over a tape is no second camera.
+        #expect(Style.read("timestamp, vhs").parts.map { $0.ops } == [[["op": "add_effect", "effect": "vhs", "settings": ["display": "record"]]]] && Style.read("security camera with a date stamp").parts.count == 1)
     }
 
     /// “Not” alone leaves it out, but “not too much” asks for a little of it. It had been twice as much as usual.
@@ -219,6 +239,11 @@ struct StyleTests {
         k = try style("red glow, black and white").k
         #expect(has(k, "color") == "#000000" && k.effects.map(\.type) == ["outline", "glow", "blackWhite"], "\(k.effects.map(\.type))")
         #expect(try has(style("not bold").k, "weight") == 400 && has(style("bold, no italics").k, "weight") == 700)
+        // The commands for texts have no “style”, but they know that this is one.
+        let css = "font: Helvetica; color: #ff0000", n = b.ok(["op": "add_text", "text": "Two", "at": 1, "style": .string(css)])
+        #expect(n.warnings.contains { $0.contains("To give it that look: style {\"style\": \"\(css)\", \"clip\": \"\(n.clip)\"}") }, "\(n.all)")
+        b.ok(["op": "set", "clip": .string(n.clip), "set": ["style": .string(css)]])
+        #expect(try has(b.clip(n.clip), "font") == "Helvetica" && has(b.clip(n.clip), "color") == "#FF0000")
         // A white circle is no more red by an effect than white letters are.
         let s = b.ok(["op": "add_shape", "shape": "circle"]).clip
         b.ok(["op": "style", "clip": .string(s), "style": "red, glow"])
@@ -359,11 +384,28 @@ struct StyleTests {
 
     @Test func theSameStyleTwiceIsOnce() throws {
         let b = try Bench.full()
-        for s in ["mirrored", "cinematic", "a not too strong glow, noir", "slow push in, VHS, snow", "upside down", "fade to black", "cinematic without grain"] {
+        for s in ["mirrored", "cinematic", "a not too strong glow, noir", "slow push in, VHS, snow", "upside down", "fade to black", "cinematic without grain", "cinematic look, warm, high contrast, lifted shadows", "dark, desaturated", "shadows 15, highlights -20"] {
             b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
             let was = try b.comp, r = b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
             #expect(try r.message.hasPrefix("Nothing was changed: ") && b.comp == was, "\(s): \(r.message)")
         }
+    }
+
+    /// “Warm” and “dark” say how it is to be, “warmer” and “darker” change how it is.
+    @Test func howItIsToBeIsDoneOnce() throws {
+        let b = try Bench.colors()
+        func style(_ words: String) -> CommandResult { b.ok(["op": "style", "clip": "c1", "style": .string(words)]) }
+        func warmth() throws -> Double { try ChimeraFX.amount(of: "temperature", in: JSON.parse(b.clip("c1").effects.last { $0.type == ChimeraFX.effect }?.params["look"]?.value.text ?? "{}")).tidy }
+        b.ok(["op": "apply_look", "clip": "c1", "look": "Golden Reel"])
+        for (words, then) in [("warm", 35), ("warm", 35), ("slightly warm", 35), ("cold", -35), ("warm", 35), ("very warm", 59.5), ("warmer", 94.5), ("a bit warmer", 100), ("too warm", 82.5), ("less warm", 47.5)] as [(String, Double)] {
+            let r = style(words)
+            #expect(try warmth() == then, "\(words): \(r.all)")
+        }
+        #expect(style("warm, high contrast").message == "c1 “Solid”: high contrast → more contrast. Already on c1 “Solid”: warm.")
+        // Two names for the same are both told.
+        #expect(style("bright, high key").message == "c1 “Solid”: bright and high key → brighter.")
+        let r = style("vintage, old postcard")
+        #expect(r.message.hasPrefix("c1 “Solid”: vintage and old postcard → the look Old Postcard + Film Grain") && r.warnings.isEmpty, "\(r.all)")
     }
 
     @Test func puttingItOnClips() throws {

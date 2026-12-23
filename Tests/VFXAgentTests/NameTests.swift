@@ -224,6 +224,8 @@ import VFXRender
                            ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "only video, sound and nested compositions have a speed"),
                            ("background", "add_effect {\"clip\": \"c2\", \"effect\": \"backgroundBlur\"}"), ("background", "\"lane\": -1")] { b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], words) }
         b.no(["op": "add_effect", "clip": "c6", "effect": "text", "settings": ["text": "Bye"]], "set {\"clip\": \"c6\"")
+        // (A solid under lane 1 went between the clips of the main lane.)
+        b.no(["op": "add_effect", "clip": "c6", "effect": "background"], "To put a color behind the words: set {\"clip\": \"c6\", \"set\": {\"boxColor\": \"navy\"}}.")
         #expect(b.k("c2").effects.isEmpty && b.k("c6").prop("text").value.text == "Hello")
         // With what it needs beside it, it is done.
         let t = b.k(b.ok(["op": "add_effect", "clip": "c2", "effect": "text", "settings": ["text": "Hi", "position": "top"]]).clip)
@@ -235,7 +237,7 @@ import VFXRender
         #expect(b.k("c4").blend == .softLight && b.k("c4").prop("opacity").value.number == 50 && b.k("c4").effects.isEmpty && mix.warnings == ["“soft light” is no effect: every clip has a “blend”, so set was used."], "\(mix.all)")
         for n in [JSON("screen"), ["multiply", "vignette"]] { b.no(["op": "add_effect", "clip": "c4", "effect": n], #"set {"clip": "c4", "blend": "\#(n.text ?? "multiply")"}"#) }
         // What is offered fits the clip: words have a box behind them, and a song has no picture.
-        b.no(["op": "add_effect", "clip": "c6", "effect": "background"], #"set {"clip": "c6", "boxColor": "navy"}"#)
+        b.no(["op": "add_effect", "clip": "c6", "effect": "background"], #"set {"clip": "c6", "set": {"boxColor": "navy"}}"#)
         b.no(["op": "add_effect", "clip": "c6", "effect": "freeze frame"], "is a text clip: only videos and groups have frames to hold")
         let f = try Bench.full()
         f.no(["op": "add_effect", "clip": "c2", "effect": "freeze frame"], #"freeze_frame {"clip": "c2", "at": 7, "duration": 1.5}"#)

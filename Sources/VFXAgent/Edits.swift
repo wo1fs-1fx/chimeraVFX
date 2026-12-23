@@ -68,6 +68,11 @@ enum Edits {
 
     /// Says who else had to make room, or closed up. (In the outline all of them had other times, and nobody knew why.)
     static func tellMoved(_ was: Comp?, _ now: Comp?, but ids: Set<ID> = [], _ call: Call) {
+        // (A picture that slid under words put these a lane higher, after it was said where they went.)
+        call.hush(to: call.warnings.map { s in
+            guard let r = s.range(of: #"(?<= so )c\d+ (went to|is on) lane -?\d+(?=\.$)"#, options: .regularExpression), let k = now?.clip(String(s[r].prefix { $0 != " " })) else { return s }
+            return s.replacingCharacters(in: r, with: s[r].replacingOccurrences(of: #"lane -?\d+$"#, with: Show.lane(k.lane), options: .regularExpression))
+        })
         // (In a batch the next step is fixed already.)
         guard call.draft == nil, let was, let c = now, case let own = ids.union(partners(ids, was)) else { return }
         // (What only lost its beginning stayed where it is.)

@@ -30,22 +30,18 @@ struct Setter {
         // Several go to a lane together. One by one the main lane would close up behind each that leaves it and take along what is above it by then, and
         // each would go in front of the one before it, every time anew.
         func isLane(_ s: (name: String, value: JSON)) -> Bool { ["lane", "track", "layer"].contains(Easing.key(s.name)) }
-        var order = ids, gone: Set<ID> = []
-        if ids.count > 1, let c = before, let i = all.firstIndex(where: isLane), let n = Setter.lane(all[i].value, c, own: Set(ids).union(Edits.partners(Set(ids), c))) {
+        var order = ids, gone: Set<ID> = [], went = 0
+        // (Beside a new start the lane is a part of that.)
+        if ids.count > 1, let c = before, let i = all.firstIndex(where: { isLane($0) || $0.value["lane"] != nil }), case let goal = all[i].value["lane"] ?? all[i].value, let n = Setter.lane(goal, c, own: Set(ids).union(Edits.partners(Set(ids), c))) {
             // (Those that are in front of all others already stay there.)
-            if n != Setter.lane(all[i].value, c) { all.remove(at: i) } else { all[i].value = .num(n) }
+            if let place = all[i].value.object { all[i].value = .object(place.merging(["lane": .num(n)]) { $1 }) } else if n != Setter.lane(goal, c) { all.remove(at: i) } else { all[i].value = .num(n) }
             let row = n == 0 ? [] : Timeline.lane(0, of: c).filter { ids.contains($0.id) && Titles.parts($0.id, c).isEmpty }
             if row.count > 1 {
                 try Finder.open(n, c, p)
-                gone = Set(row.map(\.id))
+                (gone, went) = (Set(row.map(\.id)), n)
                 Timeline.move(gone.union(Edits.partners(gone, c).subtracting(ids)), by: 0, lanes: n, comp: comp, in: &p)
-                // (Pictures go under the words of that lane, like one alone.)
-                if n > 0, let c = p.comp(comp), row.contains(where: { k in c.clip(k.id).map { $0.lane > n && Check.hides($0, at: $0.start + $0.duration / 2, p, c) } ?? false }) { Spot.slideUnder(row.map(\.id), from: n, call, comp, in: &p) }
-                for k in row {
-                    guard let now = p.comp(comp)?.clip(k.id) else { continue }
-                    if now.lane != n { call.warn(Setter.missed(n, now)) }
-                    out.append((k.id, ["moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([k.id], c).subtracting(ids)))"]))
-                }
+                // (Pictures go under the words of that lane, like one alone. In front of all others they are meant to lie over the words, too.)
+                if n < Edits.top(c) { Spot.settle(row, up: n, call, comp, in: &p) }
             }
             // (What lay in front of another one still does.)
             func height(_ id: ID) -> Int { (c.clip(id)?.lane ?? 0) * (n < 0 ? -1 : 1) }
@@ -93,6 +89,10 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
+            if gone.contains(id), !changes.contains(where: { $0.hasPrefix("moved to ") }), let c = p.comp(comp), let now = c.clip(id) {
+                if now.lane != went { call.warn(Setter.missed(went, now)) }
+                changes.insert("moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([id], c).subtracting(ids)))", at: 0)
+            }
             if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.playsVideo(in: p), k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
                 call.warn("\(k.label) \(k.kind == .comp ? "plays its own frames" : "shows a frame of its own every time") at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
             }
@@ -163,7 +163,7 @@ struct Setter {
         func rank(_ n: String) -> Int {
             let k = Easing.key(n)
             if ["text", "font", "content"].contains(k) { return 0 }
-            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
+            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top", "center", "centered", "centre"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
             // A fade is made of keyframes at the ends: it needs the length, and an opacity beside it is what it fades from.
             if ["fadein", "fadeout"].contains(k) { return 99 }
             if let i = ["speed", "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "lane", "track", "layer"].firstIndex(of: k) { return 4 + i }
@@ -494,7 +494,8 @@ struct Setter {
             let turn = [0, 1].map { i in way[i].map { $0 ? key != "mirrored" || !isBack[i] : isBack[i] } ?? false }
             if !turn.contains(true) { return "" }
             if !q.keys.isEmpty { return turned(k, turn, in: &p) }
-            return try each((turn[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (turn[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
+            let what = try each((turn[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (turn[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
+            return what.isEmpty ? "" : "\(Setter.mirrored(turn, isBack.map { !$0 })), so \(what)"
         case "width", "height", "w", "h":
             // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
             guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
@@ -533,12 +534,19 @@ struct Setter {
         case "fadein", "fadeout":
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
-                let into = key == "fadein"
-                if k.kind == .video || k.kind == .comp {
+                let into = key == "fadein", isNo = v == .bool(false) || ["none", "no", "off", "false"].contains(Easing.key(v.text ?? "")), o = k.prop("opacity").keys
+                // (Longer than the clip it would never be as loud as it is.)
+                if let d = TimeText.read(v, rate: f.comp.rate, length: k.duration), d > k.duration + f.comp.frame / 2, p.item(k.media)?.hasAudio ?? true {
+                    call.warn("\(k.id) is only \(Show.seconds(k.duration)) long, so its sound fades \(into ? "in" : "out") over all of it.")
+                    return try set(k.id, into ? "fadeIn" : "fadeOut", .number(k.duration.tidy), in: &p) ?? ""
+                }
+                if isNo || Read.number(v)?.value == 0 {
+                    if o.count > 1, let end = into ? o.first : o.last, end.v.number < 0.5 { call.warn("“\(into ? "fadeIn" : "fadeOut")” is about the sound of \(k.id), and its picture still fades \(into ? "in" : "out"). To take that off: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "opacity"])).") }
+                } else if k.kind == .video || k.kind == .comp {
                     let silent = p.item(k.media).map { !$0.hasAudio } ?? false
                     call.warn("“\(into ? "fadeIn" : "fadeOut")” \(silent ? "is for sound, and \(k.label) is a video without any" : "fades the sound of \(k.id)"). For its picture: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(into ? "fade in" : "fade out")])).")
                 }
-                return nil
+                return isNo ? try set(k.id, into ? "fadeIn" : "fadeOut", 0, in: &p) ?? "" : nil
             }
             guard let d = v == .bool(false) || ["none", "no", "off", "false"].contains(Easing.key(v.text ?? "")) ? 0 : TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
             let long = min(d, k.duration / 2), full = Value.number(k.prop("opacity").keys.map(\.v.number).max() ?? k.prop("opacity").value.number), ease = Easing.named("easyEase") ?? Easing.all[2]
@@ -568,8 +576,14 @@ struct Setter {
             guard k.spec("pan") != nil, let side = ["left": -100.0, "l": -100, "right": 100, "r": 100, "center": 0, "centre": 0, "middle": 0, "c": 0][Easing.key(v.text ?? "")] else { return nil }
             return try set(k.id, "pan", .number(side), in: &p) ?? ""
         case "transparency", "transparent":
+            // (“True” doesn't say how much.)
+            if v == .bool(true) || ["true", "yes", "on"].contains(Easing.key(v.text ?? "")) {
+                guard let clip = call["clip"] else { call.warn("“\(key)” is in percent, so “true” was left out."); return "" }
+                throw CommandError("“\(key)” is in percent. To make \(own.count > 1 ? "them" : "it") half transparent: \(Show.call("set", ["clip": clip, "set": ["transparency": 50]])). To hide \(own.count > 1 ? "them" : "it"): \(Show.call("set", ["clip": clip, "set": ["enabled": false]])).")
+            }
             guard k.spec("opacity") != nil, let n = Read.number(v), n.value >= 0, n.value <= 100 else { return nil }
-            let part = n.unit.isEmpty && n.value > 0 && n.value < 1 ? n.value * 100 : n.value
+            let isPart = n.unit.isEmpty && n.value > 0 && n.value <= 1, part = isPart ? n.value * 100 : n.value
+            if isPart { call.warn("“\(key)” is in percent: \(n.value.short) was read as \(part.tidy.short)%. For \(n.value.short)% write \"\(n.value.short)%\".") }
             return try set(k.id, "opacity", .string("\(100 - part)%"), in: &p) ?? ""
         case "center", "centered", "centre":
             guard k.spec("position") != nil, v.bool != false else { return nil }
@@ -606,6 +620,13 @@ struct Setter {
         return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
     }
 
+    /// What was turned round, in words: that a scale of -100% is a mirrored picture not everybody knows.
+    private static func mirrored(_ turn: [Bool], _ isBack: [Bool]) -> String {
+        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
+        let some = [0, 1].filter { turn[$0] }, now = some.filter { isBack[$0] }
+        return now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"
+    }
+
     /// Mirrors a clip whose scale has keyframes: each of them is turned, so it grows or shrinks as before.
     private func turned(_ k: Clip, _ turn: [Bool], in p: inout Project) -> String {
         var s = k.prop("scale")
@@ -615,9 +636,7 @@ struct Setter {
         for i in s.keys.indices { (s.keys[i].v, s.keys[i].intoEase, s.keys[i].outEase) = (way(s.keys[i].v), eases(s.keys[i].intoEase), eases(s.keys[i].outEase)) }
         s.value = way(s.value)
         Edits.change(k.id, comp, in: &p) { $0.props["scale"] = s }
-        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
-        let some = [0, 1].filter { turn[$0] }, now = some.filter(isBack)
-        return "\(now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
+        return "\(Setter.mirrored(turn, [0, 1].map(isBack))), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
     }
 
     /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
@@ -807,7 +826,8 @@ struct Setter {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
-        if k.lane == 0 || lane ?? k.lane <= k.lane { Spot.settle(k, on: lane, call, comp, in: &p) }
+        // (In front of all others it is meant to lie over the words, too.)
+        if k.lane == 0 || lane ?? k.lane <= k.lane, lane ?? 0 < Edits.top(c) { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, k.lane != 0 || at != k.start { call.due[k.id] = at }

@@ -84,6 +84,11 @@ extension Op {
             .clips, Arg("to", .time, "New start on the timeline", aliases: ["at", "start", "time", "position", "start_time"]), Arg("by", .text, "Seconds later; negative is earlier", aliases: ["offset", "delta", "shift"]),
             .after, .before, .lane, .comp,
         ], aliases: ["move_clip", "reorder_clips", "reorder", "shift_clip"], order: ["clip", "to"], example: ["clip": "c3", "after": "c1"], reading: { given, rest in
+            // "clip": "c2 to 5", "c3 before c2"
+            if ["to", "by", "after", "before"].allSatisfy({ given[$0] == nil }), let s = given["clip"]?.text, let r = s.range(of: #"\s+(to\s+[\d:.]+\s*(s|sec|seconds?)?|(after|before)\s+[cC]\d+)\s*$"#, options: [.regularExpression, .caseInsensitive]), Stretch.isID(String(s[..<r.lowerBound])) {
+                let w = s[r].split(maxSplits: 1, whereSeparator: \.isWhitespace).map(String.init)
+                (given["clip"], given[w[0].lowercased()]) = (.string(String(s[..<r.lowerBound])), .string(w[1]))
+            }
             // "order": ["c6", "c2", "c4"] is the row as it should be. (One number would be a lane.)
             if let k = rest.keys.first(where: { ["order", "neworder", "cliporder", "sequence"].contains(Easing.key($0)) }), let v = rest[k], case let u = Call.unpacked(v), (u.array?.count ?? 0) > 1 || u.text?.contains(",") ?? false {
                 (rest[k], rest["neworder"]) = (nil, u)
@@ -245,7 +250,7 @@ enum Editing {
     static func said(_ list: [(clip: ID, changes: [String])], _ c: Comp?) -> String {
         var groups: [(ids: [ID], text: String)] = []
         for x in list {
-            let t = x.changes.map { s in c.flatMap { c in c.clip(x.clip).map { list.count > 1 ? placed(s, $0, c) : s } } ?? s }.joined(separator: ", ")
+            let t = x.changes.map { s in c.map { placed(s, x.clip, $0) } ?? s }.joined(separator: ", ")
             if let i = groups.firstIndex(where: { $0.text == t }) { groups[i].ids.append(x.clip) } else { groups.append(([x.clip], t)) }
         }
         let lines = groups.prefix(20).map { g -> String in
@@ -256,11 +261,12 @@ enum Editing {
         return lines.joined(separator: "\n") + (groups.count > 20 ? "\n… and \(groups.count - 20) more" : "")
     }
 
-    /// Where a clip is at the end: the next one of the list can have moved it once more, in the row of the main lane.
-    private static func placed(_ s: String, _ k: Clip, _ c: Comp) -> String {
-        guard s.contains("moved to ") || s.contains(" long ("), case let title = Titles.parts(k.id, c), let n = Titles.grouped(title.isEmpty ? [k] : title, c).first else { return s }
-        return s.replacingOccurrences(of: #"moved to [\d:.]+–[\d:.]+ on (the main lane|lanes? -?\d+( to -?\d+)?)"#, with: "moved to \(n.span) \(n.lanes)", options: .regularExpression)
-            .replacingOccurrences(of: #" long \([\d:.]+–[\d:.]+\)"#, with: " long (\(n.span))", options: .regularExpression)
+    /// Where a clip is at the end: the next one of the list, or a new speed of its own, can have moved it once more.
+    private static func placed(_ s: String, _ id: ID, _ c: Comp) -> String {
+        guard s.contains("–") || s.hasPrefix("moved to "), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return s }
+        let title = Titles.parts(id, c), lane = title.isEmpty ? Show.lane(k.lane) : String(Titles.lanes(title).dropFirst(3)), span = #"\d+:[\d:.]+–\d+:[\d:.]+"#
+        return s.replacingOccurrences(of: "((^|, )moved to (\(span) on )?)(the main lane|lanes? -?\\d+( to -?\\d+)?)", with: "$1\(lane)", options: .regularExpression)
+            .replacingOccurrences(of: "((^|, )(moved to |moved \\(|[\\d.]+ s (→ [\\d.]+ s )?long (as before )?\\())\(span)", with: "$1\(Show.span(k))", options: .regularExpression)
     }
 
     static func data(_ ids: [ID], _ more: [String: JSON] = [:]) -> JSON {
@@ -324,7 +330,7 @@ enum Editing {
     }
 
     /// "chrome" and "old camcorder", but not "bold", which is one of letters.
-    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && !Style.read($0).parts.isEmpty } ?? false }
+    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && (!Style.read($0).parts.isEmpty || Style.isAboutLetters($0)) } ?? false }
 
     /// Properties that can move, in small letters.
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
@@ -1029,8 +1035,10 @@ enum Editing {
                     throw CommandError("Nothing moved: the main lane begins at 0 and has no gaps, so all of it can't start \(Show.seconds(abs(by))) \(by > 0 ? "later. To put something in front of it: \(Show.call("add_solid", ["color": "black", "duration": .number(by.tidy), "before": .string(head.id)]))." : "earlier.")")
                 }
                 Timeline.move(set, by: t - first.start, lanes: (lane ?? first.lane) - first.lane, comp: c.id, in: &p)
-                // A picture that comes down, out of the main lane, or only to another time, goes under the words there. One that goes up is meant to cover them.
-                if clips.count == 1, first.lane == 0 || lane ?? first.lane <= first.lane { Spot.settle(first, on: lane, call, c.id, in: &p) }
+                // A picture that comes down, out of the main lane, or only to another time, goes under the words there. One that goes up, or in front of all others, is meant to cover them.
+                if first.lane == 0 || lane ?? first.lane <= first.lane, lane ?? 0 < Edits.top(c) {
+                    if clips.count == 1 { Spot.settle(first, on: lane, call, c.id, in: &p) } else { Spot.settle(clips, up: (lane ?? first.lane) - first.lane, call, c.id, in: &p) }
+                }
                 if let lane, let k = (clips.first { $0.lane == first.lane && $0.kind != .audio } ?? clips.first { $0.lane == first.lane }).flatMap({ p.comp(c.id)?.clip($0.id) }), k.lane != lane { call.warn(Setter.missed(lane, k)) }
                 if clips.count == 1 || clips.count > named.count, let k = p.comp(c.id)?.clip(clips.count == 1 ? first.id : clips.first { $0.lane == first.lane }?.id ?? first.id) {
                     if k.lane == 0, c.magnetic, abs(k.start - t) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.") }
@@ -1363,12 +1371,13 @@ enum Editing {
             // (On the main lane it makes room for itself. Elsewhere it goes to a free one.)
             if lane != nil || first.lane == 0 { try Finder.open(lane ?? 0, c, p) }
             // A copy for another lane is meant to lie over the original, or under it.
-            let time = try f.moment("to"), over = time == nil && n == 1 && dl != 0
+            let later = call["to"]?.text?.trimmingCharacters(in: .whitespaces).hasPrefix("+") ?? false, time = try f.moment("to").map { later ? first.start + $0 : $0 }, over = time == nil && n == 1 && dl != 0
+            if later, let time { call.warn("“to”: \(Read.quoted(call["to"] ?? .null)) was read as \(Show.seconds(time - first.start)) later than \(first.label).") }
             // A picture with its sound (which would only play twice right over the original).
             let linked = Timeline.linked(Set(asked.filter { $0.kind != .audio }.map(\.id)), in: c)
             let clips = c.clips.filter { own.contains($0.id) || (linked.contains($0.id) && !(over && $0.kind == .audio)) }.sorted { $0.start < $1.start }
             let set = Set(clips.map(\.id)), links = Dictionary(grouping: clips.compactMap(\.link)) { $0 }.filter { $1.count > 1 }.keys.sorted()
-            var new: [ID] = [], along: [ID] = [], quiet: [ID] = [], high: [Int: [ID]] = [:]
+            var new: [ID] = [], along: [ID] = [], quiet: [ID] = [], meant: [Clip] = []
             // (None of them can start before 0.)
             let want = max(first.start - clips[0].start, time ?? (over ? first.start : end))
             var start = want
@@ -1394,13 +1403,13 @@ enum Editing {
                 }
                 Timeline.readCopies(&copies, of: clips)
                 let put = p.edit(c.id) { Timeline.place(copies, in: &$0) } ?? copies
-                for (x, y) in zip(copies, put) where new.contains(x.id) && x.lane > 0 && y.lane > x.lane && Check.hides(y, at: y.start + y.duration / 2, p, p.comp(c.id) ?? c) { high[x.lane, default: []].append(x.id) }
+                meant += copies.filter { new.contains($0.id) }
                 // The next one comes right after this one.
                 start = put.last { $0.lane == 0 && c.magnetic }?.end ?? start + span
             }
             if !quiet.isEmpty { call.warn("\(quiet.joined(separator: ", ")) \(quiet.count == 1 ? "is" : "are") muted, because the sound would play twice.") }
             // Pictures that aren't to lie over the original go under the words there, and so do those of the main lane.
-            if dl <= 0 || aim.from == 0 { for (l, ids) in high.sorted(by: { $0.key < $1.key }) { Spot.slideUnder(ids, from: l, call, c.id, in: &p) } }
+            if dl <= 0 || aim.from == 0 { Spot.settle(meant, up: 0, call, c.id, in: &p) }
             // Where the first one couldn't go.
             if case let mine = clips.filter({ own.contains($0.id) }), let i = mine.firstIndex(where: { $0.lane == aim.from }), let k = p.comp(c.id)?.clip(new[i]), case let t = want + mine[i].start - first.start {
                 if time != nil, k.lane == 0, c.magnetic, abs(k.start - t) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.") }
@@ -1489,10 +1498,12 @@ enum Editing {
             let apart = list.filter { ties($0, rest) }, loose = c.clips.filter { rest.contains($0.id) && ties($0, ids) }
             Timeline.forget(rest, in: &n)
             let from = list.map(\.lane).filter { !c.lane($0).hidden && !c.lane($0).muted }.min() ?? low
-            let lane = main.isEmpty ? Timeline.freeLane(from: high >= 0 ? max(1, from) : from, a, b, in: c, down: high < 0, except: ids) : 0
+            // (A main lane that keeps its gaps makes no room.)
+            let isTaken = !main.isEmpty && !c.magnetic && !Timeline.isFree(0, a, b, in: c, except: ids), lane = main.isEmpty || isTaken ? Timeline.freeLane(from: high >= 0 ? max(1, from) : from, a, b, in: c, down: high < 0, except: ids) : 0
             n.lanes = Timeline.lanes(for: list, down: shift, on: lane, in: c)
             var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: lane, start: a, duration: b - a)
             k.comp = n.id; k.sourceIn = a - zero
+            if isTaken { call.warn("Another clip is in the way on the main lane, so \(k.id) went to \(Show.lane(lane)).") }
             // A transition from or to a clip that stays outside is the group's now.
             let row = list.filter { $0.lane == shift && lane == shift }
             func leaves(_ x: Clip?, after: Bool) -> Int? { x.flatMap { x in Timeline.neighbor(x, after: after, in: c).flatMap { ids.contains($0.id) ? nil : n.index(x.id) } } }
@@ -1567,7 +1578,8 @@ enum Editing {
         }
         let k = p.comp(comp)?.clip(id)
         Edits.tellMoved(call.base?.comp(comp), p.comp(comp), call)
-        return CommandResult("\(k?.label ?? id) holds the frame at \(k.map { Show.span($0) } ?? "").\(rest.map { " After it the video goes on as \($0)." } ?? "")", data: data([id], ["rest": .str(rest)]))
+        let more = p.comp(comp)?.clips.filter { n in n.id != id && n.id != rest && call.base?.comp(comp)?.clip(n.id) == nil } ?? [], linked = more.isEmpty ? "" : " What belongs to it was cut there too: \(Finder.some(more)) \(more.count == 1 ? "is" : "are") new."
+        return CommandResult("\(k?.label ?? id) holds the frame at \(k.map { Show.span($0) } ?? "").\(rest.map { " After it the video goes on as \($0)." } ?? "")\(linked)", data: data([id], ["rest": .str(rest)]))
     }
 
     static func reverse(_ call: Call) throws -> CommandResult {
