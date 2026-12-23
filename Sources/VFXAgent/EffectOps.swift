@@ -308,6 +308,7 @@ public enum Effects {
             throw CommandError("\(e.id) is the \(EffectRegistry.shared[e.type]?.name ?? e.type) that \(k.label) has already. To change it: \(Show.call("set_effect", ["project": .string(p.id), "clip": .string(k.id), "effect": .string(e.id), "settings": ["mix": 60]])). To give it to other clips as well use its name, \"\(e.type)\".")
         }
         if list.count == 1 {
+            if Words.known(list[0].name, kinds) == nil, let d = try Track.meant(by: "effect", list[0].name, call) { throw d }
             // {"effect": "generator", "settings": {"kind": "audio bars"}}: the name is among the settings.
             if Words.known(list[0].name, kinds) == nil, Words.place(list[0].name, except: "") == nil, let hit = settings.first(where: { k, v in ["kind", "type", "name", "effect", "generator", "preset"].contains(Easing.key(k)) && v.text.map { Words.known($0, [.filter, .audio, .generator]) != nil } ?? false }) {
                 settings[hit.key] = nil

@@ -35,6 +35,17 @@ public struct Arg: Sendable {
     /// 0 for its own name; the likelier another name stands for it, the smaller the number.
     func rank(_ key: String) -> Int? { Easing.key(name) == key ? 0 : aliases.firstIndex { Easing.key($0) == key }.map { $0 + 1 } }
 
+    /// Whether this only says once more what comes without it: "plain box", when its help says “a plain box without it”. Small models send the
+    /// words they read there instead of leaving it out. (What is written large is a name, and one word may well be a value.)
+    func isUsual(_ v: JSON) -> Bool {
+        guard !required, let s = v.text, s.contains(" "), s.utf8.count < 100, s.first?.isLowercase ?? false else { return false }
+        func bare(_ s: String) -> String { s.lowercased().trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)).replacingOccurrences(of: "^(a|an|the) ", with: "", options: .regularExpression) }
+        let parts = help.components(separatedBy: "ithout it"), ends = CharacterSet(charactersIn: ";:.("), said = bare(s)
+        return zip(parts, parts.dropFirst()).contains { a, b in
+            bare(String((a.components(separatedBy: ends).last ?? "").dropLast())) == said || bare(b.components(separatedBy: ends.union([","])).first ?? "") == said
+        }
+    }
+
     /// For a tool's input. One plain type each: the templates of many local models can't read lists of types or nested schemas.
     var schema: JSON {
         var s: [String: JSON] = ["description": .string(help)]

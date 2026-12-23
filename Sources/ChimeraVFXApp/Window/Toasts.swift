@@ -19,7 +19,8 @@ struct ToastView: View {
                     .onAppear { Aloud.say(t.text.typeset) }
             }
         }
-        .padding(.bottom, 22)
+        // (In Picture Only the transport lies there.)
+        .padding(.bottom, model.viewer.fullScreen ? 66 : 22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeOut(duration: 0.18), value: model.toast)
     }

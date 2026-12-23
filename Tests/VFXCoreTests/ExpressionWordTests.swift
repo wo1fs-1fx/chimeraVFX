@@ -210,6 +210,8 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
             let r = ask(code, "text", at: t, own: title, among: [card], from: .text("Typed on"))
             #expect(r.error == nil && r.value.text == want, "\(code) gave \(r.value.text) \(r.error ?? "")")
         }
+        let lines = ask(#"text.sourceText.split("\r")[1] + "\r" + "C:\\red""#, "text", own: title, from: .text("one\ntwo"))
+        #expect(lines.error == nil && lines.value.text == "two\nC:\\red", "\(lines)")
         #expect(ask("clamp(value, [-100, -50], [100, 50])", "position", from: .point(Vec2(500, -900))).value.point == Vec2(100, -50) && ask("thisProperty.smooth(0.2, 5)", from: 7).value.number == 7)
         // What isn't there isn't just nothing, which would make a NaN of a time and a wrong number of an angle.
         #expect(ask("thisComp.shutterAngle * 2").error == "a composition has no “shutterAngle”" && ask("thisProperty.propertyIndex").error == "a setting has no “propertyIndex”")
@@ -217,6 +219,50 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(ask("if ((time % 1) < .5) 100 else 0").error?.contains("a ; or a }") == true && ask("loopOut(“cycle”)").error?.contains("curly quotes") == true)
         // A pattern whose repeats can share the text is still refused.
         #expect(ask("/(\\d{1,3})+x/.test('1') ? 1 : 0").error?.contains("for ever") == true && ask("/(\\d+)+x/.test('1') ? 1 : 0").error?.contains("for ever") == true)
+    }
+
+    /// What is read stays the clip it was, whatever it is called now.
+    @Test func namesFollow() {
+        func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, id, ["rotation": q]) }
+        var p = Project(id: "p", name: "P"), other = Comp(id: "k2", name: "Other", width: 1920, height: 1080, fps: 30)
+        p.comps[0].name = "Main"
+        p.comps[0].clips = [reads("a", #"thisComp.layer("Card").rotation + thisComp.layer( 'Card' ).rotation + thisComp.layer("Card 2").rotation + comp("Other").layer("Card").rotation"#),
+                            clip("c1", "Card", ["rotation": Prop(1)]), clip("c2", "Card 2", ["rotation": Prop(10)]), clip("c3", "Card", ["rotation": Prop(500)])]
+        other.clips = [reads("b", #"comp("Main").layer("Card").rotation + thisComp.layer("Card").rotation"#), clip("d1", "Card", ["rotation": Prop(100)])]
+        p.comps.append(other)
+        /// What both read, after a clip got another name.
+        func after(_ name: String, _ id: ID = "c1") -> (values: [Double], code: String) {
+            let old = p
+            p.edit(old.comps[0].id) { c in if let i = c.index(id) { c.clips[i].name = name } }
+            Timeline.namesFollow(from: old, to: &p)
+            return (p.comps.map { c in Evaluator(project: p, comp: c).value(c.clips[0], "rotation", at: 0).number }, p.comps[0].clips[0].props["rotation"]?.expression ?? "")
+        }
+        #expect(after("Rig") == ([112, 101], #"thisComp.layer("Rig").rotation + thisComp.layer( 'Rig' ).rotation + thisComp.layer("Card 2").rotation + comp("Other").layer("Card").rotation"#))
+        // With all kinds of quotes, and by its id where another one has that name already.
+        for n in [#"The "big" one's \ here"#, "Card 2", "", "Card"] { let r = after(n); #expect(r.values == [112, 101], "\(n): \(r)") }
+        // One that nobody means can be called what it likes.
+        let was = p.comps[0].clips[0]
+        #expect(after("Something", "c3").values == [112, 101] && p.comps[0].clips[0] == was)
+    }
+
+    /// A trail: each clip is where the one before was a moment ago. On the small stacks of the renderer it goes on from thread to thread.
+    @Test func trails() {
+        let rows = (1...30).map { i in var q = Prop(0); q.expression = "thisComp.layer(index - 1).rotation.valueAtTime(time - 0.05)"; return clip("k\(i)", "N\(i)", ["rotation": q], duration: 10) }
+        var p = Project(id: "p", name: "P")
+        p.comps[0].clips = [clip("k0", "First", ["rotation": Prop(0, keys: [Keyframe(0, 0), Keyframe(10, 360)])], duration: 10)] + rows
+        let project = p, done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var wrong: [String] = []
+        let t = Thread {
+            for frame in 0..<6 {
+                let e = Evaluator(project: project, comp: project.mainComp), at = 5 + Double(frame) / 30
+                for (i, c) in project.mainComp.clips.enumerated() { let v = e.value(c, "rotation", at: at).number; if !near(v, 36 * (at - 0.05 * Double(i)), 1e-4) { wrong.append("\(i) at \(at): \(v)") } }
+                if let m = e.errors.first { wrong.append("\(m)") }
+            }
+            done.signal()
+        }
+        t.stackSize = 512 << 10
+        t.start(); done.wait()
+        #expect(wrong.isEmpty, "\(wrong.prefix(3))")
     }
 
     /// Hundreds of clips that all read one slider stay quick.

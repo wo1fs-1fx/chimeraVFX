@@ -197,6 +197,8 @@ final class PanelState {
     var over: Over?
     /// The history opens at the earlier versions.
     var toVersions = false
+    /// Whether the agents panel shows how to connect one. By itself it does only as long as no agent has done anything.
+    var connecting: Bool?
     var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
     func toggle(_ o: Over) { over = over == o ? nil : o }
     /// Something to answer before anything else goes on.

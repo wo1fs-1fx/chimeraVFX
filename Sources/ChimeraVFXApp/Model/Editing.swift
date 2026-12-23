@@ -23,6 +23,9 @@ extension AppModel {
         return out
     }
 
+    /// Whether a property may be changed. When its clip is locked it says so.
+    func isFree(_ r: PropRef) -> Bool { comp.clip(r.clip).map { !unlocked([$0]).isEmpty } ?? false }
+
     /// Half a frame: keyframes this close to the playhead are at the playhead.
     var tolerance: Double { comp.frame * 0.51 }
 
@@ -60,6 +63,7 @@ extension AppModel {
 
     /// The diamond: adds a keyframe at the playhead, which changes nothing by itself, or removes the one that is there.
     func toggleKey(_ r: PropRef) {
+        guard isFree(r) else { return }
         let near = tolerance, there = key(r) != nil
         for r in targets(r) {
             guard let k = comp.clip(r.clip) else { continue }
@@ -74,7 +78,7 @@ extension AppModel {
 
     /// The stopwatch: starts animating with a first keyframe, or removes them all and keeps the value that shows now.
     func toggleAnimation(_ r: PropRef) {
-        guard let k = comp.clip(r.clip) else { return }
+        guard let k = comp.clip(r.clip), isFree(r) else { return }
         if k.stored(r)?.keys.isEmpty ?? true { toggleKey(r); return }
         for r in targets(r) {
             guard let k = comp.clip(r.clip), let s = k.spec(r) else { continue }
@@ -86,6 +90,7 @@ extension AppModel {
     }
 
     func setExpression(_ r: PropRef, _ code: String?) {
+        guard isFree(r) else { return }
         let c = code?.trimmingCharacters(in: .whitespacesAndNewlines)
         change(r, c?.isEmpty ?? true ? "Remove Expression" : "Set Expression") { $0.expression = c?.isEmpty ?? true ? nil : c }
     }
@@ -618,6 +623,12 @@ extension AppModel {
         }
         timeline.opened.insert(id)
         timeline.curves = [PropRef(id, "timeRemap")]
+        // So far nothing looks different, so this says how to go on.
+        guard !panels.showCurves else { return }
+        say("“\(k.title)” plays as before until you change its speed curve.", [.init(title: "Speed Curve", fits: { [weak self] in self?.comp.clip(id)?.hasTimeCurve ?? false }) { [weak self] in
+            self?.timeline.curves = [PropRef(id, "timeRemap")]
+            self?.panels.showCurves = true
+        }])
     }
 
     /// Holds the frame at the playhead for a while. The still is selected then: its edge says how long.

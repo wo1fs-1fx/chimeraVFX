@@ -5,11 +5,9 @@ import VFXCore
 /// What agents are doing, and how to connect one. Hangs from the pill in the top bar.
 struct AgentsView: View {
     let model: AppModel
-    /// The ways to connect are open. By themselves only as long as no agent has done anything.
-    @State private var connecting: Bool?
 
     var body: some View {
-        let a = model.agents, open = connecting ?? a.log.isEmpty
+        let a = model.agents, open = model.panels.connecting ?? a.log.isEmpty
         VStack(alignment: .leading, spacing: 0) {
             AgentHeader(model: model).padding(16)
             Line()
@@ -19,7 +17,7 @@ struct AgentsView: View {
             }
             if a.port != nil {
                 VStack(alignment: .leading, spacing: 10) {
-                    Button { connecting = !open } label: {
+                    Button { model.panels.connecting = !open } label: {
                         HStack(spacing: 6) {
                             Text("Connect an Agent").font(Theme.font(12.5, 620).ui).foregroundStyle(Theme.text.ui)
                             Spacer()
@@ -33,6 +31,7 @@ struct AgentsView: View {
                 .padding(16)
             }
         }
+        .onDisappear { model.panels.connecting = nil }
     }
 }
 

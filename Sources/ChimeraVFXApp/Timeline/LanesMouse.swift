@@ -262,7 +262,7 @@ extension LanesView {
                 }
             }
             var words = "\(b.name)\n\(Theme.word(k.kind)), \(c.clock(k.start)) to \(c.clock(k.end)), \(c.clock(k.duration)) long"
-            if let m = b.item { words += "\n\((m.path as NSString).lastPathComponent)" }
+            if let m = b.item { words += "\n\((m.place as NSString).lastPathComponent)" }
             if !k.enabled { words += "\nSwitched off" }
             return words
         case .edge(let id, let start):
