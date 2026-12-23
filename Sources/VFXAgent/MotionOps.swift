@@ -1147,7 +1147,7 @@ enum Motion {
             // (Under a move that goes on another size would show the edge of the picture, so only a push has a shorter one.)
             var how = ""
             if ["Slow Push In", "Slow Pull Out"].contains(m.name), duration < k.duration, names.count < 2, aside?.contains("undo") != true, new.isEmpty || id == new.first || !title.isEmpty,
-               let z = zooms(m, all(p), clip, duration, c, call), !call.warnings.contains(where: { $0.contains(z.call) }) {
+               let z = zooms(m, all(p), clip, duration, amount, c, call), !call.warnings.contains(where: { $0.contains(z.call) }) {
                 how = " For one of \(Show.seconds(duration)): \(back && z.isAll ? "undo" : Show.call("clear_animation", ["clip": z.clip, "property": "scale"])), then \(z.call)."
             }
             let why = "“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration)))."
@@ -1182,7 +1182,7 @@ enum Motion {
 
     /// Zooms that are shorter than their clips, each from the size its clip has: one call for clips of the same size, a batch for several sizes. `clip` are those
     /// it is for, and `isAll` says that no other one got the movement: a clip that grows already, or has two sizes for its sides, has no such zoom.
-    private static func zooms(_ m: MotionPreset, _ clips: [Clip], _ given: JSON, _ long: Double, _ c: Comp, _ call: Call) -> (call: String, clip: JSON, isAll: Bool)? {
+    private static func zooms(_ m: MotionPreset, _ clips: [Clip], _ given: JSON, _ long: Double, _ amount: Double, _ c: Comp, _ call: Call) -> (call: String, clip: JSON, isAll: Bool)? {
         var sizes: [(size: Double, clips: [ID])] = [], isAll = true, isGiven = true
         for (title, named) in Titles.each(clips, c) {
             for x in title.isEmpty ? named : [named[0]] {
@@ -1193,8 +1193,15 @@ enum Motion {
             }
         }
         guard let first = sizes.first else { return nil }
+        // (“To 120%” is as far as that, and not the usual bit.)
+        var one = clips[0], much = 1.15
+        if amount != 1 {
+            m.apply(&one, MotionPreset.Context(comp: c, size: c.size, duration: max(c.frame, one.duration), amount: amount, at: 0))
+            let l = one.prop("scale").keys.map(\.v.point.x)
+            if let a = l.first, let b = l.last, min(abs(a), abs(b)) > 0, a != b { much = max(abs(a), abs(b)) / min(abs(a), abs(b)) }
+        }
         func zoom(_ clip: JSON, _ size: Double) -> [String: JSON] {
-            let far = JSON.number(size.tidy), near = JSON.number((size * 1.15).tidy), push = m.name == "Slow Push In"
+            let far = JSON.number(size.tidy), near = JSON.number((size * much).tidy), push = m.name == "Slow Push In"
             return ["clip": clip, "property": "scale", "from": push ? far : near, "to": push ? near : far, "duration": .number(long.tidy)]
         }
         func list(_ ids: [ID]) -> JSON { .string(ids.joined(separator: ", ")) }

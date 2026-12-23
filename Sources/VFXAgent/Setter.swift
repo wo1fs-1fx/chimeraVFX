@@ -77,7 +77,7 @@ struct Setter {
                         // (A size of all of it was meant for all of it.)
                         if !lenient, all.contains(where: { Titles.isCommon($0.name) }), free.contains(where: { !named.contains($0.id) }) { Titles.tell(title, named, free.count == title.count ? "changed" : "changed except what is locked", call) }
                     }
-                } catch { if ids.count == title.count || ids.count == 1 { throw error }; failures.append((id, error)) }
+                } catch { if ids.count == 1 || ids.allSatisfy({ i in title.contains { $0.id == i } }) { throw error }; failures.append((id, error)) }
             }
             let lines = words.isEmpty ? [] : p.comp(comp).map { Titles.parts(id, $0) } ?? []
             for s in p.comp(comp)?.clip(id)?.kind.hasSourceTime ?? false ? Setter.parted(list) : list {
@@ -789,6 +789,11 @@ struct Setter {
         }
         // (What none of its settings is called changes nothing, and is no reason to put it on.)
         if !settings.isEmpty, !settings.keys.contains(where: { ["preset", "enabled", "on"].contains(Easing.key($0)) }), Settings.read(settings, d, note: { _ in }).isEmpty { throw CommandError(Settings.unknown(settings.keys.sorted(), d)) }
+        // The same words mean the same each time: no color at all, and not the usual colors again.
+        if let old, key == "saturation", v.object == nil, step == nil, number?.value == 0, let least = d.param("saturation")?.range?.lowerBound, old.params["saturation"]?.keys.isEmpty ?? false, old.params["saturation"]?.value.number == least {
+            call.warn("“saturation” 0 was read as no color at all, and \(k.id) has none already. For its usual colors: \(Show.call("set", ["clip": .string(k.id), "set": .object(["\(old.id).saturation": 0])])).")
+            return ""
+        }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }
         if settings.isEmpty, !plain, Effects.idle.contains(d.id) { return "" }
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)

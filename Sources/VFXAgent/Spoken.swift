@@ -77,6 +77,8 @@ enum Spoken {
         case "box", "textbox", "background", "bg", "textbackground":
             guard v == .bool(true) || v == .bool(false) || ["true", "false", "yes", "no"].contains(words.first ?? "") else { return nil }
             return [("backgroundColor", v.bool == true ? "#000000A6" : "#00000000")]
+        case "corner", "placement", "screenposition":
+            return v.text.flatMap(ParamSpec.namedSpot) == nil ? nil : [("position", v)]
         case "style", "fontstyle", "textstyle":
             let all: [String: (String, JSON)] = ["bold": ("bold", true), "italic": ("italic", true), "oblique": ("italic", true), "normal": ("italic", false), "regular": ("bold", false), "uppercase": ("uppercase", true), "caps": ("uppercase", true)]
             let hits = words.compactMap { all[$0] }

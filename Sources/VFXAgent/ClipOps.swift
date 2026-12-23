@@ -390,6 +390,10 @@ public enum Adding {
     /// The same for clips that can move: "animation_in": "fade", "exit": "slide left" say how they arrive and leave.
     @Sendable static func placed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         timed(&given, &rest)
+        // "corner": "top right" is a place. (A number there is how round something is.)
+        if given["position"] == nil, !rest.keys.contains(where: Setter.isPoint), let k = rest.keys.sorted().first(where: { ["corner", "anchor", "placement", "place", "gravity", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) {
+            rest["position"] = rest.removeValue(forKey: k)
+        }
         // "out": "fadeOut: 2" is "fadeOut": 2.
         for (k, fade) in [("in", "fadeIn"), ("out", "fadeOut")] {
             guard let s = given[k]?.text, Easing.key(s).hasPrefix(Easing.key(fade)), case let d = s.drop(while: { !$0.isNumber }), !d.isEmpty else { continue }

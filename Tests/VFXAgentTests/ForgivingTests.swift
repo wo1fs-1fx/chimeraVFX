@@ -283,6 +283,41 @@ import VFXCore
         #expect(b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "Gold Dust"], "has no preset “Gold Dust”").message.contains("of its own") == false)
     }
 
+    /// “Corner” was no word for a place, so the logo was as small as for a corner and in the middle of the picture.
+    @Test func aCornerIsAPlace() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_text", "text": "Up here", "corner": "top left"])
+        b.ok(["op": "set", "clip": "c2", "set": ["corner": "bottom right", "scale": 30]])
+        let (a, z) = (b.k("c7").prop("position").value.point, b.k("c2").prop("position").value.point)
+        #expect(a.x < -100 && a.y < -50 && z.x > 100 && z.y > 50, "\(a) \(z)")
+    }
+
+    /// A title with one locked part next to a single other clip: all of it was refused, only because there were as many clips as the title has parts.
+    @Test func aLockedPartStopsOnlyItsTitle() throws {
+        let b = Bench.full()
+        b.ok(["op": "add_solid", "color": "blue", "duration": 6])
+        b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ana", "Baker"], "at": 1, "duration": 3])
+        let parts = b.c.clips.filter { $0.link != nil }, solid = try #require(b.c.clips.first { $0.link == nil }), one = try #require(parts.first { $0.kind == .shape && $0.lane == 2 })
+        b.ok(["op": "set", "clip": .string(one.id), "set": ["locked": true]])
+        let r = b.ok(["op": "set", "clip": "all", "set": ["scale": 120]])
+        #expect(b.k(solid.id).prop("scale").value.point.x == 120 && r.all.contains("\(one.id) “") && r.all.contains("is locked"), "\(r.all)")
+    }
+
+    /// The same words mean the same each time: the second “saturation: 0” brought the colors back.
+    @Test func noColorTwice() throws {
+        let b = try Bench.colors(), c: JSON = ["op": "set", "clip": "c3", "set": ["saturation": 0]]
+        func now() -> Double? { b.k("c3").effects.first?.params["saturation"]?.value.number }
+        b.ok(c)
+        #expect(now() == -100)
+        let r = b.ok(c), id = b.k("c3").effects.first?.id ?? ""
+        #expect(now() == -100 && r.all.contains("For its usual colors: set {") && r.all.contains("\(id).saturation"), "\(r.all)")
+        b.ok(["op": "set", "clip": "c3", "set": .object(["\(id).saturation": 0])])
+        #expect(now() ?? 0 == 0)
+        // “To 120%” is that far in the call for a shorter zoom as well.
+        let s = b.ok(["op": "style", "clip": "c4", "style": "zoom in to 130% over 1 second"])
+        #expect(s.all.contains(#""from": 100, "to": 130, "duration": 1}"#), "\(s.all)")
+    }
+
     /// Longer than its clip a movement would never get to where it was to go: 125% instead of 130%.
     @Test func aMovementEndsWithItsClip() throws {
         for c in [["duration": 4], ["start": 0, "duration": 9], ["start": 1, "duration": 3], ["end": 40]] as [[String: JSON]] {
