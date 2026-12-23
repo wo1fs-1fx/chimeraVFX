@@ -185,9 +185,42 @@ import VFXCore
         #expect(try put(["x": 320, "y": 180]).at == .zero)
         #expect(try put(["position": "center"]).at == .zero)
         b.no(["op": "set", "clip": "c6", "position": 5], "two numbers")
+        // Parts of the frame, as many tools count them. Whole numbers alone are pixels, and what says so is, too.
+        for (said, x, y) in [(["position": [0.5, 0.85]], 0, 126), (["x": 0.25, "y": 1], -160, 180), (["position": "0.5, 0.25"], 0, -90), (["position": ["x": "center", "y": 0.75]], 0, 90), (["y": 0.85], 7, 126)] as [(JSON, Double, Double)] {
+            let r = try put(said)
+            #expect((r.at - Vec2(x, y)).length < 1e-6 && r.notes.contains { $0.contains("as part of the frame, from its ") }, "\(said): \(r)")
+        }
+        for (said, x, y) in [(["position": [1, 1]], 1, 1), (["position": [0, 1]], 0, 1), (["x": 1], 1, 7), (["position": ["0.5px", "0.5px"]], 0.5, 0.5), (["x": "+=0.5"], 7.5, 7), (["position": [0.5, 40]], 0.5, 40)] as [(JSON, Double, Double)] {
+            let r = try put(said)
+            #expect((r.at - Vec2(x, y)).length < 1e-6 && r.notes.isEmpty, "\(said): \(r)")
+        }
+        let new = b.ok(["op": "add_text", "text": "Low", "at": 0, "duration": 1, "x": 0.5, "y": 0.75])
+        #expect(try point(b, new.clip, "position") == Vec2(0, 90))
         // For a new clip a single number can only be the time.
         #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "position": 3]).clip).start == 3)
         #expect(try b.clip(b.ok(["op": "add_solid", "color": "red", "position": "start"]).clip).start == 0)
+    }
+
+    /// The places of one movement are counted in the same way.
+    @Test func placesOfAMovement() throws {
+        let b = try bench()
+        func goes(_ more: [String: JSON]) throws -> [Vec2] {
+            b.ok(.object(["op": "animate", "clip": "c6", "duration": 1].merging(more) { $1 }))
+            let l = try b.clip("c6").prop("position").keys.map(\.v.point)
+            b.ok(["op": "undo"])
+            return l
+        }
+        #expect(try goes(["property": "position", "from": [0.25, 0.5], "to": [0.75, 0.5]]) == [Vec2(-160, 0), Vec2(160, 0)])
+        #expect(try goes(["property": "position", "from": [0, 1], "to": [0.5, 0.5]]) == [Vec2(-320, 180), .zero])
+        #expect(try goes(["property": "position", "keyframes": [[0, [0.5, 1]], [1, [1, 1]]]]) == [Vec2(0, 180), Vec2(320, 180)])
+        #expect(try goes(["property": "x", "from": 0, "to": 0.5]) == [Vec2(-320, 0), .zero])
+        #expect(try goes(["property": "x, y", "from": ["x": 0.5, "y": 1], "to": ["x": 0.75, "y": 1]]) == [Vec2(0, 180), Vec2(160, 180)])
+        #expect(try goes(["property": "position", "from": [0, 0], "to": [1, 1]]) == [.zero, Vec2(1, 1)])
+        b.ok(["op": "set", "clip": "c6", "at": 1, "set": ["position": [0.75, 0.5]]])
+        #expect(try b.clip("c6").prop("position").keys.map(\.v.point) == [.zero, Vec2(160, 0)])
+        // A title goes there as a whole.
+        let title = b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Anna Lee", "Director"], "at": 0, "duration": 3])
+        #expect(b.ok(["op": "set", "clip": .string(title.clip), "set": ["position": [0.5, 0.25]]]).message.contains("→ 0, -90 px"))
     }
 
     @Test func widthAndHeightAreOneSize() throws {
