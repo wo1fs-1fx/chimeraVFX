@@ -142,21 +142,29 @@ enum Editing {
 
     // MARK: set, get_clip
 
-    /// What other commands put on a clip, named as if it were one of its properties: {"effect": "vhs", "preset": "Clean Playback"}, {"scale": 120, "look": "Noir"}.
+    /// What other commands do to a clip, named as if it were one of its properties: {"effect": "vhs", "preset": "Clean Playback"}, {"scale": 120, "look": "Noir"},
+    /// {"scaleStart": 100, "scaleEnd": 120, "ease": "easyEase"}.
     static func others(_ given: [String: JSON], _ rest: [String: JSON]) -> Detour? {
         let kinds = ["effect": ["effect", "effects", "filter", "filters", "fx"], "look": ["look", "colorlook", "grade", "colorgrade", "lut"], "transition": ["transition"], "motion": ["motion", "animation"], "stack": ["stack", "effectstack"]]
-        var all = rest.merging(given["set"].map(Call.unpacked)?.object ?? [:]) { a, _ in a }
+        var all = rest.merging(given["set"].map(Call.unpacked)?.object ?? [:]) { a, _ in a }, notes: [String] = [], steps: [[String: JSON]] = []
+        guard let batch = Op.find("batch"), !(given["clip"]?.array?.contains { $0.object != nil } ?? false) else { return nil }
         let found = kinds.compactMap { kind, names in all.keys.sorted().first { names.contains(Easing.key($0)) }.map { (kind: kind, name: $0) } }.sorted { $0.kind < $1.kind }
-        guard !found.isEmpty, let batch = Op.find("batch"), !(given["clip"]?.array?.contains { $0.object != nil } ?? false) else { return nil }
         // With a place in time the length is that of the clip, otherwise that of the movement or the transition.
-        let isPlaced = all.keys.contains { ["start", "starttime", "end", "endtime", "in", "out", "speed"].contains(Easing.key($0)) }
-        var steps: [[String: JSON]] = []
+        let isPlaced = all.keys.contains { ["start", "starttime", "end", "endtime", "in", "out", "speed"].contains(Easing.key($0)) }, alone = all.count == 1
+        if var move = movement(&all) {
+            if !isPlaced, let k = all.keys.first(where: { ["duration", "length"].contains(Easing.key($0)) }) { move["duration"] = all.removeValue(forKey: k) }
+            notes.append(move["property"] == nil ? "“ease” is about keyframes, so ease was used." : "That is a movement, so animate was used.")
+            steps.append(move)
+        }
+        var used: [String] = [], names: [String] = []
         for x in found {
             guard var v = all.removeValue(forKey: x.name).map(Call.unpacked) else { continue }
             var name = ["effect": "set_effect", "look": "apply_look", "transition": "add_transition", "motion": "apply_motion"][x.kind] ?? "apply_stack"
-            if x.kind == "effect" {
-                if v == .null || v == .bool(false) || ["none", "off", "no", ""].contains(v.text?.lowercased() ?? "-") { (name, v) = ("remove_effect", "all") } else if v.text?.contains(",") ?? true { name = "add_effect" }
-            }
+            if v == .null || v == .bool(false) || ["none", "off", "no", ""].contains(v.text?.lowercased() ?? "-") {
+                // Beside other things it only says that nothing is to be added.
+                guard alone else { continue }
+                if x.kind == "effect" { (name, v) = ("remove_effect", "all") }
+            } else if x.kind == "effect", v.text?.contains(",") ?? true { name = "add_effect" }
             guard let op = Op.find(name) else { return nil }
             let d = x.kind == "effect" ? v.text.flatMap { Words.known($0, [.filter, .audio]) } : nil
             /// Whether something beside it is meant for it, too. What a clip has itself stays with that, unless the effect has a setting of just that name.
@@ -170,13 +178,57 @@ enum Editing {
             for (k, w) in all where belongs(k, w) { step[k] = w; all[k] = nil }
             step["op"] = .string(op.name); step[x.kind] = v
             steps.append(step)
+            used.append(x.name); names.append(op.name)
         }
+        guard !steps.isEmpty || !found.isEmpty else { return nil }
+        if !used.isEmpty { notes.append("\(Read.list(used.map { "“\($0)”" })) \(used.count == 1 ? "isn't a property" : "aren't properties") of a clip, so \(Read.list(names)) \(names.count == 1 ? "was" : "were") used.") }
+        // (Nothing but "none": all else is set as always.)
+        if steps.isEmpty { notes.append("“none” adds nothing, so \(Read.list(found.map { "“\($0.name)”" })) \(found.count == 1 ? "was" : "were") left out.") }
         if !all.isEmpty { steps.insert(["op": "set", "set": .object(all)], at: 0) }
         for i in steps.indices { for n in ["clip", "comp", "at"] { if let v = given[n] { steps[i][n] = v } } }
-        let names = steps.compactMap { $0["op"]?.text }.filter { $0 != "set" }
-        let note = "\(Read.list(found.map { "“\($0.name)”" })) \(found.count == 1 ? "isn't a property" : "aren't properties") of a clip, so \(Read.list(names)) \(names.count == 1 ? "was" : "were") used."
+        let note = notes.joined(separator: " ")
         guard steps.count == 1, var one = steps.first, let op = one.removeValue(forKey: "op")?.text.flatMap(Op.find) else { return Detour(op: batch, args: ["ops": .array(steps.map { .object($0) })], note: note) }
         return Detour(op: op, args: one, note: note)
+    }
+
+    /// Properties that can move, in small letters.
+    private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
+
+    /// {"scaleStart": 100, "scaleEnd": 120}, {"scale": {"from": 100, "to": 120}}, {"scale": 120, "ease": "easyEase"}: takes them out, as a call of animate.
+    private static func movement(_ all: inout [String: JSON]) -> [String: JSON]? {
+        let from: Set<String> = ["start", "from", "begin", "initial", "starting"], to: Set<String> = ["end", "to", "final", "target", "ending"]
+        var ways: [String: [String: JSON]] = [:]
+        for (k, v) in all where !Setter.known.contains(Easing.key(k)) {
+            let w = Op.words(k)
+            guard w.count > 1 else { continue }
+            for (side, rest) in [(w[w.count - 1], w.dropLast()), (w[0], w.dropFirst())] where from.contains(side) || to.contains(side) {
+                let p = rest.joined()
+                guard let name = ClipKind.allCases.lazy.flatMap({ ClipProps.specs(for: $0) }).first(where: { Easing.key($0.id) == p })?.id ?? (["x", "y"].contains(p) ? p : nil), moving.contains(p) else { continue }
+                ways[name, default: [:]][to.contains(side) ? "to" : "from"] = v
+                all[k] = nil
+                break
+            }
+        }
+        for (k, v) in all where moving.contains(Easing.key(k)) {
+            let v = Call.unpacked(v)
+            if ways.keys.contains(where: { Easing.key($0) == Easing.key(k) }) { all[k] = nil } else if v.object != nil, let b = v.field("to", "end") {
+                ways[k] = ["to": b]
+                if let a = v.field("from", "start") { ways[k]?["from"] = a }
+                all[k] = nil
+            }
+        }
+        let ease = all.keys.first { ["ease", "easing", "interpolation", "timing"].contains(Easing.key($0)) }
+        guard !ways.isEmpty || ease != nil else { return nil }
+        if ways.isEmpty {
+            // What has an ease goes there from where it is.
+            for (k, v) in all where moving.contains(Easing.key(k)) { ways[k] = ["to": v]; all[k] = nil }
+            // Alone it is for the keyframes that are there.
+            if ways.isEmpty, all.count > 1 { return nil }
+        }
+        var step: [String: JSON] = ["op": ways.isEmpty ? "ease" : "animate"]
+        if !ways.isEmpty { step["property"] = .object(ways.mapValues { .object($0) }) }
+        if let ease { step["ease"] = all.removeValue(forKey: ease) }
+        return step
     }
 
     static func set(_ call: Call) throws -> CommandResult {
