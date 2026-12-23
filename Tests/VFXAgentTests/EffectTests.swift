@@ -502,6 +502,8 @@ import VFXRender
         func new(_ r: CommandResult) throws -> String { let k = try b.clip(r.clip); return "\(k.kind) \(k.effects.map(\.type).joined(separator: " ")) \(k.start.short)–\(k.end.short)" }
         #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs and glow", "start": 1, "duration": 2])) == "adjustment vhs glow 6–8")
         #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "clouds", "start": 1, "duration": 2])) == "solid clouds 6–8")
+        // (Beats are every half second, and the first is at 0.)
+        #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "kaleidoscope", "start": "beat 13", "end": "end"])) == "adjustment kaleidoscope 6–9")
         // “Duration” is another word for the pause between two strikes, but not beside a start.
         #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "lightning", "start": 1, "duration": 2])) == "solid lightning 6–8")
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "start": 0, "duration": 4]).warnings == ["c2 is 4 s long, so all of it has the effect."])
@@ -523,6 +525,8 @@ import VFXRender
         #expect(try b.row(-1).hasPrefix("c6 0-1, ") && b.comp.clips.contains { $0.kind == .audio && $0.start == 1 && $0.end == 3 })
         for c in try calls(b.no(["op": "add_effect", "clip": "lane -1", "effect": "echo", "start": 1, "duration": 2], " At that time there is only ").message) { b.ok(c) }
         #expect(try b.comp.clips.filter { $0.kind == .audio }.map(\.effects.count) == [0, 1, 0])
+        let beside = try b.comp.clips.filter { $0.kind == .audio && $0.start != 1 }.map(\.id).joined(separator: ", ")
+        b.no(["op": "add_effect", "clip": .string(beside), "effect": "echo", "start": 1, "duration": 2], "None of these clips is there at 0:01.00–0:03.00.")
         // From 0 to 20 of a blur can only be its value.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "blur", "from": 0, "to": 20])
         #expect(try b.clip("c3").effects.last?.params["radius"]?.keys.map(\.v.number) == [0, 20])

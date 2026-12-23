@@ -510,8 +510,13 @@ public enum Effects {
     /// How a stretch of time is called, as the arguments of an adjustment clip.
     private static let times = ["start": "at", "starttime": "at", "at": "at", "from": "at", "begin": "at", "time": "at", "attime": "at", "end": "end", "endtime": "end", "until": "end", "to": "end", "duration": "duration", "length": "duration", "seconds": "duration", "dur": "duration"]
     /// The times among what was said beside effects. Some have such a setting themselves, and “duration” is another word for the delay of an echo, but not beside a start.
-    private static func when(_ given: [String: JSON], _ defs: [EffectDef], _ rate: FrameRate, _ length: Double) -> [String: JSON] {
-        let all = given.filter { n, v in times[Easing.key(n)] != nil && TimeText.read(v, rate: rate, length: length) != nil }
+    private static func when(_ given: [String: JSON], _ defs: [EffectDef], _ k: Clip, _ f: Finder) -> [String: JSON] {
+        // (“Beat 8” and “end”. A clip alone can be something to take colors from.)
+        func isMoment(_ v: JSON, _ n: String) -> Bool {
+            guard let s = v.text?.lowercased(), s.range(of: #"\b(beat|bar|start|end|playhead)\b"#, options: .regularExpression) != nil || f.comp.markers.contains(where: { !$0.name.isEmpty && Easing.key($0.name) == Easing.key(s) }) else { return false }
+            return s.range(of: #"^\s*(beat|bar)\s*#?\d+\s*$"#, options: .regularExpression) != nil || (try? f.time(v, n, in: k)) != nil
+        }
+        let all = given.filter { n, v in times[Easing.key(n)] != nil && (TimeText.read(v, rate: f.comp.rate, length: k.duration) != nil || isMoment(v, n)) }
         return all.contains { n, _ in defs.allSatisfy { Settings.named(n, nil, $0) == nil } } ? all.filter { n, _ in defs.allSatisfy { Finder.pick(n, $0.allParams) == nil } } : [:]
     }
     /// From when to when it is to be there, by what was said beside it: in seconds from the start of that clip.
@@ -535,7 +540,7 @@ public enum Effects {
         let defs = list.compactMap { w in (first.kind.isVisual ? Words.known(w.name, [.filter]) : nil) ?? (Words.look(w.name) == nil ? try? def(w.name, [.filter, .audio], "effect", over: first) : EffectRegistry.shared[ChimeraFX.effect]) }
         let isSound = defs.contains { $0.kind == .audio }, fit = on.filter { isSound ? $0.kind.hasAudio : $0.kind.isVisual }
         guard defs.count == list.count, let k = fit.first else { return nil }
-        let own = when(given, defs, f.comp.rate, k.duration), isDeep = own.keys.contains { call.rest[$0] == nil }
+        let own = when(given, defs, k, f), isDeep = own.keys.contains { call.rest[$0] == nil }
         guard !own.isEmpty else { return nil }
         for n in own.keys { settings[n] = nil; if list.count == 1 { list[0].settings[n] = nil } }
         let what = look == nil ? "effect" : "look", e = f.comp.frame, rest = settings.merging(call.rest.filter { own[$0.key] == nil }) { a, _ in a }
@@ -561,7 +566,7 @@ public enum Effects {
             func cuts(_ k: Clip) -> [Double] { [start, stop].filter { $0 > k.start + e && $0 < k.end - e } }
             func ids(_ l: [Clip]) -> JSON { .string(l.map(\.id).joined(separator: ", ")) }
             let there = fit.filter { $0.start < stop - e && $0.end > start + e }, cut = there.filter { !cuts($0).isEmpty }, at = Set(cut.flatMap(cuts)).sorted().map(\.tidy.short).joined(separator: ", ")
-            guard !there.isEmpty else { throw CommandError("None of these clips is there from \(Show.span(start, stop)).") }
+            guard !there.isEmpty else { throw CommandError("None of these clips is there at \(Show.span(start, stop)).") }
             let whose = "\(isSound ? "A sound effect" : look == nil ? "An effect in a mask" : "A look in a mask") lasts as long as its clip."
             if cut.isEmpty { throw CommandError("\(whose) At that time there \(there.count == 1 ? "is" : "are") only \(Finder.some(there)): \(call.again(["clip": ids(there)].merging(bare) { $1 })).") }
             throw CommandError("\(whose) For a part of \(on.count == 1 ? k.id : "these clips") make a clip of that first: \(Show.call("split", .object(["clip": ids(cut), "at": .string(at)].merging(home(f)) { $1 }))). Then put it on \(there.count == 1 ? "that one" : "those").")
@@ -1356,16 +1361,15 @@ public enum Effects {
     /// A generator over clips, for as long as they last.
     private static func over(_ on: [Clip], _ f: Finder, _ g: Words.Place, _ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ call: Call) throws -> Detour {
         let start = on.map(\.start).min() ?? 0, stop = on.map(\.end).max() ?? start, group = f.comp.id == f.project.main ? nil : f.comp
-        var (a, b, settings) = (start, stop, settings)
+        var (a, b, settings) = (start, stop, w.settings.merging(settings) { x, _ in x })
         // Or when it was to be there. (Several clips have only the time of the video in common.)
-        let own = when(settings, Words.known(g.said, [.generator]).map { [$0] } ?? [], f.comp.rate, b - a)
-        if !own.isEmpty, var k = on.first {
+        if var k = on.first, case let own = when(settings, Words.known(g.said, [.generator]).map { [$0] } ?? [], k, f), !own.isEmpty {
             for n in own.keys { settings[n] = nil }
             if on.count > 1 { (k.start, k.duration) = (0, f.comp.duration) }
             let s = try stretch(own, of: k, f, call)
             (a, b) = (k.start + s.from, k.start + s.to)
         }
-        var args: [String: JSON] = ["generator": .string(g.said), "settings": .object(w.settings.merging(settings) { x, _ in x }), "at": .number(a), "duration": .number(b - a), "lane": .num((on.map(\.lane).max() ?? 0) + 1), "comp": .str(group?.id)]
+        var args: [String: JSON] = ["generator": .string(g.said), "settings": .object(settings), "at": .number(a), "duration": .number(b - a), "lane": .num((on.map(\.lane).max() ?? 0) + 1), "comp": .str(group?.id)]
         args["project"] = (try? call.projectID()).map { .string($0) }
         args["preset"] = .str(w.preset ?? preset)
         return Detour(op: Op.find("add_generator") ?? call.op, args: args, note: "“\(g.name)” is a generator: it makes a picture of its own, so it is a clip \(a < stop && b > start ? "that lies over \(Finder.some(on, 4))" : "of its own")\(group.map { " in the group “\($0.name)”" } ?? "").")
