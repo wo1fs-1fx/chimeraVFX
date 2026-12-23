@@ -548,7 +548,7 @@ public enum Effects {
             func cuts(_ k: Clip) -> [Double] { [start, stop].filter { $0 > k.start + e && $0 < k.end - e } }
             func ids(_ l: [Clip]) -> JSON { .string(l.map(\.id).joined(separator: ", ")) }
             let there = fit.filter { $0.start < stop - e && $0.end > start + e }, cut = there.filter { !cuts($0).isEmpty }, at = Set(cut.flatMap(cuts)).sorted().map(\.tidy.short).joined(separator: ", ")
-            guard !there.isEmpty else { throw CommandError("None of these clips is there from \(Show.span(start, stop)).") }
+            guard !there.isEmpty else { throw CommandError("None of these clips is there at \(Show.span(start, stop)).") }
             let whose = "\(isSound ? "A sound effect" : look == nil ? "An effect in a mask" : "A look in a mask") lasts as long as its clip."
             if cut.isEmpty { throw CommandError("\(whose) At that time there \(there.count == 1 ? "is" : "are") only \(Finder.some(there)): \(call.again(["clip": ids(there)].merging(bare) { $1 })).") }
             throw CommandError("\(whose) For a part of \(on.count == 1 ? k.id : "these clips") make a clip of that first: \(Show.call("split", .object(["clip": ids(cut), "at": .string(at)].merging(home(f)) { $1 }))). Then put it on \(there.count == 1 ? "that one" : "those").")

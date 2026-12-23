@@ -477,6 +477,8 @@ import VFXRender
         #expect(try b.row(-1).hasPrefix("c6 0-1, ") && b.comp.clips.contains { $0.kind == .audio && $0.start == 1 && $0.end == 3 })
         for c in try calls(b.no(["op": "add_effect", "clip": "lane -1", "effect": "echo", "start": 1, "duration": 2], " At that time there is only ").message) { b.ok(c) }
         #expect(try b.comp.clips.filter { $0.kind == .audio }.map(\.effects.count) == [0, 1, 0])
+        let beside = try b.comp.clips.filter { $0.kind == .audio && $0.start != 1 }.map(\.id).joined(separator: ", ")
+        b.no(["op": "add_effect", "clip": .string(beside), "effect": "echo", "start": 1, "duration": 2], "None of these clips is there at 0:01.00–0:03.00.")
         // From 0 to 20 of a blur can only be its value.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "blur", "from": 0, "to": 20])
         #expect(try b.clip("c3").effects.last?.params["radius"]?.keys.map(\.v.number) == [0, 20])
