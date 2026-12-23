@@ -101,7 +101,11 @@ public final class CommandEngine: @unchecked Sendable {
             r = perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
             if let note { r.warnings.insert(note, at: 0) }
         } catch { r = CommandResult(ok: false, Show.error(error)) }
-        if !r.ok { r.changed = false }
+        if !r.ok {
+            r.changed = false
+            // (What failed can't be taken back: undo would take what was done before it.)
+            r.warnings = r.warnings.map { $0.replacingOccurrences(of: "undo, then ", with: "") }
+        }
         r.message = Show.brief(r.message)
         r.warnings = r.warnings.map(Show.brief)
         return r
@@ -184,12 +188,12 @@ public final class CommandEngine: @unchecked Sendable {
     }
 
     func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress, detours: Int = 3) -> CommandResult {
-        var call: Call?
+        var call: Call?, read: [String] = []
         /// Of a command on its own; those of a batch wait for its end.
         func tidy(_ ok: Bool) { if draft == nil { call?.copies.settle(host, all: ok) } }
         do {
             let c = try Call(op, args, engine: self, who: who, draft: draft, progress: progress)
-            call = c
+            (call, read) = (c, c.warnings)
             c.listen()
             var r = try op.run(c)
             tidy(r.ok)
@@ -204,7 +208,7 @@ public final class CommandEngine: @unchecked Sendable {
             tidy(false)
             var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
             // (Of several that were made of one call none was done.)
-            if !r.ok, d.op.name == "batch", op.name != "batch" { r.message = CommandEngine.withoutSteps(r.message) } else { r.warnings.insert(d.note, at: 0) }
+            if !r.ok, d.op.name == "batch", op.name != "batch" { r.message = CommandEngine.withoutSteps(r.message) } else { r.warnings = (d.note.isEmpty ? [] : [d.note]) + read.filter { !r.warnings.contains($0) && !d.note.contains($0) } + r.warnings }
             CommandEngine.settle(&r, d.op)
             return r
         } catch {

@@ -143,6 +143,11 @@ import VFXCore
             #expect(done.ok, "\(r.message) → \(done.message)")
             for (k, v) in j.object ?? [:] where !["markers", "text"].contains(k) { #expect(e[k] == v, "\(r.message)") }
         }
+        // What no clip has isn't sent back in an example, what one of them has is.
+        for (given, want) in [(["blub": 3, "scale": 80], ["scale": 80]), (["set": ["blub": 3, "scale": 80]], ["scale": 80]), (["hflip": true], ["hflip": true]), (["blub": 3], nil)] as [(JSON, JSON?)] {
+            let b = try nine(), e = try #require(try shown(b.no(.object((given.object ?? [:]).merging(["op": "set"]) { a, _ in a })).message))
+            #expect(b.run(e).ok && e["set"]?["blub"] == nil && (want == nil || e["set"] == want), "\(e.string())")
+        }
         // Which clip is meant only the one who asks can know.
         let many = try nine().no(["op": "add_effect", "effect": "vhs"]).message
         #expect(many.contains(" Clips: ") && many.contains("c53 “sunset”, c55 “tower”"), "\(many)")

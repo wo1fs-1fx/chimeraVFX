@@ -82,7 +82,7 @@ final class Call {
             return w.count == 1 && (Habits.things.contains(w[0]) || Habits.sounds.contains(w[0]) || ["element", "elements", "item", "items", "object", "objects", "segment", "segments"].contains(w[0])) && Finder.ids(rest[k]) != nil
         }
         if let own, named.count == 1, let v = rest.removeValue(forKey: named[0]) { given[own] = v; warn("“\(named[0])” was taken as “\(own)”.") }
-        do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
+        do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref, warnings) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
@@ -357,12 +357,23 @@ final class Call {
         do {
             var said = given.filter { !wrong.contains($0.key) }
             // (With other values in it than those that were asked for it was sent as it stood.)
-            if op.name == "set", said["set"] == nil, !rest.isEmpty, wrong.isEmpty { said["set"] = .object(rest) }
-            let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, said, f)
+            let f = op.use == .none ? nil : try finder(try project())
+            if op.name == "set", let o = said["set"].map(Call.unpacked)?.object ?? (said["set"] == nil && wrong.isEmpty ? rest : nil), case let real = o.filter({ n, v in f.map { fits(n, v, $0) } ?? true }) { said["set"] = real.isEmpty ? nil : .object(real) }
+            let e = try Missing.example(op, said, f)
             // Which clip is meant only the one who asks can know.
             let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start })). " : nil } ?? ""
             return "\(choice)Example: \(e)"
         } catch { return Show.error(error) }
+    }
+
+    /// Whether `set` could do that to a clip of some kind. With a property that nobody has in it the example failed as well.
+    private func fits(_ name: String, _ v: JSON, _ f: Finder) -> Bool {
+        let n = warnings.count
+        defer { unsay(after: n) }
+        return Dictionary(f.comp.clips.map { ($0.kind, $0.id) }) { a, _ in a }.values.contains { id in
+            var p = f.project
+            return (try? Setter(call: self, comp: f.comp.id).apply([(name, v)], to: [id], in: &p)) != nil
+        }
     }
 
     /// This call with another value for one argument.
@@ -517,8 +528,8 @@ struct Detour: Error, CustomStringConvertible {
     let op: Op, args: [String: JSON], note: String
     var description: String { note }
 
-    /// The same for the project that was named.
-    func about(_ project: String?) -> Detour { Detour(op: op, args: project.map { args.merging(["project": .string($0)]) { a, _ in a } } ?? args, note: note) }
+    /// The same for the project that was named, and with what was said of the arguments.
+    func about(_ project: String?, _ said: [String] = []) -> Detour { Detour(op: op, args: project.map { args.merging(["project": .string($0)]) { a, _ in a } } ?? args, note: ([note] + said).joined(separator: " ")) }
 }
 
 /// The changes of a batch, made on copies of the projects and kept all at once.

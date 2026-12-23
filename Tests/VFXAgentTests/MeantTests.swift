@@ -237,6 +237,10 @@ import VFXCore
             #expect(!both.all.contains("undo, then"), "\(both.all)")
             _ = alone
         }
+        // Of a call that failed there is nothing to take back, and what was read before another command took over is told all the same.
+        let full = try Bench.full(), song = full.no(["op": "move", "clip": "c6", "to": "top"], "has no “position”")
+        #expect(song.warnings.contains { $0.contains(#"If over the other clips was meant: move {"clip": "c6", "lane": "front"}"#) }, "\(song.all)")
+        #expect(full.ok(["op": "move", "clip": "c4", "to": "top", "at": 2]).warnings.contains { $0.contains("“at” means the same as “to”") })
     }
 
     // MARK: Times and lengths
