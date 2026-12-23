@@ -364,6 +364,8 @@ import VFXRender
         let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
         for (name, more) in calls {
             let b = try Bench.colors(), t = Talk(b), args = JSON.object(more.merging(["project": "trip"]) { a, _ in a })
+            // (The text was made last, and “last” to delete is only certain without it.)
+            if name == "delete_clips" { b.ok(["op": "delete_clips", "clip": "c6"]) }
             #expect(!t.call(name, args).text.contains("You sent"))
             let once = try b.comp, two = t.call(name, args).text, three = t.call(name, args).text
             #expect(two.contains("You sent exactly this just before, so it was done twice.") && !two.contains("twice now"), "\(two)")

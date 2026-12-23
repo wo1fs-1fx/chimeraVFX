@@ -210,7 +210,7 @@ async function run(task, turn) {
   mkdirSync(home)
   current = home
   const filled = x => JSON.parse(JSON.stringify(x).replaceAll('{home}', JSON.stringify(home).slice(1, -1)))
-  let server, calls = 0, errors = 0, context = 0, written = 0, reminded = false, final = '', trouble = null, broken = false, checks = []
+  let server, before, calls = 0, errors = 0, context = 0, written = 0, reminded = false, final = '', trouble = null, broken = false, checks = []
   const call = (name, args) => server.call(name, args)
   try {
     server = await new Server(home).start()
@@ -219,6 +219,8 @@ async function run(task, turn) {
       log.push({ setup: name, args, result: r.text })
       if (r.bad) throw new Error(`the setup failed: ${r.text}`)
     }
+    // (What a task wants to remember of how it was. Its check gets it back.)
+    before = await task.before?.({ home, call })
     const tools = server.tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }))
     const messages = [{ role: 'system', content: `${system || 'You do what you are asked with the tools you have. Work until the job is finished, check your work, then say briefly what you did.'}\n\n${server.instructions}`.trim() }, { role: 'user', content: filled(task.prompt) }]
     for (let step = 1; ; step++) {
@@ -254,7 +256,7 @@ async function run(task, turn) {
       }
     }
   } catch (e) { broken = true; trouble = `no result: ${e.message}` }
-  if (!broken) try { checks = (await task.check({ home, final, log, call })).map(([ok, what]) => ({ ok: !!ok, what })) } catch (e) { checks = [{ ok: false, what: `The check itself failed: ${e.message}` }] }
+  if (!broken) try { checks = (await task.check({ home, final, log, call, before })).map(([ok, what]) => ({ ok: !!ok, what })) } catch (e) { checks = [{ ok: false, what: `The check itself failed: ${e.message}` }] }
   await server?.end()
   const passed = checks.filter(c => c.ok).length, whole = !broken && !trouble && passed > 0 && passed === checks.length
   const row = { task: task.name, turn, whole, passed, of: checks.length, calls, errors, seconds: Math.round((Date.now() - began) / 1000), context, written, reminded, silent: !trouble && !task.steps && !final.trim(), trouble, broken }
