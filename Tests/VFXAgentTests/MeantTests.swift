@@ -29,6 +29,11 @@ import VFXCore
             b.ok(["op": "undo"])
         }
         #expect(try b.project.same(as: all))
+        // (That it is still there is told of what wasn't to stay.)
+        #expect(b.ok(["op": "delete_clips", "clip": .string(beach)]).all.contains("“Hello” lay over what was deleted and is still there"))
+        b.ok(["op": "undo"])
+        #expect(!b.ok(["op": "delete_clips", "clip": "everything except texts"]).all.contains("still there"))
+        b.ok(["op": "undo"])
         b.ok(["op": "delete_clips", "clip": "all except the music and beach"])
         #expect(try left(b).count == 2 && left(b).contains("beach"))
         b.ok(["op": "undo"])

@@ -1060,7 +1060,7 @@ enum Editing {
         func isSound(_ s: String) -> Bool { let w = Set(Op.words(s)); return !w.isDisjoint(with: ["audio", "sound"]) && w.isSubset(of: ["audio", "sound", "keep", "the", "its", "their", "own", "original"]) }
         let hears = call["except"]?.text.map(isSound) ?? call.rest.contains { isSound($0.key) && Op.words($0.key).contains("keep") && $0.value.flag == true }
         let isAll = call["clip"].map(isAll) ?? false, marks = call.takeRest { Editing.marks.contains(Easing.key($0)) || !isAll && ["at", "time"].contains(Easing.key($0)) }
-        var stayed: [String] = [], anew: [ID] = []
+        var stayed: [String] = [], anew: [ID] = [], kept: Set<ID> = []
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
             // (A name that several clips have can mean only one of them.)
             let f = try call.finder(p)
@@ -1072,7 +1072,7 @@ enum Editing {
             }
             if hears, !f.comp.clips.contains(where: { $0.kind == .audio }), let k = call["clip"], let l = try? f.clips(k) { try heard(l) }
             let all = try behind.map { try f.unlocked(f.clips(.string($0.clip))) } ?? f.editable(strict: marks.isEmpty && part == nil)
-            stayed = []
+            (stayed, kept) = ([], f.spared)
             let named = try marks.reduce(all) { try fitting($0, $1, f, call, &stayed) }
             if let part { try whole(named, part, f, but: call["except"] ?? .null) }
             if hears, f.omitted.isEmpty { try heard(named) }
@@ -1111,8 +1111,8 @@ enum Editing {
             let still = t.contains { Carrier.isOne($0) && !left.contains($0.id) }
             call.warn(still ? "The title \(Titles.ids(rest)) is still there and no longer moves as a whole." : "The rest of that title stays\(rest.contains { anew.contains($0.id) } ? ", laid out anew" : ""): \(Finder.some(rest)). To take out all of it name \(rest[0].id), too.")
         }
-        // Who deletes a picture easily forgets what lies over it, unless “except” was given. (In a batch the next step may take that out.)
-        let over = call.draft != nil || call["except"] != nil ? [] : before.clips.filter { k in [.text, .shape, .video, .image, .solid, .comp].contains(k.kind) && k.lane > 0 && c?.clip(k.id)?.start == k.start && gone.contains { $0.lane == 0 && ($0.link == nil || $0.link != k.link) && min($0.end, k.end) - max($0.start, k.start) > k.duration * 0.5 } }
+        // Who deletes a picture easily forgets what lies over it, unless it was to stay. (In a batch the next step may take that out.)
+        let over = call.draft != nil ? [] : before.clips.filter { k in !kept.contains(k.id) && [.text, .shape, .video, .image, .solid, .comp].contains(k.kind) && k.lane > 0 && c?.clip(k.id)?.start == k.start && gone.contains { $0.lane == 0 && ($0.link == nil || $0.link != k.link) && min($0.end, k.end) - max($0.start, k.start) > k.duration * 0.5 } }
         if case let names = Titles.grouped(over, before).map(\.name), !names.isEmpty { call.warn("\(Show.big(names.count > 4 ? "\(names.prefix(4).joined(separator: ", ")) and \(names.count - 4) more" : Read.list(names))) lay over what was deleted and \(names.count == 1 ? "is" : "are") still there.") }
         Edits.tellMoved(before, c, call)
         let empty = c?.clips.isEmpty ?? true, row = c.map { Timeline.lane(0, of: $0) } ?? [], bare = !empty && gone.contains { $0.lane == 0 } && row.allSatisfy(Timeline.isGap)
