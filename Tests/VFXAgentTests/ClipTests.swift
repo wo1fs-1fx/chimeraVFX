@@ -355,7 +355,7 @@ import VFXCore
         let slow = b.ok(["op": "set", "clip": "c2", "speed": 0.4])
         #expect(try way() == .repeatFrames && slow.message.contains("“slowMotion”: “opticalFlow”"), "\(slow)")
         for (name, value, meant) in [("slowMotion", "opticalFlow", .opticalFlow), ("frame_blending", true, .blendFrames), ("optical_flow", true, .opticalFlow), ("frameBlending", "off", .repeatFrames), ("frame blending", "pixel motion", .opticalFlow),
-                                     ("interpolation", "nearest", .repeatFrames), ("slow_motion", "smooth", .opticalFlow), ("frame_blending", "Frame Mix", .blendFrames), ("interpolate", true, .opticalFlow), ("slowMotion", false, .repeatFrames)] as [(String, JSON, SlowMotion)] {
+                                     ("frame_interpolation", "nearest", .repeatFrames), ("slow_motion", "smooth", .opticalFlow), ("frame_blending", "Frame Mix", .blendFrames), ("interpolate", true, .opticalFlow), ("slowMotion", false, .repeatFrames)] as [(String, JSON, SlowMotion)] {
             let r = b.ok(["op": "set", "clip": "c2", "set": .object([name: value])])
             #expect(try way() == meant && r.warnings.isEmpty && r.message.contains(meant.rawValue), "\(name), \(value): \(r)")
         }

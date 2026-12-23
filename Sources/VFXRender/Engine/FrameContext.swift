@@ -57,6 +57,7 @@ public final class FrameContext {
         self.draft = draft
         self.hurry = hurry
         commands = engine.queue.makeCommandBuffer()!
+        engine.ways.frame += 1
     }
 
     /// Sends what was recorded to the GPU. With `wait` it is done when this returns, so the CPU can read the results.

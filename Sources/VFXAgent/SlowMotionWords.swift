@@ -5,7 +5,7 @@ enum SlowMotionWords {
     /// Names of the setting, in small letters, and what each means when it is only switched on.
     static let names: [String: SlowMotion] = {
         var all: [String: SlowMotion] = ["repeatframes": .repeatFrames]
-        for n in ["slowmotion", "slowmo", "smoothslowmotion", "smoothslowmo", "opticalflow", "pixelmotion", "inbetween", "inbetweenframes", "interpolation", "interpolate", "interpolateframes", "frameinterpolation", "motioninterpolation", "timeinterpolation"] { all[n] = .opticalFlow }
+        for n in ["slowmotion", "slowmo", "smoothslowmotion", "smoothslowmo", "opticalflow", "pixelmotion", "inbetween", "inbetweenframes", "interpolate", "interpolateframes", "frameinterpolation", "motioninterpolation", "timeinterpolation"] { all[n] = .opticalFlow }
         for n in ["frameblending", "frameblend", "blendframes", "framemix"] { all[n] = .blendFrames }
         return all
     }()

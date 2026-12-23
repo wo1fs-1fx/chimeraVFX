@@ -127,18 +127,18 @@ enum InBetweenShaders {
     kernel void agree(texture2d<float> there [[texture(0)]], texture2d<float> back [[texture(1)]], texture2d<float, access::write> out [[texture(2)]], constant U& u [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
       float2 s = sized(out.get_width(), out.get_height()), uv = (float2(at) + 0.5) / s; float4 v = there.read(at); float2 q = uv + v.xy / u.size;
       float off = 1e9, with = 0.0, slack = 1.0 + 0.05 * length(v.xy);
-      for (int j = 0; j < 9; j++) off = min(off, length(v.xy + back.sample(single, q + 0.7 * AROUND[j] / s).xy));
-      for (int r = 1; r <= 2; r++) for (int j = 1; j < 9; j++) with += smoothstep(2.0 * slack, slack, length(there.sample(single, uv + 1.5 * float(r) * AROUND[j] / s).xy - v.xy));
+      for (int j = 0; j < 9; j++) off = min(off, length(v.xy + back.sample(single, q + 1.4 * AROUND[j] / u.size).xy));
+      for (int r = 1; r <= 2; r++) for (int j = 1; j < 9; j++) with += smoothstep(2.0 * slack, slack, length(there.sample(single, uv + 3.0 * float(r) * AROUND[j] / u.size).xy - v.xy));
       out.write(float4(v.xyz, float(within(q)) * smoothstep(3.0 * slack, slack, off) * smoothstep(4.0, 7.0, with)), at);
     }
 
     // What is seen in one picture only goes the way of what is beside it and looks like it. (w: below 0.5, the more the better it fits there.)
-    kernel void fill(texture2d<float> was [[texture(0)]], texture2d<float> a [[texture(1)]], texture2d<float, access::write> out [[texture(2)]], uint2 at [[thread_position_in_grid]]) {
+    kernel void fill(texture2d<float> was [[texture(0)]], texture2d<float> a [[texture(1)]], texture2d<float, access::write> out [[texture(2)]], constant U& u [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
       float2 s = sized(out.get_width(), out.get_height()), uv = (float2(at) + 0.5) / s; float4 v = was.read(at);
       if (v.w < 0.5) {
         float3 c = a.sample(lin, uv, level(1)).rgb; float2 best = v.xy; float most = 0.0, fits = 0.0;
         for (int r = 1; r <= 7; r++) for (int k = 0; k < 8; k++) {
-          float an = (float(k) + 0.5 * float(r & 1)) * 0.7853981634; float2 q = uv + (float(r) * 1.5 + 0.35 * float(r * r)) * float2(cos(an), sin(an)) / s; if (!within(q)) continue;
+          float an = (float(k) + 0.5 * float(r & 1)) * 0.7853981634; float2 q = uv + (float(r) * 3.0 + 0.7 * float(r * r)) * float2(cos(an), sin(an)) / u.size; if (!within(q)) continue;
           float4 n = was.sample(single, q); if (n.w < 0.5) continue;
           float3 d = abs(a.sample(lin, q, level(1)).rgb - c); float like = exp(-12.0 * max3(d.x, d.y, d.z)), w = like * exp(-0.12 * float(r));
           if (w > most) { most = w; best = n.xy; fits = like; }
@@ -182,7 +182,7 @@ enum InBetweenShaders {
       float4 v = was.read(at);
       if (v.w < -0.5) {
         float2 s = sized(out.get_width(), out.get_height()), uv = (float2(at) + 0.5) / s; float4 sum = 0.0; float all = 0.0;
-        for (int r = 1; r <= 4 && all == 0.0; r++) for (int j = 1; j < 9; j++) { float4 n = was.sample(single, uv + AROUND[j] * float(r) / s); if (n.w > -0.5) { sum += n; all += 1.0; } }
+        for (int r = 1; r <= 8 && all == 0.0; r++) for (int j = 1; j < 9; j++) { float4 n = was.sample(single, uv + AROUND[j] * float(r) / s); if (n.w > -0.5) { sum += n; all += 1.0; } }
         if (all > 0.0) { v = sum / all; v.w = -0.4; }
       }
       out.write(v, at);
@@ -211,14 +211,16 @@ enum InBetweenShaders {
       float2 uv = (float2(at) + 0.5) / sized(out.get_width(), out.get_height()), cell = 1.0 / sized(a.get_width(), a.get_height()), g = 1.0 / sized(wa.get_width(), wa.get_height()); float t = u.part;
       if (cut[0].x > 0.5) { out.write(t < 0.5 ? x.sample(lin, uv) : y.sample(lin, uv), at); return; }
       // Of the ways that come through around here: the best that is seen in both pictures, and the best that is seen in one only. Staying where
-      // it is comes last: something else moves over it.
-      float2 both = 0.0, va = 0.0, vb = 0.0; float low = unlike(a, b, uv, uv, cell) + 0.1, la = 1e9, lb = 1e9;
+      // it is comes last, unless a spot was found to do so: something else moves over it.
+      float2 both = 0.0, va = 0.0, vb = 0.0; float still = unlike(a, b, uv, uv, cell), low = still + 0.1, la = 1e9, lb = 1e9;
       for (int j = 0; j < 5; j++) for (int i = 0; i < 2; i++) {
         float2 q = uv + (j == 0 ? 0.0 : float2(j & 1 ? 0.75 : -0.75, j & 2 ? 0.75 : -0.75)) * g; float4 v = i == 0 ? wa.sample(single, q) : wb.sample(single, q); float off = j == 0 ? 0.0 : 0.003;
         if (v.w < 0.5) {
           float m = off + (v.w < -0.5 ? 0.3 : (v.w < 0.0 ? 0.15 : 0.02 + 0.12 * (0.45 - v.w) / 0.45));
           if (i == 0 && m < la) { la = m; va = v.xy; }
           if (i == 1 && m < lb) { lb = m; vb = v.xy; }
+        } else if (all(abs(v.xy) < 0.1)) {
+          if (still + off < low) { low = still + off; both = 0.0; }
         } else if (any(abs(v.xy - both) > 0.02)) {
           float m = unlike(a, b, uv - t * v.xy / u.size, uv + (1.0 - t) * v.xy / u.size, cell) + off; if (m < low) { low = m; both = v.xy; }
         }

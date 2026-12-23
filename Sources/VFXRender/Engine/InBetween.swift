@@ -4,7 +4,7 @@ import VFXCore
 
 /// How everything gets from one picture of a video to the next, for new pictures between them (`Clip.SlowMotion.opticalFlow`).
 ///
-/// It is found once for each pair, there and back, in small pictures from coarse to fine: 3 to 4 ms on an M4 Max. Every moment between the two
+/// It is found once for each pair, there and back, in small pictures from coarse to fine: 3 to 6 ms on an M4 Max. Every moment between the two
 /// then takes 1.5 ms in 1080p: all spots go their part of the way, and each pixel of the new picture is fetched from both pictures along the way
 /// that fits it best, or from the one that shows it where something was covered.
 final class Ways {
@@ -14,6 +14,8 @@ final class Ways {
     fileprivate let there: Tex, back: Tex
     /// How the camera moves, there and back, and whether there is a cut between the two.
     fileprivate let plan: MTLBuffer
+    /// The frame that needed them last (`WayMemory.frame`).
+    fileprivate var frame = 0
     fileprivate init(key: Int, size: SIMD2<Float>, there: Tex, back: Tex, plan: MTLBuffer) { self.key = key; self.size = size; self.there = there; self.back = back; self.plan = plan }
 
     /// The longest side of the small pictures. Smaller ones miss thin things, larger ones cost more and find no more.
@@ -23,6 +25,8 @@ final class Ways {
 /// The ways found last. Played at 40 % each pair is needed two or three times, and effects that look at other moments need several at once.
 final class WayMemory {
     fileprivate var list: [Ways] = []
+    /// Counts the frames that are drawn. Ways that weren't needed for a few of them go: they take 8 MB each.
+    var frame = 0
     /// Where spots arrive. Frames are drawn one after the other, so one is enough.
     fileprivate var arrivals: MTLBuffer?
     func clear() { list = []; arrivals = nil }
@@ -92,7 +96,7 @@ extension FrameContext {
         var h = Hasher()
         h.combine(pair); h.combine(a.width); h.combine(a.height)
         let key = h.finalize(), memory = engine.ways
-        if let i = memory.list.firstIndex(where: { $0.key == key }) { let w = memory.list.remove(at: i); memory.list.append(w); return w }
+        if let w = memory.list.first(where: { $0.key == key }) { w.frame = memory.frame; return w }
         let k = min(1, Ways.longest / Double(max(a.width, a.height))), w = Int((Double(a.width) * k).rounded()), h2 = Int((Double(a.height) * k).rounded())
         // A few pixels hold nothing to go by, and coarse pictures of them can't be made.
         guard min(w, h2) >= 32, let plan = engine.gpu.device.makeBuffer(length: 80, options: .storageModeShared), let e = commands.makeComputeCommandEncoder() else { return nil }
@@ -112,7 +116,7 @@ extension FrameContext {
             var s = size(4), v = pool.take(s.w, s.h)
             u.level = 4
             step("seek", [a.mtl, b.mtl, v.mtl], u, s)
-            for (level, rounds) in [(3, [(4, 1), (2, 1)]), (2, [(8, 1), (4, 1), (2, 0.5)]), (1, [(12, 0.5), (6, 0.5), (3, 0.25)])] as [(Int, [(Float, Float)])] {
+            for (level, rounds) in [(3, [(4, 1), (2, 1)]), (2, [(8, 1), (4, 1), (2, 0.5)]), (1, [(12, 0.5), (6, 0.5), (3, 0.25)]), (0, [(6, 0.5)])] as [(Int, [(Float, Float)])] {
                 s = size(level); u.level = Float(level)
                 for (i, r) in rounds.enumerated() {
                     let finer = pool.take(s.w, s.h)
@@ -124,14 +128,16 @@ extension FrameContext {
             }
             return v
         }
-        let sa = small(a), sb = small(b), f = find(sa, sb, 0), g = find(sb, sa, 32), s = size(1)
+        let sa = small(a), sb = small(b), f = find(sa, sb, 0), g = find(sb, sa, 32), s = size(0)
         func sure(_ way: Tex, _ other: Tex) -> Tex { let o = pool.take(s.w, s.h); step("agree", [way.mtl, other.mtl, o.mtl], u, s); return o }
         func filled(_ way: Tex, _ picture: Tex) -> Tex { let o = pool.take(s.w, s.h); step("fill", [way.mtl, picture.mtl, o.mtl], u, s); return o }
         let there = sure(f, g), back = sure(g, f)
         step("judge", [there.mtl, back.mtl, sa.mtl, sb.mtl], u, (1, 1), plan, 64)
         let found = Ways(key: key, size: u.size, there: filled(there, sa), back: filled(back, sb), plan: plan)
+        found.frame = memory.frame
+        memory.list.removeAll { memory.frame - $0.frame > 2 }
+        if memory.list.count >= 12 { memory.list.removeFirst() }
         memory.list.append(found)
-        if memory.list.count > 12 { memory.list.removeFirst() }
         return found
     }
 
