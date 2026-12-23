@@ -18,6 +18,46 @@ enum Style {
         var ops: [[String: JSON]]
         /// An everyday word, which in a longer text may be about something else: “snow”, “party”.
         var isCommon = false
+        /// What was said about it, too: “tracking 78%”.
+        var details: [String] = []
+
+        /// The effect or the generator, when it is nothing but one.
+        var def: EffectDef? { ops.count == 1 ? (ops[0]["effect"] ?? ops[0]["generator"])?.text.flatMap { EffectRegistry.shared[$0] } : nil }
+
+        mutating func set(_ s: ParamSpec, _ v: Double) {
+            let r = s.range ?? 0...100, v = (s.unit == .percent ? v.rounded() : (v * 10).rounded() / 10).clamped(r.lowerBound, r.upperBound)
+            ops[0]["settings"] = .object((ops[0]["settings"]?.object ?? [:]).merging([s.id: .number(v)]) { $1 })
+            details.append("\(s.name.lowercased()) \(s.describe(.number(v)))")
+        }
+
+        /// So much of it: 50% of a glow lets through half of it, 200% is twice as strong.
+        mutating func take(_ percent: Double) {
+            if kind == .grade {
+                ops = ops.map { o in o.mapValues { v in v.double.map { .number($0 < 0 ? -percent : percent) } ?? v } }
+                details.append("\(percent.short)%")
+            } else if percent > 100, kind != .motion {
+                if let s = strength { set(s, s.def.number * percent / 100) }
+            } else { mix(percent) }
+        }
+
+        /// More or less of it than usual: heavy grain, a subtle shake.
+        mutating func take(_ much: Much) {
+            switch (kind, much) {
+            case (.grade, _): ops = ops.map { Style.scaled($0, much == .lots ? 1.7 : 0.5) }
+            case (_, .lots): if let s = strength { set(s, Style.amount(s, .lots)) }
+            default: if let s = def.flatMap(Settings.whole) { set(s, Style.amount(s, .little)) } else { mix(50) }
+            }
+        }
+
+        /// The setting that makes it stronger.
+        private var strength: ParamSpec? { def.flatMap { Settings.main($0) }.flatMap { $0.id != "mix" && $0.kind == .number && !$0.integer ? $0 : nil } }
+
+        /// Less of what bends or moves the picture is a smaller move: mixed with the picture as it was, everything would be there twice.
+        private mutating func mix(_ percent: Double) {
+            if let d = def, [.distort, .blur, .time].contains(d.category), let s = Settings.whole(d) { return set(s, s.def.number * percent / 100) }
+            ops = ops.map { Style.scaled($0, percent / 100) }
+            if def != nil { details.append("mix \(percent.short)%") }
+        }
 
         /// What it is made of.
         private var defs: [EffectDef] {
@@ -177,6 +217,13 @@ enum Style {
     private static let things: Set<String> = ["clip", "clips", "video", "videos", "photo", "photos", "picture", "pictures", "pic", "pics", "image", "images", "footage", "shot", "shots", "song", "track", "music", "montage", "movie", "trip", "folder", "scene", "project"]
     private static let few: Set<String> = ["bit", "little", "slightly", "slight", "subtle", "subtly", "gentle", "gently", "touch", "hint", "lightly", "faint", "mild", "mildly", "light", "soft"]
     private static let many: Set<String> = ["very", "really", "super", "extremely", "extreme", "much", "strong", "strongly", "heavy", "heavily", "intense", "lots", "lot", "way"]
+    /// The same about a single setting: high saturation, less noise.
+    private static let more = many.subtracting(["way"]).union(["high", "more", "stronger", "strongest", "heavier", "severe", "bad", "big", "bold", "massive", "maximum", "max", "plenty", "tons", "full", "clear", "clearly", "visible"])
+    private static let fewer = few.union(["low", "less", "weak", "weaker", "weakly", "reduced", "small", "tiny", "minimal"])
+    /// Behind a setting they only say once more that something is wrong with the picture: tracking errors.
+    private static let trouble: Set<String> = ["error", "errors", "problem", "problems", "trouble", "issue", "issues", "glitch", "glitches", "artifact", "artifacts", "line", "lines", "mark", "marks", "failure", "failures", "color", "colors", "colour", "colours"]
+    /// Beside a style they say what it is anyway: an old VHS tape, a real CRT television.
+    private static let same: Set<String> = ["old", "older", "real", "true", "classic", "typical", "authentic", "proper", "tape", "tv", "television", "screen", "monitor", "camera", "era", "time", "times", "days", "type", "tone", "touch"]
     private static let not: Set<String> = ["no", "without", "not", "remove", "less", "minus", "dont", "drop", "lose", "never"]
     /// Behind a style these belong to it: a Wes Anderson movie, a pop art poster.
     private static let kinds: Set<String> = ["film", "movie", "painting", "drawing", "illustration", "sketch", "poster", "paper", "trailer", "memory", "dream", "light", "scene"]
@@ -185,7 +232,7 @@ enum Style {
     /// Words that say nothing about the style.
     private static let filler: Set<String> = Set("""
         a an the it its this that these those them my your our of to in on at for with and or but then plus also please make makes made making give gives turn put get have has want would like can could be is are
-        some something kind sort very really so too more most just all everything over under across through from into as by i me we you now new again same one nice good great cool slow slowly quick quickly fast
+        some something kind sort very really so too more most just all everything over under across through from into as by i me we you now new again same one nice good great cool slow slowly quick quickly fast percent
         """.split(whereSeparator: \.isWhitespace).map(String.init)).union(after).union(before).union(things).union(few).union(many)
 
     /// Phrases without spaces and signs, with what they mean.
@@ -280,15 +327,18 @@ enum Style {
 
     /// What was asked for, what was asked to be left out, and the words nothing was found for.
     /// `exact`: the text is a whole sentence with other things in it, so only names count, and unknown words are nobody's business.
-    static func read(_ text: String, exact: Bool = false) -> (parts: [Part], without: [Part], unknown: [String]) {
-        var parts: [Part] = [], without: [Part] = [], unknown: [String] = []
+    /// `spare`: words beside a style that was found which say something about it that can't be set.
+    static func read(_ text: String, exact: Bool = false) -> (parts: [Part], without: [Part], unknown: [String], spare: [String]) {
+        var parts: [Part] = [], without: [Part] = [], unknown: [String] = [], spare: [String] = []
         func add(_ p: Part) { if !parts.contains(where: { $0.name == p.name }) { parts.append(p) } }
-        let plain = text.lowercased().replacingOccurrences(of: "[’'`]", with: "", options: .regularExpression)
+        let plain = text.lowercased().replacingOccurrences(of: "[’'`]", with: "", options: .regularExpression).replacingOccurrences(of: "%", with: " percent ")
         for phrase in plain.components(separatedBy: CharacterSet(charactersIn: ",;.!?:()[]{}\"“”„\n/+|")) {
             let w = phrase.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "&" }).map(String.init), and: Set = ["and", "with", "plus"]
-            var i = 0, from = 0, rest: [String] = [], found = false, used: Set<Int> = []
+            var i = 0, from = 0, rest: [Int] = [], found = false, used: Set<Int> = []
             /// What these words stand for.
             func means(_ r: Range<Int>) -> Part? { named(w[r].joined()) ?? (r.count == 2 ? overlay(w[r.lowerBound], w[r.lowerBound + 1]) : nil) }
+            /// A style begins here.
+            func starts(_ j: Int) -> Bool { j < w.count && (1...min(6, w.count - j)).contains { means(j..<j + $0) != nil } }
             /// These words stand beside an “and”, and stand for something: “with snow and rain”, “snow and neon rain”.
             func isListed(_ r: Range<Int>) -> Bool {
                 let before = r.lowerBound > 0 && and.contains(w[r.lowerBound - 1]), after = r.upperBound < w.count && and.contains(w[r.upperBound])
@@ -302,13 +352,14 @@ enum Style {
             while i < w.count {
                 let n = (1...min(6, w.count - i)).reversed().first { n in
                     // “a soft glow” is a glow: a word for how much is no style of its own in front of one.
-                    n > 1 ? means(i..<i + n) != nil : !((few.contains(w[i]) || many.contains(w[i])) && i + 1 < w.count && named(w[i + 1]) != nil) && named(w[i]) != nil
+                    n > 1 ? means(i..<i + n) != nil : !((few.contains(w[i]) || many.contains(w[i])) && starts(i + 1)) && named(w[i]) != nil
                 }
                 // “A cool edit” isn't about colors.
-                guard let n, n > 1 || w[i] != "cool", var p = means(i..<i + n) else { rest.append(w[i]); i += 1; continue }
+                guard let n, n > 1 || w[i] != "cool", var p = means(i..<i + n) else { rest.append(i); i += 1; continue }
                 let lead = Array(w[from..<i].suffix(5)), next = i + n < w.count ? w[i + n] : ""
                 // “It looks old” is a style, an old camcorder is a camcorder.
-                if n == 1, w[i] == "old" && !next.isEmpty && !after.contains(next) || found && lead.isEmpty && kinds.contains(w[i]) { i += 1; from = i; continue }
+                if n == 1, w[i] == "old", !next.isEmpty, !after.contains(next) { i += 1; continue }
+                if n == 1, found, lead.isEmpty, kinds.contains(w[i]) { i += 1; from = i; continue }
                 // Alone between two commas it can only be the style, unless it is what the video is of or made from.
                 let alone = !(0..<i).contains { isOther($0) || ["of", "from", "my", "our"].contains(w[$0]) } && !(i + n..<w.count).contains(where: isOther) && !things.contains(next)
                 // “No snow”, “take the snow out”, “get rid of the snow”
@@ -316,21 +367,113 @@ enum Style {
                 let no = gone && p.ops[0]["effect"] != "cutout"
                 if exact, p.isCommon, !alone, !no, !said(lead, next) { i += n; continue }
                 p.words = w[i..<i + n].joined(separator: " ")
-                if no { without.append(p) } else {
-                    if lead.contains(where: few.contains) { p.ops = p.ops.map { scaled($0, 0.5) } } else if p.kind == .grade, lead.contains(where: many.contains) { p.ops = p.ops.map { scaled($0, 1.7) } }
-                    add(p)
-                }
                 found = true
                 used.formUnion(i..<i + n)
-                i += n
+                var end = i + n
+                if no { without.append(p) } else {
+                    if let (share, last) = share(w, i, end) { p.take(share); used.formUnion(end..<last); end = last }
+                    else if lead.contains(where: few.contains) { p.take(.little) }
+                    // “Heavy grain”, “a really old VHS tape”; but “is there a way to make it VHS” isn't about how much.
+                    else if p.kind == .grade ? lead.contains(where: many.contains) : lead.last(where: { !same.contains($0) && !["a", "an", "the", "of"].contains($0) }).map({ $0 != "way" && many.contains($0) }) ?? false { p.take(.lots) }
+                    let more = details(&p, w, end, isStyle: starts, exact)
+                    used.formUnion(more)
+                    if let l = more.max() { rest += (end..<l).filter { !more.contains($0) }; end = l + 1 }
+                    add(p)
+                }
+                i = end
                 from = i
             }
-            // (Beside a style that was found the other words only say more about it.)
-            let odd = rest.filter { !filler.contains($0) && !not.contains($0) && Double($0) == nil }.joined(separator: " ")
-            if exact || found || odd.isEmpty { continue }
-            if var p = nearest(odd) { p.words = odd; add(p) } else { unknown.append(odd) }
+            // “VHS, with strong tracking errors”, “glitch, really heavy”
+            if !found, var p = parts.last {
+                let took = details(&p, w, 0, isStyle: { _ in false }, exact)
+                if took.isEmpty, w.allSatisfy(filler.contains), let l = w.last(where: { many.contains($0) || few.contains($0) }), l != "way" { p.take(few.contains(l) ? .little : .lots) }
+                parts[parts.count - 1] = p
+                found = !took.isEmpty
+                rest.removeAll(where: took.contains)
+            }
+            let odd = rest.map { w[$0] }.filter { !filler.contains($0) && !not.contains($0) && !more.contains($0) && !fewer.contains($0) && Double($0) == nil }
+            if exact || odd.isEmpty { continue }
+            // Beside a style that was found the other words only say more about it: “arcade CRT”.
+            if found {
+                let left = odd.filter { !same.contains($0) }
+                if left.isEmpty { continue }
+                if let p = parts.last, p.ops[0]["preset"] == nil, let s = p.def?.preset(for: SearchWords(left.joined(separator: " "))) {
+                    parts[parts.count - 1].ops[0]["preset"] = .string(s.name)
+                    parts[parts.count - 1].details.insert("the preset \(s.name)", at: 0)
+                } else { spare += left }
+                continue
+            }
+            let words = odd.joined(separator: " ")
+            if var p = nearest(words) { p.words = words; add(p) } else { unknown.append(words) }
         }
-        return (parts, without, unknown)
+        return (parts, without, unknown, spare)
+    }
+
+    // MARK: How much
+
+    enum Much { case none, little, some, lots }
+
+    /// How much of a setting that is, from what it is without a word about it.
+    fileprivate static func amount(_ s: ParamSpec, _ much: Much) -> Double {
+        let was = s.def.number, top = min(s.range?.upperBound ?? 100, s.unit == .percent ? max(100, was * 2) : was * 2.5)
+        switch much {
+        case .none: return 0
+        case .little: return was > 0 ? was * 0.4 : top * 0.2
+        case .some: return was + (top - was) * 0.35
+        case .lots: return was + (top - was) * 0.7
+        }
+    }
+
+    /// The setting a word names, when it is a plain amount: the tracking, the noise and the bleeding of a tape.
+    private static func setting(_ word: String, _ d: EffectDef) -> ParamSpec? {
+        let all = d.params.filter { $0.kind == .number && $0.unit == .percent && $0.range?.lowerBound == 0 }, stem = SearchWords.other(word) ?? word
+        if let s = all.first(where: { Easing.key($0.id) == word || Easing.key($0.name) == word }) { return s }
+        guard stem.count > 3 else { return nil }
+        return all.first { s in s.id.count < stem.count + 5 && Easing.key(s.id).hasPrefix(stem) }
+    }
+
+    /// “50% VHS”, “VHS at 50%”: how much of it, and where the words about it end.
+    private static func share(_ w: [String], _ from: Int, _ end: Int) -> (Double, end: Int)? {
+        if from > 1, w[from - 1] == "percent", let v = Double(w[from - 2]) { return (v, end) }
+        var j = end
+        while j < w.count, ["at", "to", "by", "with", "strength", "intensity", "opacity", "about", "around", "only"].contains(w[j]) { j += 1 }
+        guard j + 1 < w.count, w[j + 1] == "percent", let v = Double(w[j]) else { return nil }
+        // “With 50% noise” is about the noise.
+        let next = j + 2 < w.count ? w[j + 2] : ""
+        if ["strength", "intensity", "opacity"].contains(next) { return (v, j + 3) }
+        return next.isEmpty || !w[end..<j].contains("with") ? (v, j + 2) : nil
+    }
+
+    /// What stands behind an effect about it: “with strong tracking errors”, “without flicker and noise”, “with noise at 80%”. Gives the words it took.
+    private static func details(_ p: inout Part, _ w: [String], _ from: Int, isStyle: (Int) -> Bool, _ exact: Bool) -> Set<Int> {
+        guard let d = p.def else { return [] }
+        var used: Set<Int> = [], much = Much.some, open = false, given: Double?, j = from
+        while j < w.count {
+            let t = w[j]
+            // (“Big letters” in a sentence about other things are nobody's noise.)
+            if t == "with" || t == "having" { (open, much) = (true, .some) }
+            else if t == "without" || not.contains(t) && t != "less" { (open, much) = (true, .none) }
+            else if more.contains(t) { (open, much) = (true, .lots) }
+            else if fewer.contains(t) { (open, much) = (true, .little) }
+            else if ["and", "plus"].contains(t) { if !open { break } }
+            else if let v = Double(t) { if j + 1 < w.count, w[j + 1] == "percent" { given = v; j += 1 } }
+            else if open || given != nil, let (s, n) = (j + 1 < w.count ? setting(t + w[j + 1], d).map { ($0, 2) } : nil) ?? setting(t, d).map({ ($0, 1) }) {
+                var end = j + n
+                while end < w.count, trouble.contains(w[end]) { end += 1 }
+                var k = end
+                while k < w.count, ["at", "to", "of", "about", "around"].contains(w[k]) { k += 1 }
+                if given == nil, k < w.count, let v = Double(w[k]), !exact || k + 1 < w.count && w[k + 1] == "percent" { given = v; end = k + 1; if end < w.count, w[end] == "percent" { end += 1 } }
+                p.set(s, given ?? amount(s, much))
+                used.formUnion(j..<end)
+                given = nil
+                if much != .none { much = .some }
+                j = end
+                continue
+            }
+            else if !filler.contains(t), isStyle(j) || exact { break }
+            j += 1
+        }
+        return used
     }
 
     /// An everyday word is meant as a style by what stands around it.
@@ -347,12 +490,12 @@ enum Style {
     }
 
     /// The same, weaker or stronger.
-    private static func scaled(_ o: [String: JSON], _ k: Double) -> [String: JSON] {
+    fileprivate static func scaled(_ o: [String: JSON], _ k: Double) -> [String: JSON] {
         var o = o
         switch o["op"]?.text {
         case "apply_look": if o["look"] != nil { o["strength"] = .number(100 * k) } else { for (n, v) in o { if let d = v.double { o[n] = .number(d * k) } } }
         case "apply_motion": o["amount"] = .number(k)
-        case "add_effect", "add_generator": o["settings"] = ["mix": .number(100 * k)]
+        case "add_effect", "add_generator": o["settings"] = .object((o["settings"]?.object ?? [:]).merging(["mix": .number(100 * k)]) { $1 })
         default: break
         }
         return o
@@ -361,10 +504,14 @@ enum Style {
     // MARK: The command
 
     static func run(_ call: Call) throws -> CommandResult {
-        let text = try call.text("style") ?? "", (parts, without, unknown) = read(text, exact: try call.flag("exact") ?? false), replace = try call.flag("replace") ?? false
+        let text = try call.text("style") ?? "", (parts, without, unknown, spare) = read(text, exact: try call.flag("exact") ?? false), replace = try call.flag("replace") ?? false
         if !unknown.isEmpty { call.warn("Nothing in the library fits \(Read.list(unknown.map { "“\($0)”" }, "or")). list_effects without a query shows all names.") }
-        let data: [String: JSON] = ["parts": .array(parts.map(\.json)), "without": .array(without.map(\.json)), "unknown": .list(unknown)]
-        func what(_ p: Part) -> String { "\(p.words) → \([.grade, .turn].contains(p.kind) ? p.name : "the \(p.kind == .stack ? "effects" : (p.kind == .motion ? "movement" : p.kind.rawValue)) \(p.name)")" }
+        if !spare.isEmpty { call.warn("\(Read.list(spare.map { "“\($0)”" })) \(spare.count == 1 ? "was" : "were") left out: nothing here can be set by \(spare.count == 1 ? "that word" : "these words").") }
+        let data: [String: JSON] = ["parts": .array(parts.map(\.json)), "without": .array(without.map(\.json)), "unknown": .list(unknown + spare)]
+        func what(_ p: Part) -> String {
+            let more = p.details.isEmpty ? "" : " with \(Read.list(p.details))"
+            return "\(p.words) → \([.grade, .turn].contains(p.kind) ? p.name : "the \(p.kind == .stack ? "effects" : (p.kind == .motion ? "movement" : p.kind.rawValue)) \(p.name)")\(more)"
+        }
         guard call.has("clip") else {
             guard !parts.isEmpty else { return CommandResult("Nothing in “\(text)” is a style the library knows.", data: .object(data)) }
             var ready: [String: JSON] = ["clip": "all", "style": .string(text)]

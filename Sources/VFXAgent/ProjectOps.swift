@@ -46,7 +46,7 @@ enum Format {
 
     /// The shape of a picture or video, in the size of Full HD, whatever its own: titles and effects need the pixels.
     private static func like(_ path: String, _ call: Call) throws -> (w: Int, h: Int)? {
-        let file = (path as NSString).expandingTildeInPath
+        let plain = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path, file = (plain as NSString).expandingTildeInPath
         guard file.hasPrefix("/") else { return nil }
         guard FileManager.default.fileExists(atPath: file) else { throw CommandError("There is no file \(path) to take the format from.") }
         let i = try call.engine.tools.probe(file)
@@ -70,7 +70,8 @@ enum Format {
     static func read(_ call: Call, old: (w: Int, h: Int)? = nil) throws -> (w: Int, h: Int)? {
         var out = old
         if let s = try call.text("format") {
-            guard let f = try size(s) ?? like(s, call) else { throw CommandError("“format” can be \(Read.list(names, "or")), a size like 1920x1080, or the path of a picture or video to have its shape, not “\(s)”.") }
+            // (A path first: the folder of a video can be called “square” or “home-11”.)
+            guard let f = try like(s, call) ?? size(s) else { throw CommandError("“format” can be \(Read.list(names, "or")), a size like 1920x1080, or the path of a picture or video to have its shape, not “\(s)”.") }
             out = f
         }
         let w = try call.number("width"), h = try call.number("height")

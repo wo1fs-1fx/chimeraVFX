@@ -27,6 +27,32 @@ struct StyleTests {
         #expect(Style.read("slightly darker").parts[0].ops[0]["exposure"] == -15 && Style.read("much darker").parts[0].ops[0]["exposure"] == -51)
     }
 
+    /// What is said about a style is done, too: how strong it is, and what is to be seen of it.
+    @Test func detailsOfAStyle() throws {
+        func ops(_ s: String, _ exact: Bool = false) -> [[String: JSON]] { Style.read(s, exact: exact).parts.flatMap(\.ops) }
+        func set(_ s: String, _ exact: Bool = false) -> JSON? { ops(s, exact).last?["settings"] }
+        for s in ["old VHS tape with strong tracking errors", "VHS with strong tracking", "vhs, strong tracking errors", "VHS, with really bad tracking problems"] { #expect(set(s) == ["tracking": 78], "\(s)") }
+        #expect(set("make it look like an old VHS tape with strong tracking errors and write SALE on it", true) == ["tracking": 78])
+        #expect(set("VHS without tracking errors and noise") == ["tracking": 0, "noise": 0] && set("CRT with less curve and no flicker") == ["curve": 18, "flicker": 0])
+        #expect(set("VHS with noise at 80%") == ["noise": 80] && set("VHS with 20% noise") == ["noise": 20] && set("VHS with bleeding colors") == ["bleed": 71])
+        // How much of all of it. (Half of a shaken picture over one that isn't would show everything twice.)
+        #expect(set("strong glow") == ["amount": 170] && set("soft glow") == ["amount": 40] && set("glow at 50%") == ["mix": 50] && set("glow 200%") == ["amount": 200])
+        #expect(set("a really old VHS tape") == ["wear": 85] && set("subtle camera shake") == ["amount": 40] && set("camera shake at 50%") == ["amount": 50] && set("glitch, really heavy") == ["amount": 94])
+        #expect(ops("20% brighter")[0]["exposure"] == 20 && ops("darker by 20%")[0]["exposure"] == -20)
+        #expect(ops("worn out CRT screen")[0]["preset"] == "Worn Out")
+        // What stands behind belongs to the last one before it, and another style is one of its own.
+        let all = Style.read("film grain and VHS with strong tracking errors and snow").parts
+        #expect(all.map(\.name) == ["Film Grain", "VHS Tape", "Snow"] && all[0].details.isEmpty && all[1].details == ["tracking error 78%"] && all[2].details.isEmpty)
+        #expect(names("old camcorder with heavy shake") == ["Camcorder", "Camera Shake"] && names("VHS and a bit of noise") == ["VHS Tape", "Film Grain"])
+        // In a sentence about other things nothing else is meant by it, and an amount of something else isn't one of a style.
+        for s in ["is there a way to make it look like VHS", "VHS look, and write SALE with big letters", "make the title 50% bigger and add VHS", "VHS for 5 seconds"] { #expect(set(s, true) == nil, "\(s)") }
+        // Nothing is dropped in silence.
+        #expect(Style.read("VHS from my basement").spare == ["basement"] && Style.read("an old VHS look, please").spare.isEmpty)
+        let b = try Bench.colors()
+        let r = b.ok(["op": "style", "clip": "c1", "style": "VHS from my basement with strong tracking errors"]), e = try #require(b.clip("c1").effects.last)
+        #expect(e.type == "vhs" && e.params["tracking"]?.value.number == 78 && r.message.contains("with tracking error 78%") && r.warnings.contains { $0.contains("“basement” was left out") })
+    }
+
     /// In a sentence about other things, everyday words are only a style when they are said like one.
     @Test func inWholeSentences() {
         for (words, all) in [("make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it", ["Slow Push In", "VHS Tape"]), ("turn it upside down in black and white", ["upside down", "Black & White"]),

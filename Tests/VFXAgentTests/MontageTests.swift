@@ -96,5 +96,14 @@ struct MontageTests {
         }
         b.no(["op": "create_project", "name": "x", "format": "/nowhere/a.jpg"], "There is no file")
         b.no(["op": "create_project", "name": "x", "format": .string(Material.song.path)], "has no picture")
+        // Words in a path are no formats.
+        let square = FileManager.default.temporaryDirectory.appendingPathComponent("square-\(UUID().uuidString)/vertical 1-1.\(Material.tower.pathExtension)")
+        try FileManager.default.createDirectory(at: square.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: square.deletingLastPathComponent()) }
+        try FileManager.default.copyItem(at: Material.tower, to: square)
+        for path in [square.path, square.absoluteString] {
+            let r = b.ok(["op": "create_project", "name": "x", "format": .string(path)])
+            #expect(r.data["width"] == 960 && r.data["height"] == 1920, "\(r.message)")
+        }
     }
 }

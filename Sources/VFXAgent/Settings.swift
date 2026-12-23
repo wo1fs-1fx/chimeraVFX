@@ -73,6 +73,11 @@ enum Settings {
         return d.param("mix")
     }
 
+    /// The setting that all of an effect goes with, so that less of it is less of everything: the amount of a shake, the wear of a tape, the radius of a blur.
+    static func whole(_ d: EffectDef) -> ParamSpec? {
+        d.params.first { s in s.kind == .number && (much.contains(Easing.key(s.id)) || s.id == d.params[0].id && ["wear", "radius", "blur", "height", "distance", "shift", "fade", "age"].contains(s.id)) }
+    }
+
     /// The setting a name stands for. With a value it is one that can have it; `taken` are those that were given by their own names.
     static func named(_ name: String, _ value: JSON?, _ d: EffectDef, about: String? = nil, taken: Set<String> = []) -> ParamSpec? {
         let all = d.allParams, own = Finder.pick(name, all), words = parts(name)
