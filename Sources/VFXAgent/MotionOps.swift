@@ -395,8 +395,7 @@ enum Motion {
         Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
         let path = q.followsPath(s.spec), row = list.sorted { $0.t < $1.t }
         if last > k.duration + 0.02 {
-            let got = s.show(q.keyed(at: k.duration, path: path)), goal = s.show(q.keyed(at: last, path: path))
-            var note = "\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end\(got == goal ? "" : ": \(s.name) gets to \(got) and not to \(goal)")."
+            var note = cut(k, s, q, last)
             // As long as just one other clip: a text was moved for the six seconds of the video under it.
             let fits = one && first < f.comp.frame ? f.comp.clips.filter { $0.id != k.id && abs($0.duration - last) < f.comp.frame && $0.spec(s.spec.id) != nil && s.owner == .clip } : []
             if fits.count == 1 { note += call.otherwise("\(fits[0].label) is \(Show.seconds(last)) long. If that one was meant", call.again(["clip": .string(fits[0].id)])) }
@@ -430,6 +429,12 @@ enum Motion {
         }
         if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
         return (text, .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] }))
+    }
+
+    /// A movement that goes on after its clip.
+    private static func cut(_ k: Clip, _ s: Slot, _ q: Prop, _ last: Double) -> String {
+        let path = q.followsPath(s.spec), got = s.show(q.keyed(at: k.duration, path: path)), goal = s.show(q.keyed(at: last, path: path))
+        return "\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end\(got == goal ? "" : ": \(s.name) gets to \(got) and not to \(goal)")."
     }
 
     /// Keyframes in the ways people write them: objects, pairs, or {"0": 0, "1.5": 100}. `all`: every one of them has to have a value for the property.
@@ -492,6 +497,7 @@ enum Motion {
                 if !had, i > 0 { q.setCurve(i - 1, try curve("easyEase"), path: path) }
                 q.value = q.keys.last?.v ?? v
                 Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
+                if t > k.duration + 0.02 { call.warn(cut(k, s, q, t)) }
                 said.append(fresh ? "\(s.name) goes from \(s.show(old)) at \(Show.time(0)) to \(s.show(v)) at \(Show.time(t)) of the clip" : "\(s.name) \(s.show(v)) at \(Show.time(t)) of the clip (\(Read.count(q.keys.count, "keyframe")))")
             }
             if !said.isEmpty { done.append((k.id, said)) }

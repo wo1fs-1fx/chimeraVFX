@@ -415,6 +415,7 @@ enum Structure {
             return CommandResult("Nothing was cut: nobody talks in \(Finder.some(voices)). To take \(voices.count == 1 ? "it" : "them") out of the video: \(Show.call("delete_clips", ["clip": .string(voices.map(\.id).joined(separator: ", "))])).", data: ["cuts": 0])
         }
         if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(voices))\(voices.allSatisfy(silent) ? ": nobody talks in \(voices.count == 1 ? "it" : "them")." : (below.isEmpty ? ". “threshold” -30 finds more, “minimum” 0.3 shorter ones." : "."))\(notes.joined())", data: ["cuts": 0]) }
+        if let c { Edits.tellMet(f.comp, c, call) }
         return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "ends": .list(ends.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
 

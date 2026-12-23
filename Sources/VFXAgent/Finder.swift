@@ -298,9 +298,19 @@ final class Finder {
         }
         // (“c5 text” and “c5 at 0:01.00” are the same clip.)
         let isSame = w.allSatisfy { ["clip", "layer", "the", "at", "on", "lane", "from", "to", "s", "sec", "seconds"].contains($0) || Finder.kinds[$0] == c.kind || $0 == c.what || $0.allSatisfy(\.isNumber) }
-            && Finder.times(rest).allSatisfy { t in TimeText.read(.string(t), rate: comp.rate, length: comp.duration).map { t in [c.start, c.end, c.duration, Double(abs(c.lane))].contains { abs($0 - t) < 0.01 } } ?? false }
+            && owns(Finder.times(rest), c).all
         if !isSame { call.warn("“\(word)” was read as \(c.label).") }
     }
+
+    /// Whether numbers behind an id only say of the clip where it is, and whether both its ends are among them.
+    func owns(_ times: [String], _ c: Clip) -> (all: Bool, ends: Bool) {
+        let t = times.map { TimeText.read(.string($0), rate: comp.rate, length: comp.duration) ?? -1 }
+        func has(_ x: Double) -> Bool { t.contains { abs($0 - x) < 0.01 } }
+        return (t.allSatisfy { x in [c.start, c.end, c.duration, Double(abs(c.lane))].contains { abs($0 - x) < 0.01 } }, has(c.start) && has(c.end))
+    }
+
+    /// "c2 audio, c4 audio": the texts in one that begin with the id of a clip each.
+    func each(_ s: String) -> [String] { let l = Finder.apart(s); return l.allSatisfy { headed($0) != nil } ? l : [s] }
 
     /// The times and numbers in a text: "0:01.00–0:04.00", "1 to 3".
     static func times(_ s: String) -> [String] {
