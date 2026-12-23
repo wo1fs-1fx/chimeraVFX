@@ -192,11 +192,14 @@ public struct Op: @unchecked Sendable {
     }
 
     /// A typical call as JSON, the arguments in the order they are described.
-    public var exampleJSON: String {
-        var parts = ["\"op\": \"\(name)\""]
-        if use == .changes || example["project"] != nil { parts.append("\"project\": \(example["project"]?.string() ?? "\"trip\"")") }
-        parts += pairs(example).map { "\"\($0.0)\": \($0.1.string())" }
-        return "{\(parts.joined(separator: ", "))}"
+    public var exampleJSON: String { written(example, project: use == .changes ? example["project"] ?? "trip" : example["project"]) }
+
+    /// What any command looks like, without a project or a clip that somebody would have to have.
+    static var sample: String { find("add_text").map { $0.written($0.example, project: nil) } ?? "{\"op\": …}" }
+
+    /// A call of it as JSON.
+    func written(_ args: JSON, project: JSON?) -> String {
+        "{\((["\"op\": \"\(name)\""] + (project.map { ["\"project\": \($0.string())"] } ?? []) + pairs(args).map { "\"\($0.0)\": \($0.1.string())" }).joined(separator: ", "))}"
     }
 
     /// The same for the command line.
@@ -217,8 +220,8 @@ public struct Op: @unchecked Sendable {
         return o.filter { $0.key != "project" }.sorted { (rank[$0.key] ?? 999, $0.key) < (rank[$1.key] ?? 999, $1.key) }.map { ($0.key, $0.value) }
     }
 
-    /// All about it, for `help <command>`. `project` stands in the example then; without it other names are listed, too.
-    public func help(line: Bool = false, project: ID? = nil) -> String {
+    /// All about it, for `help <command>`. In an answer to a mistake there is only an example that works, if there is one, and no other names.
+    public func help(line: Bool = false, mistake: Bool = false, example real: String? = nil) -> String {
         var out = ["\(name): \(about)"]
         let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; else the open or newest one"), required: use == .changes)]) + args
         let w = all.map(\.name.count).max() ?? 0
@@ -227,8 +230,8 @@ public struct Op: @unchecked Sendable {
             if case .choice(let c) = a.kind { h += (h.isEmpty ? "" : ". ") + "One of: " + c.joined(separator: ", ") }
             out.append("  \(a.name.padding(toLength: w, withPad: " ", startingAt: 0))  \(h)\(a.required ? " (needed)" : "")")
         }
-        out.append("Example: \(line ? exampleLine : project.map { exampleJSON.replacingOccurrences(of: "\"trip\"", with: "\"\($0)\"") } ?? exampleJSON)")
-        if !aliases.isEmpty, project == nil { out.append("Also called: \(aliases.joined(separator: ", "))") }
+        if let e = mistake ? real : line ? exampleLine : exampleJSON { out.append("Example: \(e)") }
+        if !aliases.isEmpty, !mistake { out.append("Also called: \(aliases.joined(separator: ", "))") }
         return out.joined(separator: "\n")
     }
 

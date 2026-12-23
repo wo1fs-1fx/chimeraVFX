@@ -73,8 +73,8 @@ final class Call {
         }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
         if !missing.isEmpty {
-            let odd = rest.isEmpty ? "" : " It doesn't know \(Read.list(rest.keys.sorted().map { "“\($0)”" }))."
-            throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) Example: \(op.exampleJSON)")
+            let odd = rest.isEmpty ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
+            throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
     }
 
@@ -134,7 +134,7 @@ final class Call {
 
     func text(_ name: String) throws -> String? {
         guard let j = self[name] else { return nil }
-        guard let s = j.text else { throw CommandError("“\(name)” should be text. Example: \(op.exampleJSON)") }
+        guard let s = j.text else { throw CommandError("“\(name)” should be text. \(example(without: [name]))") }
         return s
     }
 
@@ -231,6 +231,16 @@ final class Call {
         if x.command == "add_transition", given["side"] == nil, op.name == "apply_motion" { more["side"] = Op.words(x.said).contains { ["out", "exit"].contains($0) } ? "end" : "start" }
         if x.command == "add_title", let texts = Op.find(x.command)?.arg("texts"), !(Array(given.keys) + rest.keys).contains(where: { texts.answers(to: Easing.key($0)) }) { return nil }
         return handed(to: x.command, without: arg, more, "“\(x.name)” is \(x.what), so \(x.command) was used.")
+    }
+
+    /// This call as it would be right, with what is in the project; in words when nothing there fits. `with`: what it lacks, though it could do without.
+    func example(without wrong: [String] = [], with more: [String] = []) -> String {
+        do {
+            let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, given.filter { !wrong.contains($0.key) }, also: more, f)
+            // Which clip is meant only the one who asks can know.
+            let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.sorted { $0.start < $1.start })). " : nil } ?? ""
+            return "\(choice)Example: \(e)"
+        } catch { return Show.error(error) }
     }
 
     /// This call with another value for one argument.

@@ -44,6 +44,93 @@ import VFXCore
         #expect(same.count > 8 && twice.count > 8, "\(same) \(twice)")
     }
 
+    // MARK: Examples in errors
+
+    /// The full project under another name and with other ids than the examples of the commands have.
+    private func nine() throws -> Bench {
+        let b = try Bench.full(), all = try JSONEncoder().encode(b.project), text = try #require(String(data: all, encoding: .utf8))
+        let other = text.replacingOccurrences(of: #""c(\d+)""#, with: "\"c5$1\"", options: .regularExpression).replacingOccurrences(of: #""m(\d+)""#, with: "\"m7$1\"", options: .regularExpression)
+        var p = try JSONDecoder().decode(Project.self, from: Data(other.utf8))
+        p.id = "nine"; p.name = "Nine"
+        try b.store.create(p)
+        b.id = "nine"
+        return b
+    }
+
+    /// The example in an error, if it has one.
+    private func shown(_ s: String) throws -> JSON? { try s.range(of: "Example: ").map { try JSON.parse(String(s[$0.upperBound...].prefix { $0 != "\n" })) } }
+
+    /// Small models copy the example of an error as it stands. So it names what is there, and works.
+    @Test func examplesInErrorsAreReal() throws {
+        var words: Set<String> = [], tried = 0
+        for o in Op.all where o.use != .none {
+            for a in o.args where a.required {
+                let b = try nine()
+                var j = try JSON.parse(o.exampleJSON.replacingOccurrences(of: #"\bc(\d+)\b"#, with: "c5$1", options: .regularExpression).replacingOccurrences(of: #""m(\d+)""#, with: "\"m7$1\"", options: .regularExpression)).object ?? [:]
+                j["project"] = "nine"; j[a.name] = nil
+                if o.name == "relink_media", a.name != "file" { j["file"] = .string(Material.street.path) }
+                if o.name == "bake_expression" { b.ok(["op": "set_expression", "clip": "c53", "property": "rotation", "expression": "time"]) }
+                if o.name == "rove" { b.ok(["op": "animate", "clip": "c53", "property": "position", "keyframes": [["time": 0, "value": [0, 0]], ["time": 0.5, "value": [300, 0]], ["time": 2, "value": [300, 200]]]]) }
+                let r = b.no(.object(j), "\(o.name) needs “\(a.name)”")
+                guard let e = try shown(r.message) else { words.insert("\(o.name).\(a.name)"); continue }
+                tried += 1
+                #expect(e["project"] == "nine", "\(r.message)")
+                // What was given is still in it.
+                for (k, v) in j where k != "clip" { #expect(e[k] == v, "\(o.name): “\(k)” is lost in \(r.message)") }
+                let done = b.run(e)
+                #expect(done.ok, "\(o.name) without “\(a.name)”: \(e.string()) → \(done.message)")
+            }
+        }
+        #expect(tried > 40, "\(tried)")
+        // Nothing can be shown for a file that only the person knows, and nobody is to delete what an example names.
+        #expect(words == ["import_media.files", "relink_media.file", "remove_media.media", "delete_clips.clip"], "\(words)")
+    }
+
+    /// Some commands can do without each of their arguments, but not without all of them. Their examples are made in the same way.
+    @Test func examplesFitWhatWasGiven() throws {
+        for j: JSON in [
+            ["op": "animate", "clip": "c53", "property": "position"], ["op": "animate", "clip": "c54", "property": "color", "duration": 1], ["op": "animate", "clip": "c56", "property": "volume", "ease": "snappy"],
+            ["op": "animate", "clip": "c56"], ["op": "animate", "clip": "c55", "property": "scale", "duration": 1], ["op": "add_markers", "name": "Drop"], ["op": "add_markers", "name": "Drop", "markers": []],
+            ["op": "add_text", "text": ["a": 1], "at": 1], ["op": "remove_effect", "effect": "glow"], ["op": "replace_media", "media": "m72"], ["op": "copy_effects", "to": "c51"], ["op": "delete_range", "from": 18],
+        ] {
+            let b = try nine(), r = b.no(j)
+            if j["op"] == "copy_effects" { #expect(r.message.contains("No clip here has an effect"), "\(r.message)"); continue }
+            let e = try #require(try shown(r.message), "\(r.message)"), done = b.run(e)
+            #expect(done.ok, "\(r.message) → \(done.message)")
+            for (k, v) in j.object ?? [:] where !["markers", "text"].contains(k) { #expect(e[k] == v, "\(r.message)") }
+        }
+        // Which clip is meant only the one who asks can know.
+        let many = try nine().no(["op": "add_effect", "effect": "vhs"]).message
+        #expect(many.contains(" Clips: ") && many.contains("c53 “sunset”, c55 “tower”"), "\(many)")
+    }
+
+    /// Where there is nothing yet, no example makes up a clip or a file.
+    @Test func nothingIsMadeUpInAnEmptyProject() throws {
+        for o in Op.all where o.use != .none {
+            for a in o.args where a.required {
+                let b = try Bench.trip(), r = b.no(["op": .string(o.name)], "\(o.name) needs “")
+                #expect(r.message.range(of: #""[cmek]\d+"|\.mov|\.mp3|/Users/"#, options: .regularExpression) == nil, "\(r.message)")
+                if let e = try shown(r.message) { let done = b.run(e); #expect(done.ok, "\(o.name): \(e.string()) → \(done.message)") } else { #expect(r.message.contains("add_clip") || r.message.contains("import_media") || r.message.contains("There are no") || r.message.contains("given"), "\(o.name), \(a.name): \(r.message)") }
+            }
+        }
+    }
+
+    /// The same mistake twice is answered with all about the command, and that has an example that works here, too.
+    @Test func anExampleForEveryCommand() throws {
+        var none: Set<String> = []
+        for o in Op.all where o.use != .none && !["undo", "redo", "show", "delete_project", "export_video"].contains(o.name) {
+            let b = try nine(), c = try Call(try #require(Op.find("read_project")), ["project": "nine"], engine: b.engine, who: "tester")
+            guard let e = try? Missing.example(o, [:], c.finder(c.project())) else { none.insert(o.name); continue }
+            let done = b.run(try JSON.parse(e))
+            #expect(done.ok, "\(e) → \(done.message)")
+        }
+        #expect(none == ["import_media", "relink_media", "remove_media", "delete_clips", "bake_expression", "rove"], "\(none)")
+        let b = try nine(), t = Talk(b), wrong: JSON = ["project": "nine", "clip": "c1", "effect": "glow"]
+        _ = t.call("add_effect", wrong)
+        let again = t.call("add_effect", wrong).text
+        #expect(again.contains("sent before") && again.contains(#"Example: {"op": "add_effect", "project": "nine", "clip": "c51""#), "\(again)")
+    }
+
     @Test func showNeedsTheApp() throws {
         let b = try Bench.full()
         b.no(["op": "show", "time": 2], "app")

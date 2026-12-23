@@ -203,7 +203,7 @@ import simd
         b.ok(["op": "set", "clip": "c2", "name": "Skater"])
         b.ok(["op": "set", "clip": "c3", "set": ["follow": "skater"]])
         #expect(b.p.mainComp.clip("c3")?.parent == "c2")
-        #expect(b.ok(["op": "list_effects", "query": "follow a person"]).message.hasPrefix("To make a title, a sticker or an effect follow what moves in a video: {\"op\": \"track\"") && !b.ok(["op": "list_effects", "query": "vhs tracking"]).message.contains("\"track\""))
+        #expect(b.ok(["op": "list_effects", "query": "follow a person"]).message.hasPrefix("To make a title, a sticker or an effect follow what moves in a video: track, with the video in “clip”, \"follow\": \"person\"") && !b.ok(["op": "list_effects", "query": "vhs tracking"]).message.contains("a sticker"))
     }
 
     /// Without a clip it is the video under what goes along, not the first one of all.

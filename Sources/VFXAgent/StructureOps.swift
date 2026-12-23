@@ -70,7 +70,7 @@ enum Structure {
             call.warn("Markers can be \(Palette.names.joined(separator: ", ")), not “\(c)”.")
             return nil
         }
-        guard call.has("at") || call.has("markers") else { throw CommandError("Say when: “at”, or a list in “markers”. Example: \(call.op.exampleJSON)") }
+        guard call.has("at") || call.has("markers") else { throw CommandError("Say when: “at”, or a list in “markers”. \(call.example(with: ["at"]))") }
         let made: [Marker] = try call.edit { p in
             let f = try call.finder(p)
             var out: [Marker] = []
@@ -88,7 +88,7 @@ enum Structure {
                 let list = Read.several(j)
                 for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
             }
-            guard !out.isEmpty else { throw CommandError("There is no time in \(Read.quoted(call["markers"] ?? call["at"] ?? .null)), so nothing was marked. Example: \(call.op.exampleJSON)") }
+            guard !out.isEmpty else { throw CommandError("There is no time in \(Read.quoted(call["markers"] ?? call["at"] ?? .null)), so nothing was marked. \(call.example(without: ["at", "markers"], with: ["at"]))") }
             if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("The timeline ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }
             p.edit(f.comp.id) { c in c.markers += out; c.markers.sort { $0.t < $1.t } }
             return (out, out.count == 1 ? "Add a marker" : "Add \(out.count) markers")

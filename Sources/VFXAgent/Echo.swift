@@ -82,7 +82,7 @@ struct Echo {
             guard same else { return r }
             // The same mistake: all there is to know about the command, and what there is to use it on.
             let home = op.use == .none ? nil : r.project ?? project
-            out.message += "\nThis is the call you sent before, so it fails the same way. Change it, or do something else.\n\(op.help(project: home ?? "trip"))"
+            out.message += "\nThis is the call you sent before, so it fails the same way. Change it, or do something else.\n\(op.help(mistake: true, example: r.data["example"]?.text))"
             if let h = home { out.message += "\n\(read(h).message)" }
         } else if still, !idle, Echo.adding.contains(op.name), old.answer.ok, !same || !op.name.hasPrefix("add_") {
             // (What is new has a new id. The same answer to an “add” means that a movement or a fade took its own place.)
