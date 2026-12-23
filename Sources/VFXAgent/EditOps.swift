@@ -1210,6 +1210,7 @@ enum Editing {
     /// What a cut can mean that lacks its start or its end. (An example with times that nobody named is sent as it stands, and deletes something.)
     static func ways(_ call: Call, of clip: JSON?) -> String {
         let f = try? call.finder(call.project()), a = (try? f?.moment("from")).flatMap { $0 }, b = (try? f?.moment("to")).flatMap { $0 }, end = f?.comp.duration ?? 0, e = (f?.comp.frame ?? 0) / 2
+        if f?.comp.clips.isEmpty == true { return "There are no clips yet, so there is nothing to take out." }
         // (What can't be read, or isn't there, isn't offered once more.)
         let isKept = call["keep"] == nil || (try? f?.kept()).flatMap { $0 } != nil
         var out: [String] = [], part: [String: JSON] = ["from": a == nil ? "<start>" : call["from"] ?? .null, "to": b == nil ? "<end>" : call["to"] ?? .null]
