@@ -189,3 +189,8 @@ docs/              EFFECTS.md, UI.md, TOOL-CALLS.md, and the tools' definitions 
 ```
 
 The look is Chimera's: machined graphite, the Archivo typeface and the LED dot-matrix mark, with purple for this one.
+
+## License
+
+chimeraVFX is under the [MIT license](LICENSE), and so are the parts of ChimeraFX in here. Some shader code, two icons and the Archivo typeface
+come from others and keep their own licenses: [Resources/THIRD-PARTY.txt](Resources/THIRD-PARTY.txt).

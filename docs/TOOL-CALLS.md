@@ -461,5 +461,5 @@ though something was missing.
 
 ---
 
-Some shader code and two icons in this repository come from others; [Resources/THIRD-PARTY.txt](../Resources/THIRD-PARTY.txt) names them and their
-licenses. Whoever copies such a piece takes its notice along.
+This repository is under the [MIT license](../LICENSE). Some shader code and two icons in it come from others;
+[Resources/THIRD-PARTY.txt](../Resources/THIRD-PARTY.txt) names them and their licenses. Whoever copies a piece takes its notice along.

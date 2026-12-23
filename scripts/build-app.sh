@@ -32,7 +32,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp Resources/AppIcon.icns Resources/Archivo.ttf Resources/Archivo-OFL.txt Resources/THIRD-PARTY.txt "$APP/Contents/Resources/"
 cp -R Resources/chimerafx "$APP/Contents/Resources/chimerafx"
 cp -R Resources/chimera-head "$APP/Contents/Resources/chimera-head"
-for doc in README.md AGENTS.md; do [ -f "$doc" ] && cp "$doc" "$APP/Contents/Resources/"; done
+for doc in README.md AGENTS.md LICENSE; do [ -f "$doc" ] && cp "$doc" "$APP/Contents/Resources/"; done
 [ "$CONFIG" = release ] && strip -x "$APP/Contents/MacOS/chimeraVFX" "$APP/Contents/Helpers/chimeravfx"
 
 codesign --force --sign - --entitlements Resources/chimeraVFX.entitlements --identifier engineering.chimera.vfx.cli "$APP/Contents/Helpers/chimeravfx"
