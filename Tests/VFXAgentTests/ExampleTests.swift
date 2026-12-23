@@ -94,11 +94,14 @@ import VFXCore
     @Test func examplesInErrorsAreReal() throws {
         var words: Set<String> = [], tried = 0
         for o in Op.all where o.use != .none {
-            for a in o.args where a.required {
+            // (The id of an effect says on which clip it is.)
+            for a in o.args where a.required && (o.name, a.name) != ("reorder_effects", "clip") {
                 let b = try nine()
                 var j = try JSON.parse(o.exampleJSON.replacingOccurrences(of: #"\bc(\d+)\b"#, with: "c5$1", options: .regularExpression).replacingOccurrences(of: #""m(\d+)""#, with: "\"m7$1\"", options: .regularExpression)).object ?? [:]
                 j["project"] = "nine"; j[a.name] = nil
                 if o.name == "relink_media", a.name != "file" { j["file"] = .string(Material.street.path) }
+                // (By its id an effect says itself which clip it is on.)
+                if o.name == "reorder_effects", a.name == "clip" { j["effect"] = "glow" }
                 if o.name == "bake_expression" { b.ok(["op": "set_expression", "clip": "c53", "property": "rotation", "expression": "time"]) }
                 if o.name == "rove" { b.ok(["op": "animate", "clip": "c53", "property": "position", "keyframes": [["time": 0, "value": [0, 0]], ["time": 0.5, "value": [300, 0]], ["time": 2, "value": [300, 200]]]]) }
                 let r = b.no(.object(j), "\(o.name) needs “\(a.name)”")

@@ -39,6 +39,12 @@ import VFXRender
         let before = try b.clip(loud).prop("volume").value.number
         b.ok(["op": "match_loudness", "clip": .string(loud), "loudness": -20])
         #expect(abs(try b.clip(loud).prop("volume").value.number - before) <= 1)
+        let steps = try b.project.log.count, again = b.ok(["op": "match_loudness", "clip": .string(loud), "loudness": -20])
+        #expect(try again.message == "Nothing to change: \(loud) “loud” is as loud as -20 LUFS already." && b.project.log.count == steps, "\(again.all)")
+        let both = b.ok(["op": "match_loudness", "loudness": -20])
+        #expect(both.message.hasPrefix("\(soft) “soft” is as loud as -20 LUFS now") && both.warnings == ["\(loud) “loud” was that loud already."], "\(both.all)")
+        b.ok(["op": "set_expression", "clip": .string(loud), "property": "volume", "expression": "value + 10"])
+        b.no(["op": "match_loudness", "clip": .string(loud)], "Nothing was changed: the volume of \(loud) “loud” follows an expression.")
     }
 
     /// The sound of pictures under music, and music under a voice, are as loud as somebody chose. A faint voice gets help, faint noise doesn't.
@@ -52,7 +58,9 @@ import VFXRender
         #expect(abs(try level(b, voice) + 14) < 1)
         // Asked for by itself, it gets as loud as it goes.
         let alone = b.ok(["op": "match_loudness", "clip": .string(wind)])
-        #expect(try b.clip(wind).prop("volume").value.number == 400 && alone.message.contains("nearly") && alone.data["short"]?.strings == [wind])
+        #expect(try b.clip(wind).prop("volume").value.number == 400 && alone.message.contains("“wind” is louder now, but not as loud as videos on the web play (-14 LUFS)") && alone.data["short"]?.strings == [wind], "\(alone.all)")
+        let most = b.ok(["op": "match_loudness", "clip": .string(wind)])
+        #expect(most.message.hasPrefix("Nothing to change: \(wind) “wind” has a volume of 400 % already, which is the most, and is still ") && most.message.hasSuffix(" dB softer than videos on the web play (-14 LUFS).") && most.warnings.isEmpty, "\(most.all)")
         // Music that makes room by itself is made as loud as the voice.
         b.ok(["op": "duck_music"])
         #expect(b.ok(["op": "match_loudness"]).data["left"]?.strings == [])
@@ -165,6 +173,12 @@ import VFXRender
         // Quieter than it is, not half as loud as in its file.
         b.ok(["op": "set", "clip": clip, "volume": 20])
         #expect(b.ok(["op": "duck_music", "clip": clip]).warnings.contains { $0.contains(#""volume": 10}"#) })
+        // Of two songs both are told about, and both get quieter with the call that says so.
+        let more = try add(b, Self.tone("rain", -10, 700), at: 0, lane: -2, spoken: false)
+        #expect(!b.ok(["op": "duck_music"]).all.contains("quieter all the time"))
+        b.ok(["op": "set", "clip": .string(more), "volume": 20])
+        let both = b.ok(["op": "duck_music"])
+        #expect(both.message.hasPrefix("2 clips go down by 14 dB while somebody speaks") && both.warnings.contains { $0.hasSuffix("Until then they are as loud as before. To make them quieter all the time: set {\"clip\": \"\(song), \(more)\", \"set\": {\"volume\": 10}}.") }, "\(both.all)")
     }
 
     /// Who the others make room for doesn't make room itself, and whoever they made room for before is named.
@@ -234,6 +248,30 @@ import VFXRender
         _ = try add(v, Material.voice, at: 0, lane: -1, spoken: true)
         v.ok(["op": "remove_silence", "padding": 0.1])
         #expect(try Timeline.lane(0, of: v.comp).count == 2)
+    }
+
+    /// The sound of a picture is no music that goes on under the cuts: it stays in step with it. What is listened to can't stay whole.
+    @Test func soundGoesWithItsPictureWherePausesGo() throws {
+        let b = try Bench.trip(), film = try add(b, Material.beach, at: 0, lane: 0, duration: 6, spoken: false), sound = b.ok(["op": "detach_audio", "clip": .string(film)]).clip
+        let voice = try add(b, Material.voice, at: 0, lane: -3, spoken: true)
+        func both() throws -> [Clip] { [try b.clip(film), try b.clip(sound)] }
+        b.ok(["op": "remove_silence", "padding": 0.1])
+        let now = try both()
+        #expect(now.allSatisfy { $0.start == 0 && $0.sourceIn == 0 && $0.duration < 5 } && now[0].duration == now[1].duration, "\(now.map(\.duration))")
+        b.ok(["op": "undo"])
+        let r = b.ok(["op": "remove_silence", "padding": 0.1, "keep": "audio"])
+        #expect(try both().map(\.duration) == [6, 6] && b.clip(voice).duration < 2 && r.message.contains("“keep” was read without \(voice) “voice”, which belongs to what is listened to."), "\(r.message)")
+    }
+
+    /// A clip that is a pause from its start to its end has none in it. Beside others it goes with their pauses, and that is said.
+    @Test func aClipThatIsOnePause() throws {
+        // Words at 0–1, 2–3 and so on.
+        let b = try Bench.trip(), quiet = b.ok(["op": "add_clip", "media": .string(Material.talk.path), "in": 1.1, "duration": 0.8]).clip, before = try b.comp
+        #expect(b.ok(["op": "remove_silence", "clip": .string(quiet), "threshold": -40]).message == "Nothing was cut: all of \(quiet) “talk” is below -40 dB. Try “threshold” -50, or leave it out.")
+        #expect(b.ok(["op": "remove_silence", "clip": .string(quiet)]).message.hasPrefix("Nothing was cut: \(quiet) “talk” is a pause from start to end. To take it out of the video: delete_clips {"))
+        #expect(try b.comp == before)
+        let words = b.ok(["op": "add_clip", "media": .string(Material.talk.path), "in": 2, "duration": 2]).clip, r = b.ok(["op": "remove_silence", "clip": "all"])
+        #expect(try b.comp.clip(quiet) == nil && b.comp.clip(words) != nil && r.message.contains("\(quiet) “talk” was a pause from start to end, so it is gone."), "\(r.message)")
     }
 
     /// Nobody pauses: nothing is cut, and the music that goes on after the last picture keeps its length.

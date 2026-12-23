@@ -319,6 +319,22 @@ struct ClipEditTests {
         #expect(m.comp.duration == whole && m.comp.rangeIn == 3)
     }
 
+    /// A range that takes the end of a title along doesn't lay the title out anew: nothing comes back into the time that was cut out.
+    @Test func aRangeOverATitle() throws {
+        for id in ["wordSlam", "cleanLine"] {
+            let m = try film()
+            m.player.seek(1)
+            m.addTitle(try #require(PresetRegistry.shared.title(id)))
+            let old = m.comp, texts = old.clips.filter { $0.kind == .text }, end = try #require(texts.map(\.end).max())
+            m.setRange(start: .some(1.5), end: .some(end + 1))
+            m.deleteRange()
+            let left = m.comp.clips.filter { $0.kind == .text }
+            #expect(!left.isEmpty && left.allSatisfy { k in old.clip(k.id).map { $0.props == k.props && $0.start == k.start } ?? false && k.end <= 1.5 + 1e-6 }, "\(id): \(left)")
+            m.undo()
+            #expect(m.comp.clips == old.clips)
+        }
+    }
+
     /// Two clips that still meet after a range between them was taken out keep their transition; one that went with a whole clip is gone.
     @Test func aRangeOverACut() throws {
         let m = try film { p in

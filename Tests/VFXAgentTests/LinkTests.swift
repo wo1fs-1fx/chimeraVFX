@@ -112,8 +112,8 @@ import VFXCore
         #expect(try b.clip("s").start == 3.5 && b.clip("b").start == 4)
         let gone = b.ok(["op": "delete_clips", "clip": "b"])
         let left = try b.comp.clips.map(\.id)
-        #expect(gone.warnings.contains { $0.contains("s “Clip s” was linked") } && left.contains("s"))
-        #expect(!b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("linked") })
+        #expect(gone.warnings.contains { $0.contains("s “Clip s” is the sound of what was deleted") } && left.contains("s"))
+        #expect(!b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("what was deleted") })
     }
 
     @Test func titlesStayWhole() throws {
@@ -146,6 +146,48 @@ import VFXCore
         #expect(try s.clips.count == 7 && b.row(3) == "m 0-1, \(s.clips[4]) 1-3, \(s.clips[5]) 3-6, \(s.clips[6]) 6-7" && b.comp.clips.count == 12)
         #expect(b.ok(["op": "delete_clips", "clip": "\(s.clips[4])"]).warnings.contains { $0.contains("showed through") })
         #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("m “Clip m” only gave its shape") })
+    }
+
+    /// A picture and its sound get equally far, whatever is in the way of one of them, and also when both are named.
+    @Test func aNeighbourStopsBoth() throws {
+        for lane in [3.0, -1] {
+            let b = try film()
+            b.ok(["op": "move", "clip": "b", "lane": 3, "to": 4])
+            b.ok(["op": "trim", "clip": "b, s", "duration": 2])
+            b.ok(["op": "add_clip", "media": .string(lane > 0 ? Material.wall.path : Material.song.path), "at": 7, "duration": 1, "lane": .number(lane)])
+            let r = b.ok(["op": "set", "clip": "b", "set": ["duration": 4]])
+            try check(b, pairs: 1, "lane \(lane)")
+            #expect(try b.row(3).hasPrefix("b 4-7") && r.warnings.contains { $0.contains("b could only become 3 s long instead of 4 s: the next clip on lane \(Int(lane)) is in the way") }, "\(r.all)")
+            let before = try b.comp
+            #expect(b.ok(["op": "set", "clip": "b", "set": ["duration": 4]]).message.hasPrefix("Nothing was changed: b") && b.ok(["op": "trim", "clip": "b, s", "duration": 4]).message.hasPrefix("Nothing was changed: they stay"))
+            #expect(try b.comp == before)
+        }
+    }
+
+    /// “keep” holds all of a title. What only begins after the stretch goes along with its picture, and a picture that is to be cut can't leave
+    /// its sound whole.
+    @Test func whatIsKeptStaysWhole() throws {
+        let b = try film { $0.comps[0].clips[4].matte = Matte(clip: "u") }
+        b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": "t, s"])
+        try check(b, pairs: 1, "cut before them")
+        #expect(try b.row(1) == "t 3-5" && b.row(2) == "u 3.5-5" && b.row(-1) == "s 2-6")
+        b.ok(["op": "undo"])
+        let r = b.ok(["op": "delete_range", "from": 6, "to": 6.5, "keep": "t"])
+        try check(b, pairs: 2, "cut under the title")
+        #expect(try b.row(1) == "t 5-7" && b.row(2) == "u 5.5-7" && r.warnings.isEmpty, "\(r.all)")
+        b.ok(["op": "undo"])
+        let before = try b.comp
+        b.no(["op": "delete_range", "from": 6, "to": 7, "keep": "s, t"], "s “Clip s” belongs to b “Clip b” on the main lane, which would be cut there", #"To cut both: delete_range {"from": 6, "to": 7, "keep": "t"}."#, #"set {"clip": "s", "set": {"link": "none"}}"#)
+        #expect(try b.comp == before)
+        b.ok(["op": "set", "clip": "s", "set": ["link": "none"]])
+        b.ok(["op": "delete_range", "from": 6, "to": 7, "keep": "s, t"])
+        #expect(try b.row(-1) == "s 4-8" && b.row().hasPrefix("a 0-4, b 4-6, ") && b.comp.duration == 11)
+        // Over the main lane the picture can stay with its sound, and that is said.
+        let v = try film()
+        v.ok(["op": "move", "clip": "b", "lane": 3, "to": 4])
+        let both = v.ok(["op": "delete_range", "from": 6, "to": 6.5, "keep": "audio"])
+        try check(v, pairs: 1, "kept with its sound")
+        #expect(try v.row(3) == "b 4-8" && both.warnings.contains("b “Clip b” belongs to what “keep” names and stayed whole, too."), "\(both.all)")
     }
 
     /// Sound is taken off once: a second time it would be twice as loud.

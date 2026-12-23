@@ -127,7 +127,7 @@ extension Op {
             let list = q.isEmpty ? all : all.filter { p in [p.name, p.id].contains { k.isEmpty ? $0.contains(q) : Easing.key($0).contains(k) } }
             let bad = call.engine.host.store.problems().map(\.text)
             guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q)” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
-            let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
+            let lines = list.prefix(40).map { p in "\(p.id)\(alike(p.id, p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
         },
@@ -210,8 +210,15 @@ extension Op {
                     Reframe.change(p.main, s.w, s.h, in: &p)
                     Titles.settle(from: before, p.main, call, in: &p)
                     said.append("frame \(Int(old.x))×\(Int(old.y)) → \(s.w)×\(s.h)")
-                    let bars = p.mainComp.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && !k.blursBars && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
-                    if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Next: \(Show.call("fit_media", ["project": .string(p.id), "style": "crop"])) crops \(bars.count == 1 ? "it, so that it does" : "them, so that they do"). Without “style” a blurred copy goes behind.") }
+                    // (A small picture in the picture never filled it, and what is locked stays as it is.)
+                    let filled = Set(before.mainComp.clips.filter { k in Sizing.box(k, before, before.mainComp, at: k.start + k.duration / 2).map { $0.max.x - $0.min.x > old.x - 2 && $0.max.y - $0.min.y > old.y - 2 } ?? false && !before.mainComp.isLocked(k) }.map(\.id))
+                    let bars = p.mainComp.clips.filter { k in filled.contains(k.id) && p.item(k.media).map { m in m.width > 0 && k.fit == .fit && !k.blursBars && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
+                    if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 {
+                        var fit: [String: JSON] = ["project": .string(p.id), "style": "crop"]
+                        // Without “clip” it is all of the main lane.
+                        if Set(bars.map(\.id)) != Set(Timeline.lane(0, of: p.mainComp).filter { [.video, .image, .comp].contains($0.kind) }.map(\.id)) { fit["clip"] = .string(bars.map(\.id).joined(separator: ", ")) }
+                        call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Next: \(Show.call("fit_media", .object(fit))) crops \(bars.count == 1 ? "it, so that it does" : "them, so that they do"). Without “style” a blurred copy goes behind.")
+                    }
                 }
                 var c = p.mainComp
                 if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
@@ -300,7 +307,7 @@ extension Op {
     }
 
     /// Whether two names stand for one project: "birthday_video" and "Birthday Video" do, “C” and “C++” don't, nor do two that are only signs.
-    private static func alike(_ a: String, _ b: String) -> Bool {
+    static func alike(_ a: String, _ b: String) -> Bool {
         let k = Easing.key(a)
         return k.isEmpty ? a.lowercased() == b.lowercased() : k == Easing.key(b) && a.filter("+#".contains) == b.filter("+#".contains)
     }

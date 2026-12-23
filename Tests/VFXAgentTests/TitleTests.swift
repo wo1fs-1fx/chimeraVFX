@@ -116,6 +116,33 @@ import VFXEffects
         #expect(b.ok(["op": "delete_clips", "clip": "titles"]).ok && b.c.clips.map(\.id) == ["c5"])
     }
 
+    /// What is cut out of the video, or a line that goes, takes nothing but itself: the lines that stay keep their words, their time and their clips.
+    @Test func cutsLeaveTheOtherLinesAsTheyAre() throws {
+        func says(_ k: Clip) -> String { k.prop("text").value.text }
+        for design in ["Word Slam", "Scale Rush", "Stacked Lines"] {
+            let b = try Bench.trip(), ids = b.ok(["op": "add_title", "title": .string(design), "texts": ["Rome, 1962", "Summer again"], "at": 0, "duration": 6]).data["clips"]?.strings ?? []
+            b.ok(["op": "add_solid", "color": "navy", "duration": 9])
+            let old = b.c, second = try #require(old.clips.first { says($0) == "Summer again" }), first = try #require(old.clips.first { says($0) == "Rome, 1962" })
+            for call: JSON in [["op": "trim", "end": 2], ["op": "delete_range", "from": 2, "to": 6], ["op": "delete_range", "from": 0, "to": 2], ["op": "delete_clips", "clip": .string(second.id)]] {
+                let r = b.ok(call), left = b.c.clips.filter { $0.kind == .text }
+                #expect(!left.isEmpty && left.allSatisfy { k in ids.contains(k.id) && old.clip(k.id).map(says) == says(k) }, "\(design) \(call): \(left.map(says))")
+                #expect(near(r.data["duration"]?.double ?? 0, b.c.duration, 0.01), "\(design) \(call): \(r)")
+                b.ok(["op": "undo"])
+            }
+            // The line that is left is one line also when it says something else.
+            b.ok(["op": "delete_clips", "clip": .string(second.id)])
+            b.ok(["op": "set", "clip": .string(first.id), "text": "Rome, 1963 again"])
+            #expect(b.c.clips.filter { $0.kind == .text }.map(says) == ["Rome, 1963 again"], "\(design)")
+        }
+        // A title of one design closes up around the line that is left, but not one that was cut: only some of its clips would move.
+        let b = try bench(), place = b.k("c3").prop("position").value.point, r = b.ok(["op": "delete_clips", "clip": "c4"])
+        #expect(b.k("c3").prop("position").value.point != place && r.warnings.contains { $0.contains("stays, laid out anew: ") }, "\(r)")
+        b.ok(["op": "undo"])
+        b.ok(["op": "trim", "end": 3])
+        let old = b.c, cut = b.ok(["op": "delete_clips", "clip": "c4"])
+        #expect(b.c.clips == old.clips.filter { $0.id != "c4" } && cut.warnings.contains { $0.contains("stays: ") }, "\(cut)")
+    }
+
     /// Below the main lane it lies with all its clips. None of them gets into the row of pictures, where it would push those on.
     @Test func aTitleGoesToTheBackAsAWhole() throws {
         let b = try bench(), all = ["c1", "c2", "c3", "c4"], old = b.c

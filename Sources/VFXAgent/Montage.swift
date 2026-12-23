@@ -260,9 +260,10 @@ enum Montage {
             if t.contains("other") || t.contains("second") { return 2 }
             let words = ["one": 1, "two": 2, "three": 3, "four": 4, "six": 6, "eight": 8, "sixteen": 16], raw = call["beats"]?.text?.lowercased() ?? "", said = Op.words(raw).lazy.compactMap { words[$0] }.first
             // "2.0" is two of them and no twenty, and "2 bars" as many as two bars have.
-            let first = raw.range(of: #"-?\d+([.,]\d+)?"#, options: .regularExpression).flatMap { Double(raw[$0].replacingOccurrences(of: ",", with: ".")) } ?? said.map(Double.init)
+            let digits = raw.range(of: #"-?\d+([.,]\d+)?"#, options: .regularExpression), first = digits.flatMap { Double(raw[$0].replacingOccurrences(of: ",", with: ".")) } ?? said.map(Double.init)
             let much = first.map { $0 * (raw.contains("bar") || raw.contains("measure") ? Double(bar) : 1) }, n = much.flatMap { $0 > 0 && $0 < 100 ? max(1, Int($0.rounded())) : nil } ?? 0
             if let much, n > 0, abs(much - Double(n)) > 0.01 { call.warn("“beats” counts whole beats, so \(Read.quoted(call["beats"] ?? .null)) was read as \(n).") }
+            else if let digits, n > 0, raw[digits.upperBound...].contains(where: \.isNumber) { call.warn("“beats” is one number, so \(Read.quoted(call["beats"] ?? .null)) was read as \(n).") }
             guard (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
             return n
         }
@@ -304,7 +305,7 @@ enum Montage {
 
         var change = try call.text("transition"), style = call["look"]
         // "look": "crossfade" is no look.
-        if let w = style?.text, LookStore.shared.find(w) == nil, Words.look(w) == nil, let d = Words.known(w, [.transition]) {
+        if let w = style?.text, Words.look(w) == nil, let d = Words.known(w, [.transition]) {
             call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
             (change, style) = (change ?? d.id, nil)
         }
@@ -353,32 +354,55 @@ enum Montage {
             }
         }
         call.progress(0.95, "Putting it together")
+        // Another song makes room for this one. What somebody says doesn't.
+        let tunes = song == nil ? [] : Set(before.mainComp.clips.filter { $0.kind == .audio }.compactMap { before.item($0.media) }.filter { m in isSong(m) || !Analysis.isSpoken(m, project: before.id) }.map(\.path))
+        func names(_ list: [Clip], _ c: Comp, _ most: Int = 4) -> String {
+            let all = Titles.grouped(list, c).map(\.name)
+            return all.count > most ? "\(all.prefix(most - 1).joined(separator: ", ")) and \(all.count - most + 1) more" : Read.list(all)
+        }
 
         let r: (ids: [ID], music: ID?, base: Double, markers: Int, joins: Int, project: Project) = try call.edit { p in
-            let raw = wish == nil && !p.mainComp.clips.isEmpty && isRaw(p.mainComp, p), replace = wish ?? raw
-            if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") }
-            let main = Timeline.lane(0, of: p.mainComp)
-            if replace { p.mainComp.clips = []; p.mainComp.markers = [] }
+            // (What is locked is to stay.)
+            let old = p.mainComp, main = Timeline.lane(0, of: old), e = old.frame
+            try Finder.open(0, old, p)
+            let raw = wish == nil && !old.clips.isEmpty && !old.clips.contains(where: old.isLocked) && isRaw(old, p)
             // Cut again, now to the music: nobody wants to see the same files a second time after the first.
-            let again = wish == nil && !raw && isDraft(main, p)
-            if again {
-                let gone = Set(main.map(\.id)), tune = song.map { s in Set(p.media.filter { $0.path == s.path }.map(\.id)) } ?? []
-                p.mainComp.clips.removeAll { k in gone.contains(k.id) || k.kind == .audio && k.media.map(tune.contains) ?? false || grade != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect] }
-                call.warn("The main lane only had cuts of these files, so this montage took their place\(p.mainComp.clips.isEmpty ? "" : "; \(Finder.some(p.mainComp.clips, 4)) stayed"). With \"replace\": false it comes after them.")
+            let again = wish == nil && !raw && !main.contains(where: \.locked) && isDraft(main, p), replace = wish ?? (raw || again)
+            // What makes room: the main lane with all that is linked to it, the music when there is a song now, a look when another or none is wanted.
+            let linked = Timeline.linked(Set(main.map(\.id)), in: old), long = min(10, old.duration / 2)
+            let gone = old.clips.filter { k in
+                if wish == nil, old.isLocked(k) { return false }
+                if raw || linked.contains(k.id) { return true }
+                if k.kind == .audio, let m = p.item(k.media), tunes.contains(m.path) { return isSong(m) || k.duration > long }
+                return style != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect]
+            }
+            let out = Set(gone.map(\.id)), more = gone.filter { k in !main.contains { $0.id == k.id } }, rest = old.clips.filter { !out.contains($0.id) }
+            if replace {
+                let shut = gone.filter(old.isLocked)
+                if !shut.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") locked, so this montage can't take \(shut.count == 1 ? "its" : "their") place. With \"replace\": false it comes after all there is. Or unlock \(shut.count == 1 ? "it" : "them"): \(Finder(project: p, comp: old, open: nil, call: call).unlock(shut)).") }
+                let seen = Evaluator(project: p, comp: old)
+                _ = p.edit(old.id) { $0.part(from: out, seen) }
+                Timeline.remove(out, comp: old.id, in: &p)
+                if song != nil { p.mainComp.markers.removeAll { $0.kind == .beat } }
+                let stayed = rest.isEmpty ? "" : "; \(names(rest, old)) stayed"
+                if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") } else if again {
+                    call.warn("The main lane only had cuts of these files, so this montage took their place\(more.isEmpty ? "" : " and that of \(names(more, old))")\(stayed). With \"replace\": false it comes after them.")
+                } else if !gone.isEmpty { call.warn("This montage took the place of \(names(main + more, old, 14))\(stayed).") }
             }
             // Three clips of three seconds each, and behind them a montage of the same three files: nobody asked for that, but more than one thing can be meant.
             if wish == nil, !raw, !again, !main.isEmpty, main.allSatisfy({ k in p.item(k.media).map { mine.contains($0.path) } ?? false }) {
-                let one = main.count == 1, tune = song.flatMap { s -> JSON? in
+                let one = main.count == 1, also = more.filter { k in !(p.item(k.media).map(isSong) ?? false) }, too = also.isEmpty ? "" : " It takes the place of \(names(also, old)), too."
+                let tune = song.flatMap { s -> JSON? in
                     if p.mainComp.clips.contains(where: { $0.kind == .audio && p.item($0.media)?.path == s.path }) { return .none }
                     return p.media.first { $0.path == s.path }.map { .string($0.id) } ?? call["music"] ?? .string(s.path)
                 }
                 // (A song is mostly longer than the pictures.)
                 let long = (song?.duration ?? 0) > Edits.pictureEnd(p.mainComp) + 0.1
                 let under = tune.map { t in " For only the music under \(one ? "it" : "them"): \(Show.call("add_clip", .object((["project": .string(p.id), "media": t, "end": long ? "end" : nil] as [String: JSON?]).compactMapValues { $0 })))." } ?? ""
-                throw CommandError("\(Finder.some(main, 4)) on the main lane \(one ? "is" : "are") from the same files, so all of it would be seen twice.\(under) For a montage in \(one ? "its" : "their") place: \(call.again(["replace": true])). With \"replace\": false it comes after \(one ? "it" : "them").")
+                throw CommandError("\(Finder.some(main, 4)) on the main lane \(one ? "is" : "are") from the same files, so all of it would be seen twice.\(under) For a montage in \(one ? "its" : "their") place: \(call.again(["replace": true])).\(too) With \"replace\": false it comes after \(one ? "it" : "them").")
             }
-            let c = p.mainComp, base = replace || again ? 0 : Edits.pictureEnd(c)
-            if base > 0 { call.warn("The timeline had \(Read.count(c.clips.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
+            let c = p.mainComp, base = replace ? 0 : Edits.pictureEnd(c)
+            if base > 0 { call.warn("The main lane had \(Read.count(main.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
             let stock = items.map { Edits.media($0, in: &p) }
             var used: [ID: [ClosedRange<Double>]] = [:], times: [ID: Int] = [:], ids: [ID] = [], row: [Clip] = []
             // Whole frames, counted from the start, so rounding never adds up.
@@ -432,6 +456,10 @@ enum Montage {
             }
             for id in ids { if let k = p.comp(c.id)?.clip(id), Structure.hasBars(k, p, c), case let e = p.newID("e") { Edits.change(id, c.id, in: &p) { $0.blurBars(true, e) } } }
             let end = p.comp(c.id).map(Edits.pictureEnd) ?? base
+            // A look that lay over all of it still does.
+            if replace, let a = main.first?.start, let z = main.last?.end {
+                for k in rest where k.kind == .adjustment && k.start < a + e && k.end > z - e && !old.isLocked(k) { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
+            }
             var music: ID?, markers = 0
             if let s = song {
                 let m = Edits.media(s, in: &p)

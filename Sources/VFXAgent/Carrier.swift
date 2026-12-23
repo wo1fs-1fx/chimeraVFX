@@ -67,10 +67,21 @@ public enum Carrier {
         s.props["anchor"] = h.prop("anchor").grown(1, middle * -1)
         s.props["position"] = h.prop("position").grown(1, by)
         s.props["scale"] = h.props["scale"]?.grown(size) ?? (size == 1 ? nil : Prop(.point(Vec2(100, 100) * size)))
+        // What an earlier movement gave all of them, like a blur, is there to be found: else the same one would put a second one on top.
+        let lit = Titles.seen(still, c).filter { !$0.locked && !c.lane($0.lane).locked }, had = common(lit, from, s.id)
+        s.effects = had.map(\.effect)
         p.edit(comp) { c in if let i = c.index(s.id) { c.clips[i] = s } else { c.clips.append(s) } }
 
+        // Nobody knows the clip that stands for the title. What is said of it is said of the title, and a call for it names a clip that is there.
+        let known = named?.id ?? rest.first { $0.id == call["clip"]?.text }?.id ?? (Titles.main(rest) ?? rest[0]).id, told = call.warnings.count, lone = call.draft?.lone.count ?? 0
+        func said(_ s: String) -> String {
+            let bare = s.replacingOccurrences(of: "\"\(h.id)\"", with: "\"\(known)\"").replacingOccurrences(of: h.label, with: h.id).replacingOccurrences(of: "“\(h.name)”", with: h.id)
+            return bare.replacingOccurrences(of: "\\b\(h.id)\\b", with: "the title \(Titles.ids(rest))", options: .regularExpression).replacingOccurrences(of: "(^|[.!?] )the title", with: "$1The title", options: .regularExpression)
+        }
         let r: R
-        do { r = try f(s, &p) } catch { p = before; throw error }
+        do { r = try f(s, &p) } catch { p = before; throw (error as? CommandError).map { CommandError(said($0.message)) } ?? error }
+        call.hush(to: call.warnings.enumerated().map { $0 < told ? $1 : said($1) })
+        if let d = call.draft { for i in d.lone.indices where i >= lone { d.lone[i].note = said(d.lone[i].note) } }
         guard let n = p.comp(comp)?.clip(h.id) else { p = before; return r }
         for id in places { h.props[id] = n.props[id] }
         h.props["position"] = n.prop("position").grown(1, by * -1)
@@ -80,7 +91,7 @@ public enum Carrier {
         if !locked.isEmpty, !idle { call.warn("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and \(locked.count == 1 ? "doesn't" : "don't") move with the title.") }
 
         // What only a picture can have goes to all that can be seen of it.
-        let effects = Dictionary(uniqueKeysWithValues: Titles.seen(still, c).map { k in (k.id, n.effects.map { $0.copy(p.newID("e")) }) })
+        let more = n.effects.filter { e in !had.contains { $0.effect.id == e.id } }, effects = Dictionary(uniqueKeysWithValues: lit.map { k in (k.id, more.map { $0.copy(p.newID("e")) }) })
         p.edit(comp) { c in
             if idle { c.clips.removeAll { $0.id == h.id } } else if let i = c.index(h.id) { c.clips[i] = h }
             for i in c.clips.indices where rest.contains(where: { $0.id == c.clips[i].id }) && !locked.contains(where: { $0.id == c.clips[i].id }) {
@@ -89,13 +100,46 @@ public enum Carrier {
                 if let new = effects[x.id] {
                     let late = x.start - from
                     if let q = n.props["opacity"] { x.props["opacity"] = faded(x.prop("opacity"), by: q, late: late, long: x.duration, seed: h.id) }
-                    x.effects += new.map { e in var e = e; for id in e.params.keys { e.params[id]?.shiftKeys(by: -late) }; return e }
+                    for e in had {
+                        guard let i = x.effects.firstIndex(where: { $0.id == e.on[x.id] }) else { continue }
+                        guard let now = n.effects.first(where: { $0.id == e.effect.id }) else { x.effects.remove(at: i); continue }
+                        if now != e.effect { x.effects[i].params = shifted(now, -late).params }
+                    }
+                    x.effects += new.map { shifted($0, -late) }
                     if n.motionBlur { x.motionBlur = true }
                 }
                 c.clips[i] = x
             }
         }
         return r
+    }
+
+    private static func shifted(_ e: Effect, _ by: Double) -> Effect { var e = e; for id in e.params.keys { e.params[id]?.shiftKeys(by: by) }; return e }
+
+    /// The animated effects that all of these clips have alike, in the time of the title, with the id that each has on every clip. They are called as a
+    /// movement calls what it brings along.
+    private static func common(_ seen: [Clip], _ from: Double, _ id: ID) -> [(effect: Effect, on: [ID: ID])] {
+        guard let first = seen.first else { return [] }
+        func alike(_ a: Prop?, _ b: Prop?) -> Bool {
+            guard var a, let b, a.keys.count == b.keys.count, zip(a.keys, b.keys).allSatisfy({ abs($0.t - $1.t) < 1e-6 }) else { return false }
+            for i in a.keys.indices { a.keys[i].t = b.keys[i].t }
+            return a == b
+        }
+        var out: [(effect: Effect, on: [ID: ID])] = []
+        for var e in first.effects.map({ shifted($0, first.start - from) }) where e.mask == nil && e.params.values.contains(where: \.isAnimated) {
+            var on: [ID: ID] = [:]
+            for k in seen {
+                on[k.id] = k.effects.first { x in
+                    let y = shifted(x, k.start - from)
+                    return !out.contains { $0.on[k.id] == x.id } && y.type == e.type && y.enabled == e.enabled && y.mask == nil && Set(y.params.keys) == Set(e.params.keys) && e.params.allSatisfy { alike(y.params[$0.key], $0.value) }
+                }?.id
+            }
+            guard on.count == seen.count else { continue }
+            let n = out.filter { $0.effect.type == e.type }.count
+            e.id = "\(id)-\(e.type)\(n == 0 ? "" : "-\(n + 1)")"
+            out.append((e, on))
+        }
+        return out
     }
 
     /// New clips of a title, like a line that somebody gave words again, move with the rest of it.

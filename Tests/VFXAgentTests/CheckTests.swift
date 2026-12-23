@@ -136,6 +136,33 @@ import VFXCore
         #expect(!lines(b, quick: false).contains("hard to read"))
     }
 
+    /// What is offered for hidden words brings them out: also when they are on the main lane, share their lane with pictures or are part of a title.
+    @Test func hiddenWordsComeOut() throws {
+        func solid(_ b: Bench, _ lane: Int, _ at: Double, _ duration: Double) -> String { b.ok(["op": "add_solid", "color": "navy", "lane": .num(lane), "at": .number(at), "duration": .number(duration)]).clip }
+        func hidden(_ b: Bench) throws -> [Check.Item] { Check.structure(try b.project).filter { $0.text.contains("can't be seen") } }
+        for i in 0..<5 {
+            let b = try Bench.trip(), words = b.ok(["op": "add_text", "text": "Chapter one", "at": 0, "duration": 3, "lane": .num(i == 0 ? 0 : 1)]).clip
+            var over = ""
+            switch i {
+            case 0: _ = solid(b, 0, 3, 3); over = solid(b, 1, 0, 4)
+            case 1: _ = solid(b, 1, 3, 3); over = solid(b, 2, 0, 4)
+            case 2: _ = solid(b, 0, 0, 6); over = solid(b, 9, 0, 6); b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Anna Lee", "Director"], "at": 0, "duration": 4])
+            case 3: over = solid(b, 4, 0, 4); b.ok(["op": "set", "clip": .string(over), "set": ["locked": true]])
+            default: over = solid(b, 4, 0, 4); b.ok(["op": "set", "clip": .string(words), "set": ["locked": true]])
+            }
+            let told = try hidden(b)
+            #expect(told.first?.clips.contains(over) ?? false && told.first?.clips.contains(words) ?? false, "\(i) \(told.map(\.line))")
+            for x in told { if let f = x.fix { b.ok(f) } else { Issue.record("\(i) no way out: \(x.line)") } }
+            let left = try hidden(b)
+            #expect(left.isEmpty, "\(i) \(told.map(\.line)) \(left.map(\.line))")
+        }
+        // Where both are locked no call helps.
+        let b = try Bench.trip(), words = b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 3, "lane": 1]).clip, over = solid(b, 2, 0, 4)
+        b.ok(["op": "set", "clip": .string("\(words), \(over)"), "set": ["locked": true]])
+        let told = try hidden(b)
+        #expect(told.count == 1 && told[0].fix == nil, "\(told.map(\.line))")
+    }
+
     /// Words stay in front of a picture that is laid over the main lane later. What hides them all the same is told, with the way out.
     @Test func wordsBehindAPicture() throws {
         let b = try Bench.colors()

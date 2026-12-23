@@ -28,7 +28,7 @@ const end = c => c.start + c.duration, text = x => typeof x === 'string' ? x : J
 const usual = { scale: 100, opacity: 100, volume: 100, size: 96, weight: 700, width: 100, leading: 110, font: 'Archivo', align: 'center', color: '#FFFFFF' }
 const asUsual = (k, v) => k in usual ? v === usual[k] : !v || ['none', 'false', '[]', '{}'].includes(v)
 /// [100, 100] is 100, and what is less than a hundredth doesn't count.
-const short = v => Array.isArray(v) && v.length && v.every(n => n === v[0]) ? short(v[0]) : typeof v === 'number' ? Math.round(v * 100) / 100 : v
+const short = v => Array.isArray(v) && v.length ? (all => all.every(n => n === all[0]) ? all[0] : all)(v.map(short)) : typeof v === 'number' ? Math.round(v * 100) / 100 : v
 
 /// Its keyframes, if it moves. (A list has something called keys as well.)
 const keysOf = x => Array.isArray(x?.keys) ? x.keys : []
@@ -63,7 +63,11 @@ function scene(p, comp, t, leave, outer) {
   return on.filter(c => !['null', 'adjustment'].includes(c.kind) && !leave(c)).flatMap(c => {
     const since = t - c.start, lane = c.lane || 0, media = p.media.find(m => m.id === c.media), about = { ...outer?.about }
     const add = (k, is, say = text(is)) => { if (!asUsual(k, is)) about[k] = k in about ? { is: `${text(about[k].is)} and ${text(is)}`, say: `${about[k].say} and ${say}` } : { is, say } }
-    const setting = (k, x, t) => add(k, at(x, t), told(x, t))
+    const setting = (k, x, t) => {
+      const is = at(x, t), turned = k === 'scale' && [is].flat().some(v => v < 0)
+      if (turned) add('mirrored', 'true')
+      add(k, turned ? short([is].flat().map(Math.abs)) : is, told(x, t))
+    }
     for (const [k, x] of Object.entries(c.props || {})) if (!['text', 'timeRemap'].includes(k)) setting(k, x, since)
     for (const [k, x] of Object.entries(c)) if (!apart.includes(k)) add(k, text(x))
     for (const k of ['transitionIn', 'transitionOut']) if (c[k]) add(k, `${c[k].type} ${c[k].duration} s`)
@@ -97,7 +101,7 @@ function differences(name, was, is, may) {
   if (!is) return !was || may('gone') ? [] : [`“${name}” is gone`]
   if (!was && !may('new')) return [`“${name}” was added`]
   // (A hundredth more or less can't be seen.)
-  const old = was?.about || {}, value = (about, k) => about[k]?.is ?? usual[k] ?? 0, same = (a, b) => a === b || typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) / 100
+  const old = was?.about || {}, value = (about, k) => about[k]?.is ?? usual[k] ?? 0, same = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => same(v, b[i])) || typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) / 100
   const keys = [...new Set([...Object.keys(old), ...Object.keys(is.about)])].filter(k => !may(k) && !same(value(old, k), value(is.about, k)))
   return [
     ...was && Math.abs(is.second - was.second) > 0.1 && !may('second') ? [`“${name}” plays another part of its file`] : [],

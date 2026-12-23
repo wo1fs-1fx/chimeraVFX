@@ -84,6 +84,22 @@ import VFXCore
         #expect(try cuts() == ["c1"])
     }
 
+    /// Of clips in a row the cuts between them are meant. Where one stands apart from the others, each of them comes in with the transition.
+    @Test func listsWithoutASide() throws {
+        for (list, those) in [("c2, c3, c4", ["c3", "c4"]), ("c2, c4, c5", ["c2", "c4", "c5"]), ("c1, c3, c5", ["c2", "c3", "c5"]), ("c1, c4", ["c2", "c4"]), ("c3, c5, c6", ["c3", "c5", "c6"])] as [(String, [ID])] {
+            let b = try Bench.colors(), r = b.ok(["op": "add_transition", "clip": .string(list), "transition": "slide"])
+            #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == those, "\(list) \(r.all)")
+            #expect(r.warnings.contains { $0.contains("No clip comes before c1, so the transition is where c2 follows it.") } == list.hasPrefix("c1"), "\(r.all)")
+        }
+        // Two cuts in a row that were forgotten: what the check offers is for both.
+        let b = try Bench.trip()
+        for _ in 0..<8 { b.ok(["op": "add_solid", "color": "navy", "duration": 2]) }
+        b.ok(["op": "add_transition", "clip": "all", "transition": "slide"])
+        b.ok(["op": "remove_transition", "clip": "c4, c5", "side": "start"])
+        let told = Check.plainCut(try b.project, try b.comp) ?? ""
+        #expect(told.contains(#"add_transition {"project": "trip", "transition": "slide", "clip": "c4, c5", "side": "start"}"#), "\(told)")
+    }
+
     @Test func theWholeVideoFades() throws {
         let b = try Bench.colors()
         b.ok(["op": "add_text", "text": "The End", "at": 8, "duration": 2])
@@ -214,6 +230,12 @@ import VFXCore
         // Without a value it is asked for, and the times stay in the call.
         b.no(["op": "add_effect", "clip": "c1", "effect": "zoom", "settings": ["duration": 1, "ease": "linear"]], "\"property\": \"scale\", \"to\": 120, \"duration\": 1, \"ease\": \"linear\"}")
         b.no(["op": "add_effect", "clip": "c1", "effect": "opacity", "settings": ["start": 0.5, "end": 1.5]], "\"to\": 50, \"start\": 0.5, \"end\": 1.5}")
+        // The example is another value than now, and what the clip can't have is no example.
+        b.no(["op": "add_effect", "clip": "c1", "effect": "position"], "\"position\": [100, 50]}"); b.no(["op": "add_effect", "clip": "c1", "effect": "duration"], "\"duration\": 3}")
+        for (c, e, why) in [("c1", "volume", "is a solid clip and has no “volume”"), ("c6", "louder", "is a text clip and has no “volume”"), ("c1", "reverse", "can play backwards"), ("c6", "slowmotion", "have a speed")] {
+            let r = b.no(["op": "add_effect", "clip": .string(c), "effect": .string(e)], why)
+            #expect(!r.all.contains("every clip has") && r.warnings.isEmpty, "\(r.all)")
+        }
         // What else was given goes along, for the clips that were named.
         b.ok(["op": "add_effect", "clip": "all", "except": "c2", "effect": "opacity", "settings": ["opacity": 30, "blend": "screen"]])
         let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "zoom", "settings": ["scale": 120, "duration": 1, "blend": "add", "sparkle": 3]])
@@ -225,18 +247,161 @@ import VFXCore
         #expect(try !t.clip(k).muted)
     }
 
+    /// What add_effect made a movement or a property of comes off with remove_effect as well.
+    @Test func whatWentOnAsAnEffectComesOffAsOne() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, clip = JSON.string(k)
+        b.ok(["op": "add_effect", "clip": clip, "effect": "fade in"]); b.ok(["op": "add_effect", "clip": clip, "effect": "fade out"]); b.ok(["op": "add_effect", "clip": clip, "effect": "reverse"])
+        b.no(["op": "remove_effect", "clip": clip, "effect": "pop"], "has no effect “pop”")
+        #expect(b.ok(["op": "remove_effect", "clip": clip, "effect": "fade out"]).message.contains("leaves without Fade Out"))
+        #expect(try b.clip(k).prop("opacity").keys.map(\.v.number) == [0, 100] && b.clip(k).reversed)
+        // It is at 100% when it has come, so only the movement has to go.
+        b.no(["op": "remove_effect", "clip": clip, "effect": "opacity"], "clear_animation {\"project\": \"trip\", \"clip\": \"\(k)\", \"property\": \"opacity\"}")
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "fade"]); b.ok(["op": "remove_effect", "clip": clip, "effect": "reverse"])
+        #expect(try b.clip(k).prop("opacity").keys.isEmpty && !b.clip(k).reversed)
+        b.ok(["op": "set", "clip": clip, "speed": 0.5, "blend": "screen", "scale": 150])
+        for (e, call) in ["slow motion": "{\"speed\": 1}}", "blend": "{\"blend\": \"normal\"}}", "zoom": "{\"scale\": 100}}"] { b.no(["op": "remove_effect", "clip": clip, "effect": .string(e)], "To set it back: set {", call) }
+    }
+
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
     @Test func settingsBringTheirEffect() throws {
+        // (The preset among them comes along.)
+        let g = try Bench.colors(), tight = g.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "settings": ["preset": "Tight"]])
+        #expect(tight.message.hasPrefix("Added Glow “Tight”") && g.k("c2").effects.first?.params["radius"]?.value.number == 12, "\(tight.all)")
         let b = try Bench.colors(), r = b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs", "settings": ["tracking": 80]])
         #expect(try b.clip("c2").effects.map(\.type) == ["vhs"] && b.clip("c2").effects[0].params["tracking"]?.value.number == 80 && r.warnings.contains { $0.contains("had no VHS Tape yet") }, "\(r.all)")
         let id = try b.clip("c2").effects[0].id
-        #expect(b.no(["op": "set_effect", "clip": "c1", "effect": .string(id), "settings": ["tracking": 10]]).message.contains("is on c2"))
+        #expect(b.no(["op": "set_effect", "clip": "c1", "effect": .string(id), "settings": ["tracking": 10]]).message.contains("is VHS Tape on c2 “Solid”, not on c1"))
         b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs", "settings": ["enabled": false]])
         #expect(try !b.clip("c2").effects[0].enabled)
         #expect(try b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false]).message == "Nothing to switch off: c1 “Solid” has no effects." && b.clip("c1").effects.isEmpty)
         let t = try Bench.trip(width: 360, height: 640), k = t.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
         t.ok(["op": "set_effect", "clip": .string(k), "effect": "fill", "settings": ["fit": "fill"]])
         #expect(try t.clip(k).fit == .fill)
+    }
+
+    /// What stands beside the name goes along to the command that such a thing is for.
+    @Test func whatStandsBesideTheEffect() throws {
+        for op in ["add_effect", "set_effect"] {
+            let b = try Bench.colors()
+            for (args, words) in [(["clip": "c1", "effect": "fade out", "duration": 1], "leaves with Fade Out (its last 1 s)"), (["clip": "c6", "effect": "fade", "direction": "out"], "leaves with Fade Out"), (["clip": "c2", "effect": "crossfade", "duration": 1.2], "Cross Dissolve (1.2 s)"),
+                                  (["clip": "c4", "effect": "wipe", "preset": "Down", "softness": 20], "“Down”, softness 20 px"), (["clip": "c3", "effect": "Golden Reel", "strength": 40], "“Golden Reel” at 40%")] as [([String: JSON], String)] {
+                let r = b.ok(.object(args.merging(["op": .string(op)]) { a, _ in a }))
+                #expect(r.message.contains(words), "\(op) \(args): \(r.all)")
+            }
+        }
+    }
+
+    /// {"effect": "wipe"} for a cut that has one changes that wipe, and what isn't said stays.
+    @Test func aTransitionAsAnEffect() throws {
+        let b = try Bench.colors(), was = Transition(type: "wipe", duration: 0.8, align: .start, ease: "linear", params: ["angle": Prop(90), "softness": Prop(60)])
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "wipe", "preset": "Down", "duration": 0.8, "ease": "linear", "align": "start"])
+        #expect(b.k("c2").transitionIn == was)
+        func set(_ more: [String: JSON], _ change: (inout Transition) -> Void) { var t = was; change(&t); let r = b.ok(.object(more.merging(["op": "set_effect", "clip": "c2", "effect": "wipe"]) { a, _ in a })); #expect(b.k("c2").transitionIn == t, "\(more): \(r.all)"); b.ok(["op": "undo"]) }
+        let r = b.ok(["op": "set_effect", "clip": "c2", "effect": "wipe", "preset": "more softness"]), more = b.k("c2").transitionIn
+        #expect(more?.params["softness"]?.value.number ?? 0 > 60 && more?.params["angle"] == Prop(90) && more?.duration == 0.8, "\(r.all)")
+        b.ok(["op": "undo"])
+        set(["settings": ["softness": 20, "duration": 0.5]]) { $0.params["softness"] = Prop(20); $0.duration = 0.5 }
+        // (By the clip before the cut, too.)
+        set(["clip": "c1", "ease": "easeOut"]) { $0.ease = "easeOut" }
+        b.no(["op": "set_effect", "clip": "c2", "effect": "wipe", "preset": "Blue Moon"], "Nothing was changed: “Wipe” has no preset “Blue Moon”. Presets: ", "Down")
+        b.no(["op": "set_effect", "clip": "c2", "effect": "wipe", "enabled": false], #""clip": "c2", "transition": "wipe"}"#)
+        #expect(b.k("c2").transitionIn == was)
+    }
+
+    /// true is no 1%, and “2x” is no 200% where that isn't twice of what it was.
+    @Test func onOffAndTimes() throws {
+        let b = try Bench.colors(), id = JSON.string(b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "settings": ["noise": 30]]).data["effect"]?.text ?? "")
+        for (say, v) in [(true, 40), ("on", 40), (false, 0), ("off", 0), ("0.5x", 15), ("2x", 60), (1, 1), ("1", 1)] as [(JSON, Double)] {
+            let r = b.ok(["op": "set_effect", "clip": "c1", "effect": id, "settings": ["noise": say]])
+            #expect((b.k("c1").effects[0].params["noise"]?.value.number ?? 40) == v && (v == 1 || r.warnings.contains { $0.contains("was read as") }), "\(say): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Of the thing itself it is a share.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": id, "settings": ["mix": 80]]); b.ok(["op": "set_effect", "clip": "c1", "effect": id, "settings": ["mix": "0.5x"]])
+        #expect(b.k("c1").effects[0].params["mix"]?.value.number == 50)
+        // Nothing is usual where nothing changes.
+        b.no(["op": "add_effect", "clip": "c2", "effect": "colorAdjust", "settings": ["saturation": true]], "is a number from -100 to 200%")
+    }
+
+    /// c1 has VHS (its id comes back) and Glow, c2 has CRT.
+    private func withEffects() throws -> (b: Bench, vhs: ID, glow: ID, crt: ID) {
+        let b = try Bench.colors()
+        func add(_ clip: ID, _ name: String) -> ID { b.ok(["op": "add_effect", "clip": .string(clip), "effect": .string(name)]).data["effect"]?.text ?? "" }
+        return (b, add("c1", "vhs"), add("c1", "glow"), add("c2", "crt"))
+    }
+
+    /// The id of an effect says which one is meant wherever it stands, and nothing else on the clip is touched.
+    @Test func theIdOfAnEffectCounts() throws {
+        let (b, vhs, glow, crt) = try withEffects(), e = JSON.string(vhs)
+        func types(_ id: ID) throws -> [String] { try b.clip(id).effects.map(\.type) }
+        for (n, j) in ([["clip": e], ["clip": "c1", "id": e], ["effect": e], ["clip": "c1", "id": e, "effect": "vhs"], ["clip": "c1", "settings": ["id": e]]] as [[String: JSON]]).enumerated() {
+            b.ok(.object(j.merging(["op": "set_effect", "noise": .number(Double(50 + n))]) { a, _ in a }))
+            #expect(try b.clip("c1").effects.map { $0.params["noise"]?.value.number } == [Double(50 + n), nil], "\(j)")
+        }
+        #expect(b.ok(["op": "set_effect", "clip": e, "enabled": false]).all.contains("\(vhs) is VHS Tape on c1 “Solid”, so that effect was taken"))
+        #expect(try b.clip("c1").effects.map(\.enabled) == [false, true] && b.clip("c2").effects[0].enabled)
+        // On another clip than the one that is named, or beside another name, it is refused with a call for each.
+        let was = try b.project
+        b.no(["op": "remove_effect", "clip": "c2", "id": e], "\(vhs) is VHS Tape on c1", "\"clip\": \"c1\", \"effect\": \"\(vhs)\"}", "\"clip\": \"c2\", \"effect\": \"\(crt)\"}")
+        b.no(["op": "set_effect", "clip": "c1", "id": e, "effect": "glow", "settings": ["mix": 30]], "“effect” says “glow”", "\"effect\": \"\(vhs)\", \"settings\": {\"mix\": 30}}", "\"effect\": \"\(glow)\", \"settings\": {\"mix\": 30}}")
+        b.no(["op": "remove_effect", "clip": e, "effect": "all"], "“effect” says “all”"); b.no(["op": "set_effect", "clip": "c1", "id": "e99", "enabled": false], "no effect “e99”")
+        #expect(try b.project == was)
+        b.ok(["op": "reorder_effects", "clip": .string(glow), "to": "first"]); b.ok(["op": "copy_effects", "from": e, "to": "c3"])
+        #expect(try types("c1") == ["glow", "vhs"] && types("c3") == ["vhs"])
+        b.ok(["op": "add_mask", "clip": e, "shape": "ellipse"])
+        #expect(try b.clip("c1").effects.map { $0.mask != nil } == [false, true])
+        b.ok(["op": "set_effect", "clip": ["\(vhs)", "\(glow)"], "settings": ["mix": 20]])
+        #expect(try b.clip("c1").effects.map { $0.params["mix"]?.value.number } == [20, 20])
+        b.ok(["op": "batch", "ops": [["op": "set_effect", "clip": e, "enabled": true], ["op": "remove_effect", "clip": "c1", "id": .string(glow)]]])
+        #expect(try types("c1") == ["vhs"] && b.clip("c1").effects[0].enabled && types("c2") == ["crt"])
+    }
+
+    /// What is named and isn't there is never replaced by what is.
+    @Test func whatIsNamedElsewhere() throws {
+        let (b, vhs, _, crt) = try withEffects(), was = try b.project
+        for (n, v) in ["look": "Golden Reel", "motion": "fade in", "generator": "snow", "fx": "glow"] as [String: JSON] { b.no(["op": "remove_effect", "clip": "c2", .init(stringLiteral: n): v], "c2 “Solid” has no effect", "\(crt) CRT Screen") }
+        b.no(["op": "remove_effect", "clip": "c2", "settings": ["mix": 20]], "\"effect\": \"\(crt)\"}"); b.no(["op": "set_effect", "clip": "c1", "motion": "fade in", "enabled": false], "no effect “fade in”")
+        #expect(try b.project == was)
+        b.ok(["op": "set_effect", "clip": "c1", "look": "vhs", "enabled": false]); b.ok(["op": "remove_effect", "clip": "c2", "look": "crt"])
+        #expect(try b.clip("c1").effects.map(\.enabled) == [false, true] && b.clip("c2").effects.isEmpty)
+        b.ok(["op": "set_effect", "clip": "c2", "look": "Golden Reel"])
+        #expect(try b.clip("c2").effects.map(\.type) == ["chimeraFX"])
+        b.ok(["op": "add_transition", "clip": "c3", "transition": "crossfade"]); b.ok(["op": "remove_effect", "clip": "c3", "effect": "crossfade"])
+        #expect(try b.clip("c3").transitionIn == nil && b.clip("c2").transitionOut == nil && b.clip("c1").effects[0].id == vhs)
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "zoom", "settings": ["scale": 130]]); b.no(["op": "remove_effect", "clip": "c3", "effect": "zoom"], "\"clip\": \"c3\", \"set\": {\"scale\": 100}}")
+    }
+
+    /// "vhs.mix" is the mix of the VHS, and a setting that only one effect of the clip has is about that one.
+    @Test func settingsFindTheirEffect() throws {
+        let (b, vhs, glow, _) = try withEffects()
+        func now(_ n: String) throws -> [Double?] { try b.clip("c1").effects.map { $0.params[n]?.value.number } }
+        for (n, j) in ([["vhs.mix": 10], ["\(vhs).mix": 11], ["vhs": ["mix": 12]]] as [JSON]).enumerated() { b.ok(["op": "set_effect", "clip": "c1", "settings": j]); #expect(try now("mix") == [Double(n + 10), nil]) }
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "vhs.mix", "value": 14]); b.ok(["op": "set_effect", "clip": "c1", "settings": ["vhs.noise": 15, "glow.mix": 16]])
+        #expect(try now("mix") == [14, 16] && now("noise") == [15, nil])
+        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["vhs.mix": 85]], "“effect” says “glow”", "\"effect\": \"vhs\", \"settings\": {\"mix\": 85}}", "\"effect\": \"glow\", \"settings\": {\"mix\": 85}}")
+        let only = b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["vhs.noise": 85]], "For vhs: set_effect {").message
+        #expect(!only.contains("For glow"), "\(only)")
+        // Settings for both, and what stands beside the name is about that one.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "Tight", "settings": ["amount": 21, "vhs.wear": 22]])
+        #expect(try now("amount") == [nil, 21] && now("radius") == [nil, 12] && now("wear") == [22, nil])
+        let none = b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "Blorp", "settings": ["vhs.wear": 23]], "has no preset “Blorp”")
+        #expect(try now("wear") == [22, nil] && !["tep ", "batch", "was set"].contains(where: none.all.contains), "\(none.all)")
+        // Without a name: the last one, unless it hasn't got it.
+        b.ok(["op": "set_effect", "clip": "c1", "mix": 17]); #expect(b.ok(["op": "set_effect", "clip": "c1", "settings": ["noise": 90]]).all.contains("“noise” is a setting of VHS Tape (\(vhs)), so that effect was taken"))
+        #expect(try now("mix") == [14, 17] && now("noise") == [90, nil])
+        b.ok(["op": "set_effect", "clip": "c1", "preset": "Clean Playback"]); #expect(try now("tracking") == [0, nil])
+        b.no(["op": "set_effect", "clip": "c1", "settings": ["brightness": 20]], "no effect on c1 “Solid” has a setting “brightness”", "\(vhs) VHS Tape has: ", "\(glow) Glow has: ")
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "sharpen"]); b.ok(["op": "add_effect", "clip": "c1", "effect": "blackWhite"])
+        b.no(["op": "set_effect", "clip": "c1", "settings": ["radius": 9]], "“radius” is a setting of 2 effects on c1 “Solid”", "\"effect\": \"\(glow)\", \"settings\": {\"radius\": 9}}")
+        b.ok(["op": "set_effect", "clip": "c2", "settings": ["vignette.amount": 60]]); #expect(try b.clip("c2").effects.map(\.type) == ["crt", "vignette"])
+        // The same for a new one, also where the name stands only there.
+        for (n, j) in ([["effect": "vhs, sharpen", "settings": ["vhs.mix": 30, "sharpen.amount": 20]], ["settings": ["vhs": ["mix": 30], "sharpen": ["amount": 20]]], ["vhs.mix": 30, "sharpen.amount": 20]] as [[String: JSON]]).enumerated() {
+            b.ok(.object(j.merging(["op": "add_effect", "clip": .string("c\(n + 3)")]) { a, _ in a }))
+            #expect(try b.clip("c\(n + 3)").effects.sorted { $0.type > $1.type }.map { $0.params.mapValues(\.value.number) } == [["mix": 30], ["amount": 20]], "\(j)")
+        }
+        b.no(["op": "add_effect", "clip": "c1", "effect": "crt", "settings": ["vhs.noise": 85, "glow": 30]], "“vhs” is an effect of its own", "set_effect {\"project\": \"trip\", \"clip\": \"c1\", \"effect\": \"\(vhs)\", \"settings\": {\"noise\": 85}}", "\"effect\": \"crt\", \"settings\": {\"glow\": 30}}")
+        b.ok(["op": "add_effect", "clip": "c6", "settings": ["effect": "glow", "mix": 30]]); b.ok(["op": "add_effect", "clip": "c6", "look": "vignette"])
+        #expect(try b.clip("c6").effects.map(\.type) == ["glow", "vignette"])
     }
 
     @Test func presetsAndIdsOfEffects() throws {
@@ -751,7 +916,7 @@ import VFXCore
 
     /// Descriptions say what comes without an argument, and small models send just these words.
     @Test func theWordsOfADescriptionAreNoValue() throws {
-        let style = Arg("style", .text, "A caption design (list_titles with captions); a plain box without it"), clip = Arg("clip", .clip, "The video; without it the one that lies there at that moment")
+        let style = Arg("style", .text, "A caption design: Word Pop, Boxed Captions, Karaoke or Plain Subtitle; a plain box without it"), clip = Arg("clip", .clip, "The video; without it the one that lies there at that moment")
         #expect(style.isUsual("plain box") && style.isUsual("A plain box.") == false && style.isUsual("a plain box") && clip.isUsual("the one that lies there at that moment"))
         #expect(!style.isUsual("box") && !style.isUsual("neon box") && !style.isUsual("") && !clip.isUsual("c2") && !Arg("title", .text, "Which design; Clean Title without it").isUsual("Clean Title"))
         #expect(!Arg.need("text", .text, "What it says; a plain box without it").isUsual("plain box"))

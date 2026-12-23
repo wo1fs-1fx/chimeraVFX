@@ -156,20 +156,27 @@ async function crossfades(x, p, fps) {
   return fades
 }
 
-/// When these clips can be seen: the picture is another one without them. (A clip can be clear, or small, or lie under another one.) `much` is by how much.
-async function seen(x, p, clips, { much = 0.2, ...options }) {
+/// When these clips can be seen: the picture is another one without them. (A clip can be clear, or small, or lie under another one.) `much` is by how much,
+/// and `without` can leave something of a clip, as when only an effect is meant.
+async function seen(x, p, clips, { much = 0.2, without = () => [], ...options }) {
   if (!clips.length) return []
-  const [all, rest] = [await film(x, p, options), await film(x, p, { ...options, change: c => clips.includes(c) ? [] : [c] })]
+  const [all, rest] = [await film(x, p, options), await film(x, p, { ...options, change: c => clips.includes(c) ? without(c) : [c] })]
   return all.filter((f, i) => (rest[i] ? unlike(f, rest[i]) : average(f)) > much).map(f => f.t)
+}
+
+/// Those of them that can't be seen in the middle of their time.
+async function hidden(x, p, clips) {
+  const shown = await seen(x, p, clips, { fps: 4 })
+  return clips.filter(c => !shown.some(t => near(t, c.start + c.duration / 2, 0.2)))
 }
 
 /// A song that is softer than this, a twentieth of how loud it was recorded, can't be heard under anything.
 const audible = 0.01
 
-/// The videos that don't fill the frame.
-async function barred(x, p) {
-  const l = shots(p), frames = await film(x, p, { fps: 1, change: c => l.includes(c) ? [painted(c, '#FF0000')] : [] })
-  return l.filter(c => { const f = at(frames, c.start + c.duration / 2); return !f || !everyPixel(f, r => r > 40) }).map(c => source(p, c))
+/// The videos that don't fill the frame, or `part` of it (see everyPixel).
+async function barred(x, p, part) {
+  const l = shots(p), frames = await film(x, p, { fps: 4, change: c => l.includes(c) ? [painted(c, '#FF0000')] : [] })
+  return l.filter(c => { const f = at(frames, c.start + c.duration / 2); return !f || !everyPixel(f, r => r > 40, part) }).map(c => source(p, c))
 }
 
 /// An exported file in a project of its own: size, length, sound, and whether it shows and plays the same as the project it was made from.
@@ -214,14 +221,14 @@ export default ({ clips }) => {
         await x.call('export_status', { wait: 120 })
         const p = fullest(x.home), l = shots(p), song = clipsOf(p).filter(c => c.kind === 'audio' && source(p, c) === 'song'), t = title(p, 'CITY', 'NIGHT'), file = join(x.home, 'city.mp4')
         const shown = await seen(x, p, t.clips, { fps: 5, from: 0, to: 5 }), alone = t.clips.length ? (await film(x, p, { change: c => t.clips.includes(c) ? [c] : [], frame: gray, from: t.start, to: t.end, fps: 10 })).slice(1) : []
-        return { p, c: main(p), l, song, t, file, alone, from: shown[0], to: shown.at(-1) + 0.2, length: last(clipsOf(p).filter(c => c.kind !== 'audio')), fades: await crossfades(x, p, 10), bars: await barred(x, p), heard: await sound(x, p, c => song.includes(c) ? [c] : []), made: await opened(x, file, p) }
+        return { p, c: main(p), l, song, t, file, alone, from: shown[0], to: shown.at(-1) + 0.2, length: last(clipsOf(p).filter(c => c.kind !== 'audio')), fades: await crossfades(x, p, 10), bars: await barred(x, p), unseen: await hidden(x, p, l), heard: await sound(x, p, c => song.includes(c) ? [c] : []), made: await opened(x, file, p) }
       },
       checks: [
         ({ p, c }) => [c.width === 1080 && c.height === 1920 && /city.?night/i.test(p.name), c.width ? `“${p.name}” is ${c.width}x${c.height}` : 'there is no project'],
-        ({ p, l }) => [l.length === 4 && new Set(l.map(c => source(p, c))).size === 4 && l.every(c => near(c.duration, 3, 1)), `the clips: ${list(l.map(c => `${source(p, c)} ${say(c.duration)} s`))}`],
+        ({ p, l, unseen }) => [l.length === 4 && new Set(l.map(c => source(p, c))).size === 4 && l.every(c => near(c.duration, 3, 1)) && !unseen.length, `the clips: ${list(l.map(c => `${source(p, c)} ${say(c.duration)} s${unseen.includes(c) ? ', but it can’t be seen' : ''}`))}`],
         ({ length }) => [length > 10.5 && length < 13.6, `the pictures last ${say(length)} s`],
         ({ l, fades }) => [l.length > 1 && l.slice(1).every(c => fades.some(f => f.from < c.start + 0.3 && f.to > c.start - 0.3)), l.length > 1 ? `cuts at ${say(l.slice(1).map(c => c.start))} s, crossfades ${list(fades.map(f => `from ${say(f.from)} to ${say(f.to)}`), 'nowhere')}` : 'there are no cuts'],
-        ({ l, bars }) => [l.length && !bars.length && l.every(c => c.fit !== 'stretch'), bars.length ? `bars around ${list(bars)}` : l.some(c => c.fit === 'stretch') ? 'the pictures are distorted' : l.length ? 'the clips fill the frame' : 'no clip fills the frame'],
+        ({ l, bars, odd = l.some(c => c.fit === 'stretch' || Math.abs(number(c.props?.rotation) ?? 0) > 10) }) => [l.length && !bars.length && !odd, bars.length ? `bars around ${list(bars)}` : odd ? 'the pictures are distorted or turned' : l.length ? 'the clips fill the frame' : 'no clip fills the frame'],
         ({ song, heard, loud = heard(0, 1) }) => [loud > audible, song.length ? `the song starts at ${say(first(song))} s, and in the first second of the video it is ${loud > audible ? `at ${say(loud * 100)} %` : 'not to be heard'}` : 'the song isn’t on the timeline'],
         ({ song, length }) => [song.length && near(last(song), length, 0.5), song.length ? `the song ends at ${say(last(song))} s, the pictures at ${say(length)}` : 'there is no song that could end with the video'],
         // Its last tenth of a second beside the same moment of the beat before, and it is still loud in the middle.
@@ -239,7 +246,8 @@ export default ({ clips }) => {
       async look(x) {
         const p = named(x.home, 'orchard'), [a, b] = ['coast', 'zebra25'].map(n => { const c = shots(p).find(c => source(p, c) === n); return c ? effects(p, c) : [] })
         // Whatever makes the looks and the crossfade was asked for. Where the two pictures overlap for it, the second one and the end come up to a second earlier.
-        const earlier = Math.min(1, Math.max(0, 10 - last(clipsOf(p)))), when = t => t < 5.4 ? t : t > 6.1 ? t + earlier : null
+        // (For that each of them can be cut by half a second, and not more.)
+        const cut = shots(p).find(c => source(p, c) === 'zebra25')?.in ?? 0, earlier = cut > 0.55 ? 0 : Math.min(1, Math.max(0, 10 - last(clipsOf(p)))), when = t => t < 5.4 ? t : t > 6.1 ? t + earlier : null
         const what = beside(x, { when, free: { coast: /^(effect|transitionOut)/, zebra25: /^(effect|transitionIn)/ } })
         return { ...what, l: shots(p), a: a.map(e => e.type), b: b.map(e => e.type), errors: Math.max(...b.filter(e => e.type === 'vhs').map(e => number(e.params?.tracking) ?? 25)), fades: await crossfades(x, p, 15) }
       },
@@ -283,18 +291,20 @@ export default ({ clips }) => {
       setup: [['create_project', { name: 'Beat', width: 1920, height: 1080, fps: 30 }], ['import_media', { project: 'beat', files: ['coast.mp4', 'hills60.mp4', 'zebra25.mp4', 'parrot2398.mov', 'song.wav'].map(f => `${clips}/${f}`) }]],
       prompt: 'The project "Beat" has four videos and a song. Put the song on the timeline and cut the videos to its beat: a new shot every four beats, for 16 seconds, going through the videos again and again. Use a glitchy transition on every second cut.',
       async look(x) {
-        const p = named(x.home, 'beat'), l = shots(p), song = clipsOf(p).filter(c => c.kind === 'audio' && source(p, c) === 'song'), shown = await seen(x, p, l, { fps: 4 })
-        // (cut_to_beat lets shots move a little by itself, mutes them and leaves markers. And a glitch can also be an effect on them.)
+        const p = named(x.home, 'beat'), l = shots(p), song = clipsOf(p).filter(c => c.kind === 'audio' && source(p, c) === 'song')
+        // (cut_to_beat lets shots move a little by itself, mutes them, fades out at the end and leaves markers. And a glitch can also be an effect on them.)
         const shot = /^(new|scale|position|rotation|motionBlur|muted|volume|transition|effect .*(glitch|rgb|static|pixel|jitter|signal))/i, free = { project: /^(markers|length)$/, song: /^(new|volume|fade|transition)/, coast: shot, hills60: shot, zebra25: shot, parrot2398: shot }
+        // (A little is a little: in the middle of each shot the frame is full, but for its edges.)
+        const { more, idle } = beside(x, { free }), small = [...new Set(await barred(x, p, 0.4))].map(n => `“${n}” doesn't fill the frame`)
         // What is on the cut before each shot but the first. It can belong to either side.
         return {
-          ...beside(x, { free }), l, song, heard: await sound(x, p, c => song.includes(c) ? [c] : []), hidden: l.filter(c => !shown.some(t => near(t, c.start + c.duration / 2, 0.2))),
+          idle, more: [...more, ...small], l, song, heard: await sound(x, p, c => song.includes(c) ? [c] : []), unseen: await hidden(x, p, l),
           files: l.map(c => source(p, c)), cuts: l.slice(1).map((c, i) => (c.transitionIn || l[i].transitionOut)?.type), length: last(clipsOf(p)),
         }
       },
       checks: [
         ({ song, heard }) => [song.length && first(song) < 0.1 && heard(0, 2) > audible, !song.length ? 'the song isn’t on the timeline' : `the song starts at ${say(first(song))} s${heard(0, 2) > audible ? '' : ', but it isn’t to be heard there'}`],
-        ({ l, hidden, n = l.length - hidden.length }) => [n >= 7 && n <= 9, `${l.length} shots${hidden.length ? `, and ${hidden.length} of them can’t be seen` : ''}`],
+        ({ l, unseen, n = l.length - unseen.length }) => [n >= 7 && n <= 9, `${l.length} shots${unseen.length ? `, and ${unseen.length} of them can’t be seen` : ''}`],
         // The song has a beat every half second, when it plays as fast as it was recorded.
         ({ l, song: [s], speed = s?.speed ?? 1, off = l.slice(1).map(c => { const b = ((c.start - (s?.start || 0)) * speed + (s?.in || 0)) * 2; return Math.abs(b - Math.round(b)) / 2 }) }) =>
           [off.length && Math.max(...off) < 0.045 && l.slice(1, -1).every(c => near(c.duration * speed, 2, 0.07)), l.length > 1 ? `the shots last ${say(l.map(c => c.duration * speed * 2))} beats, and the cuts are up to ${say(Math.max(...off))} s off the beat` : 'there are no cuts'],
@@ -332,20 +342,23 @@ export default ({ clips }) => {
       prompt: 'Give all clips in the project "Orchard" the same warm, cinematic ChimeraFX color grade. Then add some film grain over the whole video.',
       async look(x) {
         const p = named(x.home, 'orchard'), l = shots(p), whole = l.length === 2 && near(last(l), 10, 0.1), looks = l.map(c => effects(p, c).some(e => e.type === 'chimeraFX'))
-        // A light gray takes the videos' place, so that only what was done to it gives it a color or makes it uneven.
-        const frames = await film(x, p, { change: c => l.includes(c) ? [plain(c, '#A0A0A0', c.effects)] : c.kind === 'adjustment' ? [c] : [], fps: 5 })
+        // A light gray takes the videos' place, so that only what was done to it gives it a color or makes it uneven. (An old film is good for grain, but it
+        // flickers. So the color is looked at without it.)
+        const grays = counts => film(x, p, { change: c => { const on = (c.effects || []).filter(e => counts(e.type)); return l.includes(c) ? [plain(c, '#A0A0A0', on)] : c.kind === 'adjustment' ? [{ ...c, effects: on }] : [] }, fps: 5 })
+        const frames = await grays(() => true), color = (await grays(type => !/oldFilm|homeMovie|flicker/i.test(type))).map(f => ({ t: f.t, rgb: [0, 1, 2].map(k => average(f, k, 3)) }))
+        const tint = color.length ? l.map(c => at(color, c.start + c.duration / 2).rgb) : [], odd = color.find(f => tint[l.findIndex(c => c.start <= f.t && f.t < end(c))]?.some((v, k) => !near(v, f.rgb[k], 3)))
         // Grain is other in every picture. (Dark corners are uneven, too, but always the same way.)
         const grain = (f, g) => { let s = 0; for (let i = 3; i < f.rgb.length; i++) s += Math.abs(f.rgb[i] - f.rgb[i - 3] - g.rgb[i] + g.rgb[i - 3]); return s / f.rgb.length }
         return {
           ...beside(x, { free: { coast: /^effect/, zebra25: /^effect/ } }), p, l, whole, looks, asked: x.log.some(e => e.call && !e.bad && /grain/i.test(text(e.args))),
-          tint: frames.length ? l.map(c => [0, 1, 2].map(k => average(at(frames, c.start + c.duration / 2), k, 3))) : [], grain: frames.length ? [0.5, 2, 4, 5.5, 6.5, 8, 9.5].map(t => grain(at(frames, t), at(frames, t + 0.2))) : [],
+          tint, odd, grain: frames.length ? [0.5, 2, 4, 5.5, 6.5, 8, 9.5].map(t => grain(at(frames, t), at(frames, t + 0.2))) : [],
         }
       },
       checks: [
         ({ p, l, whole, looks, tint }) => [whole && looks.every(Boolean) && tint.every(([r, , b]) => r - b > 8), looks.some(Boolean) ? `ChimeraFX looks on ${list(l.filter((_, i) => looks[i]).map(c => source(p, c)))}, and gray becomes ${list(tint.map(([r, , b]) => r - b > 8 ? 'warm' : r - b < -8 ? 'cold' : 'neither warm nor cold'))}` : 'there is no ChimeraFX look'],
-        ({ whole, looks, tint: [a, b] }) => [whole && looks.every(Boolean) && a.every((v, k) => near(v, b[k], 2)), looks.length === 2 && looks.every(Boolean) ? `the same gray becomes ${say(a)} in the first clip and ${say(b)} in the second` : 'not every clip has a look'],
-        // Many looks bring a little grain along. Then somebody has to have asked for it.
-        ({ p, l, whole, grain, asked, added = l.every(c => effects(p, c).some(e => /grain|oldFilm|homeMovie/i.test(e.type) || asked && /grain/i.test(text(e.params)))) }) => [whole && Math.min(...grain) > 0.15 && added, `grain at seconds 0.5, 2, 4, 5.5, 6.5, 8 and 9.5: ${say(grain)}${added ? '' : ', but nobody added any'}`],
+        ({ whole, looks, tint: [a, b], odd }) => [whole && looks.every(Boolean) && a.every((v, k) => near(v, b[k], 2)) && !odd, looks.length === 2 && looks.every(Boolean) ? `the same gray becomes ${say(a)} in the first clip and ${say(b)} in the second${odd ? `, but ${say(odd.rgb)} at second ${say(odd.t)}` : ''}` : 'not every clip has a look'],
+        // Many looks bring a little grain along. Then somebody has to have asked for it, and it has to be the same everywhere.
+        ({ p, l, whole, grain, asked, added = l.every(c => effects(p, c).some(e => /grain|oldFilm|homeMovie/i.test(e.type) || asked && /grain/i.test(text(e.params)))) }) => [whole && Math.min(...grain) > Math.max(0.15, Math.max(...grain) / 2) && added, `grain at seconds 0.5, 2, 4, 5.5, 6.5, 8 and 9.5: ${say(grain)}${added ? '' : ', but nobody added any'}`],
         nothingElse,
       ],
     },
@@ -357,7 +370,12 @@ export default ({ clips }) => {
         // The letters of the title on their own while they arrive, plain white and a fifth as large.
         const letters = t.clips.length ? (await film(x, p, { change: k => t.clips.includes(k) && k.kind !== 'shape' ? [{ ...k, effects: [], props: { ...k.props, fill: '#FFFFFF', fill2: '#FFFFFF' } }] : [], frame: gray, from: t.start, to: Math.min(t.end, t.start + 2.2), size: '20%' })).map(box) : []
         const sun = c.filter(k => k.kind !== 'text' && (/\bsun(set)?\b/i.test(k.name) || effects(p, k).some(e => /synthHorizon|sunset/i.test(e.type)))), sunny = await seen(x, p, sun, { much: 5, fps: 5 }), shown = await seen(x, p, t.clips, { fps: 5 })
-        return { p, c, t, length, sun, sunny, shown, ending: ending.map(f => ({ left: length - f.t, light: average(f), most: f.rgb.reduce((a, b) => Math.max(a, b), 0) })), letters: letters.filter(Boolean), used: [...new Set(c.flatMap(k => effects(p, k)).map(e => e.type))] }
+        // (Sparkles are small, so the picture has to be larger for them. And what lies behind the sunset shines through when that gets dark, which doesn't count.)
+        const light = ending.map(f => average(f)), dusk = ending.findLast((_, i) => light[i] > Math.max(...light) * 0.9)?.t ?? 0
+        const star = k => k.props?.shape === 'star' || /[✨✦✧⭐]/u.test(text(k.props?.text)), sparkly = e => /bling|glint|glitter|sparkle|sparks|pixelStars/i.test(e.type), some = k => star(k) || (k.effects || []).some(sparkly)
+        const stars = c.filter(k => some(k) || inside(p, k).some(some)), without = k => star(k) || inside(p, k).some(some) ? [] : [{ ...k, effects: k.effects.filter(e => !sparkly(e)) }]
+        const twinkle = (await seen(x, p, stars, { much: 0.005, fps: 4, size: '50%', without })).filter(t => t <= dusk)
+        return { p, c, t, length, sun, sunny, shown, stars, twinkle, ending: ending.map((f, i) => ({ left: length - f.t, light: light[i], most: f.rgb.reduce((a, b) => Math.max(a, b), 0) })), letters: letters.filter(Boolean), used: [...new Set(c.flatMap(k => effects(p, k)).map(e => e.type))] }
       },
       checks: [
         ({ p, c, length }) => [near(length, 5, 0.3) && main(p).width === 1920 && main(p).height === 1080 && /dreams/i.test(p.name), c.length ? `“${p.name}” is ${main(p).width}x${main(p).height} and lasts ${say(length)} s` : 'there is no video'],
@@ -365,7 +383,7 @@ export default ({ clips }) => {
         ({ c, length, sun, sunny }) => [sunny[0] < 0.7 && sunny.at(-1) > length - 1.7 && sunny.length / 5 > length - 2.2, sunny.length ? `the synthwave sunset can be seen for ${say(sunny.length / 5)} of ${say(length)} s, from second ${say(sunny[0])} to ${say(sunny.at(-1) + 0.2)}` : sun.length ? 'the synthwave sunset can’t be seen' : `there is no synthwave sunset, only ${list(c.map(k => k.name))}`],
         ({ t, letters, shown, b = letters.at(-1) }) => [b?.wide > 34 && near(b.x, 50, 8) && near(b.y, 50, 12) && shown.length > 5, b ? `${t.found} is ${say(b.wide)} % as wide as the frame, and its middle is at ${say(b.x, b.y)} %${shown.length > 5 ? '' : ', but it can’t be seen'}` : t.found],
         ({ p, t, on = t.clips.flatMap(k => effects(p, k)).map(e => e.type) }) => [on.some(e => /chrome/i.test(e)), t.clips.length ? `on the title: ${list(on, 'no effect')}` : 'there is no title that could be of chrome'],
-        ({ c, used }) => [used.some(e => /bling|glint|glitter|sparkle|sparks|pixelStars/i.test(e)) || c.some(k => k.props?.shape === 'star' || /[✨✦✧⭐]/u.test(text(k.props?.text))), `the effects: ${list(used)}`],
+        ({ stars, twinkle, used }) => [twinkle.length > 0, twinkle.length ? `sparkles can be seen for ${say(twinkle.length / 4)} s` : stars.length ? 'the sparkles can’t be seen' : `nothing sparkles, the effects are: ${list(used)}`],
         // It starts small, or far away, comes to its size or place, and leaves it once more. (Letters that are typed start narrow, but as high as they stay.)
         ({ t, letters, a = letters[0], z = letters.at(-1) }) => [z && (a.wide < z.wide * 0.97 && (a.wide > z.wide / 2 || a.high < z.high * 0.9) && comesBack(letters.map(b => b.wide / z.wide * 100), 1.2) || ['x', 'y'].some(k => comesBack(letters.map(b => b[k]), 2.5))),
           z ? `how wide the title is, every tenth of a second, in % of how it stays: ${say(letters.filter((_, i) => i % 3 === 0 && i < 31).map(b => b.wide / z.wide * 100))}` : 'there is no title that could pop in'],
@@ -380,7 +398,9 @@ export default ({ clips }) => {
       async look(x) {
         // “Tape, TV & Film: vhs, crt, …”
         const others = [...(await x.call('list_effects', {})).text.matchAll(/^[^:\n]+: (\w+(?:, \w+)+)$/gm)].flatMap(m => m[1].split(', ')).filter(n => n !== 'kaleidoscope')
-        const { final } = x, plays = fileAt7(final), file = plays === 'zebra', effect = saysKaleidoscope(final, plays, others)
+        // (Some name both as if they were there together. Then the file is wrong, and the effect can be right all the same.)
+        const { final } = x, plays = fileAt7(final), file = plays === 'zebra', both = /coast((?![.!?;]\s)[^])*?(\band\b|,|\n)((?![.!?;]\s)[^]){0,30}zebra/i.test(final) && !/\b(end(s|ed|ing)?|until|till|after|before|later|then|next|follow\w*|comes)\b/i.test(final)
+        const effect = saysKaleidoscope(final, both ? 'zebra' : plays, others)
         return { final, file, effect, right: file || effect, more: beside(x).more }
       },
       checks: [

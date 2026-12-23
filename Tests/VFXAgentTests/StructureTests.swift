@@ -61,7 +61,7 @@ import VFXRender
         let list = b.ok(["op": "add_captions", "captions": [["start": 0, "text": "One"], ["start": "0:02", "end": "3", "text": "Two"], [4, 5, "Three"]], "offset": 0.5, "replace": true])
         #expect(try list.clips.map { try b.clip($0).start } == [0.5, 2.5, 4.5])
         #expect(try b.clip(list.clips[0]).end <= 2.5)
-        #expect(b.ok(["op": "add_captions", "captions": [["start": 6, "end": 7, "text": "More"]]]).warnings.contains { $0.contains("still there") })
+        #expect(b.ok(["op": "add_captions", "captions": [["start": 6, "end": 7, "text": "More"]]]).warnings.isEmpty)
     }
 
     /// The same captions sent again lay over the first ones.
@@ -70,10 +70,15 @@ import VFXRender
         let first = b.ok(["op": "add_captions", "captions": [one, two]]).clips
         let again = b.ok(["op": "add_captions", "captions": [one, two]])
         #expect(again.message == "Nothing was added: these captions are there already, \(Show.ids(first))." && again.clips == first && again.warnings.isEmpty, "\(again.all)")
-        #expect(b.ok(["op": "add_captions", "captions": [one, two], "color": "yellow"]).message.hasSuffix(#"To change how they look, send this call again with "replace": true."#))
+        let look = b.ok(["op": "add_captions", "captions": [one, two], "color": "yellow"])
+        #expect(look.message.hasSuffix(#"To change how they look: set {"project": "trip", "clip": "\#(first[0]), \#(first[1])", "set": {"color": "yellow"}}."#) && look.warnings.isEmpty, "\(look.all)")
         // With one more, only that one is new.
         let more = b.ok(["op": "add_captions", "captions": [one, two, ["start": 4, "end": 5, "text": "Three"]]])
-        #expect(more.clips.count == 1 && more.warnings.contains { $0.hasPrefix("\(Show.ids(first)) are there already") } && !more.all.contains("still there"), "\(more.all)")
+        #expect(more.clips.count == 1 && more.warnings.contains { $0.hasPrefix("\(Show.ids(first)) are there already") } && !more.all.contains("earlier caption"), "\(more.all)")
+        // With one of them corrected the old one is told, and only that.
+        let other = b.ok(["op": "add_captions", "captions": [one, ["start": 2, "end": 4, "text": "Zwei"]]])
+        #expect(other.warnings.contains(#"\#(first[1]) “Two” is an earlier caption at the same time. To take it out: delete_clips {"project": "trip", "clip": "\#(first[1])"}."#), "\(other.all)")
+        b.ok(["op": "undo"])
         // In a design each has several clips.
         #expect(b.ok(["op": "add_captions", "captions": [one, two], "style": "Karaoke", "replace": true]).message.contains("Took 3 earlier captions out"))
         let n = try b.comp.clips.count
@@ -368,6 +373,16 @@ import VFXRender
         b.ok(["op": "fit_media", "clip": "c5", "style": "crop"])
         #expect(try b.clip("c5").fit == .fill && !b.comp.clips.contains(where: \.blursBars))
         #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do: all clips on the main lane fill the frame"))
+        // Neither do words, nor a picture that was made smaller.
+        let text = b.ok(["op": "add_text", "text": "Hello"]).clip
+        b.no(["op": "fit_media", "clip": .string("\(song), \(text)")], "\(text) “Hello” is none. To make it bigger or smaller: set {\"clip\": \"\(text)\", \"set\": {\"scale\": \"<percent>\"}}")
+        b.ok(["op": "set", "clip": "c1", "set": ["scale": 40, "position": "top right"]])
+        let small = b.ok(["op": "fit_media", "clip": "all"]).message
+        #expect(small == #"Nothing was changed: c1 “beach” was made smaller or moved, and so it doesn't fill the frame. To let it fill it: set {"clip": "c1", "set": {"position": "center", "scale": 100}}."#)
+        b.ok(["op": "set", "clip": "c1", "set": ["position": "center", "scale": 100]])
+        let all = b.ok(["op": "fit_media", "clip": "all"]).message
+        #expect(all.contains("c1 “beach”") && all.contains(" fill the frame already.") && !all.contains(song) && !all.contains(text), "\(all)")
+        #expect(try Bench.trip().ok(["op": "fit_media"]).message == "Nothing to do: there is no clip on the main lane.")
     }
 
     // MARK: Pictures as numbers
