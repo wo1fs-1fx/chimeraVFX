@@ -237,5 +237,15 @@ import VFXCore
             #expect(e.text.contains(word) && (e.text.hasPrefix("“") || e.text.prefix(1) == e.text.prefix(1).uppercased()), "\(code): \(e.text)")
             for odd in ["Error", "undefined", "__", "evaluating", "object"] { #expect(!e.text.contains(odd), "\(code): \(e.text)") }
         }
+        // A circle shows while it is being typed, not only once it is used.
+        m.editComp("Add") { c in
+            var k = Clip(id: "d", kind: .solid, name: "Follower", start: 0, duration: 2), p = Prop(0)
+            p.expression = "thisComp.layer(\"c\").rotation + 1"
+            k.props["rotation"] = p
+            c.clips.append(k)
+        }
+        let r = PropRef("c", "rotation")
+        guard case .failure(let e) = desk.outcome(of: "thisComp.layer(\"Follower\").rotation + 1", r, m.clip!.spec(r)!) else { Issue.record("no circle"); return }
+        #expect(e.text.contains("circle") && m.problems.isEmpty)
     }
 }
