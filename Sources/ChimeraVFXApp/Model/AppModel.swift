@@ -395,15 +395,15 @@ final class AppModel {
     }
 
     /// Every change goes through here. Changes with the same `gesture` are one undo step until `endGesture()`. What changes nothing leaves none.
-    /// When a clip of a ready-made title gets another length, all of the title does, unless `edges` is false. The beats of a song go along with
-    /// it, unless `beats` is false.
+    /// When a clip of a ready-made title gets another length, all of the title does, unless `edges` is false. When one of its texts is gone, the
+    /// others close up, unless `lines` is false. The beats of a song go along with it, unless `beats` is false.
     @discardableResult
-    func edit<R>(_ name: String, gesture g: String? = nil, who: String? = nil, edges: Bool = true, beats: Bool = true, _ change: (inout Project) throws -> R) rethrows -> R? {
+    func edit<R>(_ name: String, gesture g: String? = nil, who: String? = nil, edges: Bool = true, lines: Bool = true, beats: Bool = true, _ change: (inout Project) throws -> R) rethrows -> R? {
         guard let before = project else { return nil }
         var p = before
         let r = try change(&p)
         // Boxes, lines and sizes of ready-made titles follow their words. (That can also put back what was just typed.)
-        TitleUse.follow(from: before, to: &p, edges: edges)
+        TitleUse.follow(from: before, to: &p, edges: edges, lines: lines)
         Timeline.namesFollow(from: before, to: &p)
         if beats { Timeline.beatsFollow(from: before, to: &p) }
         guard !p.same(as: before) else { return r }
