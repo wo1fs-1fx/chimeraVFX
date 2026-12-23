@@ -188,6 +188,8 @@ enum Motion {
             out.tracks.append(Track(target: t.target, times: t.times, fixed: true, keys: own, with: t.with))
             if !t.fixed { steps += t.steps(own.keys) }
             if l.move.group != .camera { base.dropIdle(at: b, path: path); base.dropIdle(at: a, path: path) }
+            // (On from a flicker the steady way there would begin at 120 %.)
+            if let spec, let i = l.move.group == .enter ? base.keys.indices.first : l.move.group == .leave ? base.keys.indices.last : nil { base.keys[i].v = spec.limited(base.keys[i].v) }
             base.collapse()
             if spec?.isPosition == true { base.joinDimensions() }
 

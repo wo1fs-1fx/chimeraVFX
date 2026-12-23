@@ -114,6 +114,8 @@ public struct Op: @unchecked Sendable {
     /// Other ways to write the arguments than by another name: run on what was given, before anything is missed.
     let reading: (@Sendable (_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws -> Void)?
     let run: (Call) throws -> CommandResult
+    /// The name that was sent, where that says more than the arguments: delete_text and delete_music without a clip.
+    var said = ""
 
     init(_ name: String, _ group: Group, _ use: Use, _ about: String, _ args: [Arg] = [], aliases: [String] = [], order: [String] = [], example: JSON = [:],
          reading: (@Sendable (inout [String: JSON], inout [String: JSON]) throws -> Void)? = nil, run: @escaping (Call) throws -> CommandResult) {

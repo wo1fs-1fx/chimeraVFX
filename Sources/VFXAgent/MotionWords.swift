@@ -80,7 +80,7 @@ enum MotionWords {
         "hover": "Float", "levitate": "Float", "floating": "Float", "swaying": "Sway", "spinning": "Spin", "rotating": "Spin", "tada": "Look Here", "headshake": "Wiggle",
     ]
     private static let sides: [String: String] = ["left": "Left", "right": "Right", "up": "Top", "down": "Bottom", "top": "Top", "bottom": "Bottom", "above": "Top", "below": "Bottom"]
-    private static let slow: Set<String> = ["slow", "slowly", "gradual", "gradually", "gentle", "gently", "subtle", "steady", "camera", "continuous", "long"]
+    private static let slow: Set<String> = ["slow", "slowly", "gradual", "gradually", "gentle", "gently", "subtle", "slight", "slightly", "steady", "camera", "continuous", "long"]
     private static let away: Set<String> = ["out", "exit", "leave", "off", "away", "disappear", "vanish", "hide", "close"]
     private static let filler: Set<String> = ["in", "on", "from", "to", "the", "by", "with", "and", "a", "an", "of", "it", "into", "simple", "smooth", "smoothly", "soft", "softly", "quick", "quickly", "fast", "small", "big", "text", "title",
                                               "clip", "animation", "animated", "animate", "effect", "motion", "movement", "entrance", "intro", "outro", "start", "end", "screen", "side", "frame", "style", "preset"]
@@ -160,7 +160,12 @@ enum MotionWords {
         if set.contains("pan") { return ["Pan " + (side.map { ["Top": "Up", "Bottom": "Down"][$0] ?? $0 } ?? "Right")] }
         // A word at a time says more than how each of them comes.
         guard let way = known.first(where: { $0.arrive.hasPrefix("Words") || $0.arrive.hasPrefix("Letters") || $0.arrive.hasPrefix("Lines") }) ?? known.first else { return extra.first.map { [$0 == "Slow Push In" && leaving ? "Slow Pull Out" : $0] } ?? [] }
-        if set.contains("in"), set.contains("out") { return [way.arrive, way.leave] }
+        if set.contains("in"), set.contains("out") {
+            // “Slide in and fade out” are two ways, each before its word.
+            func before(_ side: String) -> String? { w.prefix { $0 != side }.last { x in ways.contains { $0.words.contains(x) } } }
+            guard !["Words", "Letters", "Lines"].contains(where: way.arrive.hasPrefix), let a = before("in"), let b = before("out") else { return [way.arrive, way.leave] }
+            return [ways.first { $0.words.contains(a) }?.arrive ?? way.arrive, ways.first { $0.words.contains(b) }?.leave ?? way.leave]
+        }
         if way.arrive == "Zoom In", !set.isDisjoint(with: slow) { return [leaving ? "Slow Pull Out" : "Slow Push In"] }
         guard let side else { return [leaving ? way.leave : way.arrive] }
         switch way.arrive {
