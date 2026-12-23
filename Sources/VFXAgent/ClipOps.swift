@@ -32,8 +32,6 @@ extension Op {
             // "trim_to_video": true: music that stops with the picture.
             let whole: Set<String> = ["trimtovideo", "fittovideo", "matchvideo", "matchvideolength", "matchvideoduration", "trimtotimeline", "fittotimeline", "fitduration", "matchduration", "endwithvideo", "endwithpicture", "untilend", "fulllength"]
             if given["end"] == nil, given["duration"] == nil, let k = rest.keys.first(where: { whole.contains(Easing.key($0)) }), rest[k]?.bool == true { (given["end"], rest[k]) = ("end", nil) }
-            // "from": 2, "to": 6 is a part of the file.
-            if given["in"] != nil, given["at"] == nil, given["out"] == nil, given["duration"] == nil, let b = given["end"], Easing.key(b.text ?? "") != "end" { (given["out"], given["end"]) = (b, nil) }
             if let d = Adding.several(given, rest) { throw d }
             // "solid black" is no file.
             if let w = given["media"]?.text.map(Op.words), w.contains("solid"), let op = Op.find("add_solid"), case let color = w.filter({ !["solid", "color", "background", "clip"].contains($0) }).joined(separator: " "), Read.color(.string(color)) != nil {
@@ -411,6 +409,7 @@ public enum Adding {
             call.warn("\(Read.list(items.filter { used.contains($0.id) }.map(\.label))) \(items.count - rest.count == 1 ? "is" : "are") on the timeline already, so only the rest was added.")
             items = rest
         }
+        let until = try ended(items, call, row)
         if items.count == 1, more.isEmpty, let k = try there(items[0], call, row) {
             return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)) on \(Show.lane(k.lane)). Go on with \(k.id).",
                                  data: ["clip": .string(k.id), "clips": .list([k.id]), "start": .number(k.start.tidy), "end": .number(k.end.tidy), "lane": .num(k.lane), "media": .str(k.media)])
@@ -477,6 +476,9 @@ public enum Adding {
            let a = Read.number(call["at"] ?? .null)?.value, let b = Read.number(call["end"] ?? .null)?.value, a > 0, b > a, abs(k.start - a) > c.frame, let m = new.item(k.media), b <= m.duration + c.frame {
             call.warn("\(k.id) shows the first \(Show.seconds(k.duration)) of the file.\(call.otherwise("For its seconds \(a.tidy.short) to \(b.tidy.short)", Show.call("add_clip", ["media": call["media"] ?? .string(m.id), "in": .number(a.tidy), "out": .number(b.tidy)]), made: ids))")
         }
+        if let u = until, let k = new.comp(comp)?.clip(ids[0]) {
+            call.warn("“end” is a time on the timeline: \(k.id) plays from \(Show.time(u.a)) of its file until \(Show.time(k.end)) of the video.\(u.part ? call.otherwise("For \(Show.time(u.a)) to \(Show.time(u.b)) of the file", call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging(["out": .number(u.b.tidy), "end": .null]) { $1 }), made: ids) : "")")
+        }
         var r = report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
         if let c = new.comp(comp), let s = ids.lazy.compactMap({ c.clip($0) }).compactMap({ SlowMotionWords.tip($0, new, c) }).first { r.message += " \(s)." }
         // How much of each was asked for is easily forgotten in a list. (No number here: it was taken for the one that is wanted.)
@@ -484,6 +486,21 @@ public enum Adding {
             r.message += "\nEach plays from start to end, \(Show.seconds(long)) together. For only some seconds of each: \(Show.call("trim", ["clip": .string(films.map(\.id).joined(separator: ", ")), "duration": "<seconds>"]))."
         }
         return r
+    }
+
+    /// "from": 2, "to": 6 is a part of the file. “end” beside “in” is on the timeline, unless the clip would begin after that, or its file has less than
+    /// that to show: then it is a second of the file as well. Not nil when it is on the timeline; `part` when it could be one of the file.
+    private static func ended(_ items: [MediaItem], _ call: Call, _ f: Finder) throws -> (a: Double, b: Double, part: Bool)? {
+        guard call.has("in"), call.has("end"), !["at", "out", "duration"].contains(where: call.has), Easing.key(call["end"]?.text ?? "") != "end", let m = items.first(where: { $0.kind != .image && $0.duration > 0 }) else { return nil }
+        let rate = m.fps > 0 ? FrameRate(m.fps) : f.comp.rate
+        guard let a = Finder.second(call["in"] ?? 0, rate: rate, length: m.duration), let b = Finder.second(call["end"] ?? 0, rate: rate, length: m.duration) else { return nil }
+        let start = try Spot.begin(m.kind == .audio ? .sound : .main, call, f), part = a < b && b <= m.duration + 0.02, end = call.written["end"] == "to" ? nil : try f.moment("end")
+        guard let e = end, !part || items.count == 1 && e > start && e - start < m.duration - a + f.comp.frame else {
+            if end != nil { call.warn("“end” was read as “out” here: \(Show.time(a)) to \(Show.time(b)) of the file.") }
+            call.take("end", as: "out")
+            return nil
+        }
+        return e > start ? (a, b, part) : nil
     }
 
     private static func volume(_ k: inout Clip, _ m: MediaItem, _ call: Call, _ f: Finder) throws {

@@ -16,6 +16,8 @@ final class Call {
     let progress: @Sendable (Double, String) -> Void
 
     private var given: [String: JSON] = [:]
+    /// What its arguments were called: "to" for “end”.
+    private(set) var written: [String: String] = [:]
     private var used: Set<String> = []
     /// What no argument is called: properties of the clip for some commands, mistakes for others.
     private(set) var rest: [String: JSON] = [:]
@@ -36,7 +38,7 @@ final class Call {
             let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
-            guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
+            guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { (given[a.name], written[a.name]) = (value, Easing.key(k)); return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
             let isName = Easing.key(k) == "name"
             if isName, op.arg("called") != nil { given["called"] = given["called"] ?? v } else if isName, op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
@@ -63,7 +65,7 @@ final class Call {
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
             if ["range", "timerange", "interval", "span", "timing", "timeframe", "window"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
-                (given[from.name], given[to.name], rest[k]) = (s.from, s.to, nil)
+                (given[from.name], given[to.name], rest[k], written[to.name]) = (s.from, s.to, nil, "to")
                 continue
             }
             // "frame": 45 is a moment.
@@ -252,6 +254,8 @@ final class Call {
 
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
+    /// One argument turned out to be another.
+    func take(_ name: String, as other: String) { given[other] = given.removeValue(forKey: name) }
     /// All that was given for its arguments, but not for which project.
     var asked: [String: JSON] { given.filter { $0.key != "project" } }
 

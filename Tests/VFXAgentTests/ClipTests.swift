@@ -48,6 +48,25 @@ import VFXCore
         #expect(lines.contains { $0.contains("c2") && $0.contains("from 0:01.00 of its file") } && !lines.contains { $0.contains("c3 ") && $0.contains("of its file") }, "\(lines)")
     }
 
+    /// “end” is on the timeline, as its description says. Where that can't be it is a second of the file, as "to" is beside "from".
+    @Test func anEndBesideAFirstSecond() throws {
+        let b = try Bench.trip(), beach = JSON.string(Material.beach.path)
+        b.ok(["op": "add_clip", "media": beach]); b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"])
+        for (more, media, start, end, second, note) in [
+            (["in": 8, "end": 5], "song", 0, 5, 8, "“end” is a time on the timeline"), (["in": 14, "end": 3], "song", 0, 3, 14, "“end” is a time on the timeline"), (["in": 14, "end": 20], "song", 0, 6, 14, "read as “out”"),
+            (["from": 8, "to": 11], "song", 0, 3, 8, nil), (["in": 1, "end": 3], "beach", 6, 8, 1, "read as “out”"), (["from": 1, "to": 3], "beach", 6, 8, 1, nil), (["range": [1, 3]], "beach", 6, 8, 1, nil),
+            (["in": 1, "end": 8], "beach", 6, 8, 1, "“end” is a time on the timeline"), (["in": 1, "end": 3, "lane": 1], "beach", 0, 2.99, 1, "“end” is a time on the timeline"),
+        ] as [([String: JSON], JSON, Double, Double, Double, String?)] {
+            let r = b.ok(.object(more.merging(["op": "add_clip", "media": media]) { a, _ in a })), k = try b.clip(r.clip), said = r.warnings.filter { $0.contains("“end”") }
+            #expect(k.start == start && abs(k.end - end) < 0.02 && k.sourceIn == second, "\(more): \(k.start)–\(k.end) from \(k.sourceIn)")
+            #expect(note.map { n in said.count == 1 && said[0].contains(n) } ?? said.isEmpty, "\(more): \(r.warnings)")
+            b.ok(["op": "undo"])
+        }
+        // The call for the other reading keeps the rest.
+        let r = b.ok(["op": "add_clip", "media": "song", "in": 8, "end": 11, "volume": 30, "fadeOut": 1])
+        #expect(r.all.contains(#"undo, then add_clip {"project": "trip", "media": "song", "in": 8, "out": 11, "volume": 30, "fadeOut": 1}."#), "\(r.all)")
+    }
+
     @Test func addingSaysWhatIsWrong() throws {
         let b = try Bench.trip(), file = Material.beach.path
         b.no(["op": "add_clip"], "media")
