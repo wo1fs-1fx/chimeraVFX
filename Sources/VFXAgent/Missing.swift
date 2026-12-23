@@ -149,6 +149,8 @@ enum Missing {
             default: args[a.name] = v
             }
         }
+        // A picture, or a file that is over before that, is meant as a whole.
+        if given["in"] == nil, given["duration"] == nil, let a = args["in"]?.double, let d = args["duration"]?.double, let m = args["media"].flatMap({ try? f.media($0) })?.first, m.kind == .image || m.duration < a + d { args["in"] = nil; args["duration"] = nil }
         return op.written(.object(args), project: .string(p.id))
     }
 

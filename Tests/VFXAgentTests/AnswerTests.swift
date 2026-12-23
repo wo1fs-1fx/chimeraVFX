@@ -338,6 +338,24 @@ import VFXRender
         b.ok(["op": "add_solid", "color": "red", "duration": 2])
         let full = b.ok(["op": "create_project", "name": "City Night", "fps": 60])
         #expect(try b.comp.fps == 25 && full.warnings.contains { $0.contains("It has 25 fps, not 60.") && $0.contains(#"update_project {"project": "city-night", "fps": 60}"#) }, "\(full.all)")
+        let c = Bench()
+        c.id = c.ok(["op": "create_project", "name": "Rome", "format": "640x360"]).project ?? ""
+        c.ok(["op": "add_solid", "color": "red", "duration": 2])
+        #expect(c.ok(["op": "create_project", "name": "Rome", "background": "navy"]).warnings == [#"It has the background #000000, not navy. To change that: update_project {"project": "rome", "background": "navy"}."#])
+    }
+
+    /// “???” was the project “!!!”, and “C” was “C++”: without letters all names were the same.
+    @Test func namesOfSignsAreNamesToo() throws {
+        let b = Bench(), ids = ["!!!", "???", "C++", "C", "Rome!"].map { b.ok(["op": "create_project", "name": .string($0)]).project ?? "" }
+        #expect(Set(ids).count == 5, "\(ids)")
+        for (name, i) in [("???", 1), ("c++", 2), ("c", 3), ("rome", 4)] { #expect(b.ok(["op": "create_project", "name": .string(name)]).project == ids[i], "\(name)") }
+    }
+
+    /// “It is like that already” was the answer to a call that didn't say like what.
+    @Test func whatToChangeHasToBeSaid() throws {
+        let b = try Bench.trip()
+        for j: JSON in [["op": "update_project"], ["op": "update_project", "name": " "]] { b.no(j, "Say what to change: “name”, “format”", "“background”") }
+        #expect(b.ok(["op": "update_project", "fps": 30]).message == "Nothing to change: it is like that already.")
     }
 
     /// Everything was taken back with undo, and then the clips were asked for that "had been there from the start".

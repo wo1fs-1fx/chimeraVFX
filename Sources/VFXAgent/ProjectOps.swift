@@ -147,7 +147,7 @@ extension Op {
             }
             // Models like to repeat themselves: a project with this name that is empty, or that they made a moment ago, is the one they mean.
             // ("birthday_video" after "birthday-video" is the other name they were told to use.)
-            let same = try call.engine.host.projects().filter { Easing.key($0.name) == Easing.key(name) } + (call.draft?.new ?? []).filter { Easing.key($0.name) == Easing.key(name) }.map { ProjectInfo($0) }
+            let same = try call.engine.host.projects().filter { alike($0.name, name) } + (call.draft?.new ?? []).filter { alike($0.name, name) }.map { ProjectInfo($0) }
             let filled = same.filter { $0.clips > 0 }
             if let e = same.first(where: { $0.clips == 0 }), let old = try? call.engine.host.load(e.id) { return try again(old, p, call, beside: filled) }
             if call.draft == nil {
@@ -232,8 +232,9 @@ extension Op {
             }
             // "It is like that already" was read as "at half speed already".
             if changes.isEmpty {
-                let odd: [String] = call.takeRest().map { "“" + $0.name + "”" }
+                let odd: [String] = call.takeRest().map { "“" + $0.name + "”" }, given = call.asked.values.filter { $0 != .null && $0.text?.trimmingCharacters(in: .whitespaces) != "" }
                 if !odd.isEmpty { throw CommandError("Nothing was changed: a project has no \(Read.list(odd, "or")). What clips have is changed with set.") }
+                if given.isEmpty { throw CommandError("Say what to change: “name”, “format” (the size of the frame), “fps”, “background”, “range” (the part to export) or “notes”. What clips have is changed with set.") }
                 return CommandResult("Nothing to change: it is like that already.")
             }
             return CommandResult("Changed \(changes.joined(separator: "; ")).")
@@ -291,6 +292,12 @@ extension Op {
         return Detour(op: batch, args: ["project": .string(p.id), "ops": [.object(set), .object(first)]], note: note)
     }
 
+    /// Whether two names stand for one project: "birthday_video" and "Birthday Video" do, “C” and “C++” don't, nor do two that are only signs.
+    private static func alike(_ a: String, _ b: String) -> Bool {
+        let k = Easing.key(a)
+        return k.isEmpty ? a.lowercased() == b.lowercased() : k == Easing.key(b) && a.filter("+#".contains) == b.filter("+#".contains)
+    }
+
     /// It was made in the last hours by who is asking now.
     private static func isTheirs(_ id: ID, _ call: Call) -> Bool {
         guard let p = try? call.engine.host.load(id), let first = p.log.first else { return false }
@@ -315,6 +322,7 @@ extension Op {
             if size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(change).") }
             // (30 is what many write without being asked.)
             if call.has("fps"), b.fps != a.fps, b.fps != 30 { call.warn("It has \(a.rate.name) fps, not \(b.rate.name). To change that: \(Show.call("update_project", ["project": .string(old.id), "fps": .number(b.fps)])).") }
+            if let g = call["background"], b.background != a.background { call.warn("It has the background \(a.background.hex), not \(g.text ?? b.background.hex). To change that: \(Show.call("update_project", ["project": .string(old.id), "background": g])).") }
             call.engine.tell(call.who, of: old)
             // (Small models that begin all over again would import and add everything once more.)
             let clips = Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8), one = a.clips.count == 1
