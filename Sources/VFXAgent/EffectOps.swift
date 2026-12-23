@@ -3,14 +3,14 @@ import VFXCore
 import VFXRender
 
 extension Arg {
-    static let settings = Arg("settings", .object, "Its settings, like {\"amount\": 40}; describe_effect lists them", aliases: ["params", "values", "set", "options", "parameters"])
+    static let settings = Arg("settings", .object, "Its settings, like {\"amount\": 40}", aliases: ["params", "values", "set", "options", "parameters"])
     static let preset = Arg("preset", .text, "One of its presets, or words like stronger, less noise", aliases: ["variant"])
     static let called = Arg("called", .text, "A name of its own, for expressions and commands", aliases: ["label", "rename", "title", "new_name", "display_name", "rename_to"])
 }
 
 extension Op {
     static let effectOps: [Op] = [
-        Op("list_effects", .effects, .none, "Searches the library of effects, transitions, motions, titles, looks… Without a query it lists the names by category", [
+        Op("list_effects", .effects, .none, "Searches the library: effects, transitions, motions, titles, looks… Without a query it lists the names by category", [
             Arg("query", .text, "Words like \"old tape\", \"neon\", \"zoom\"", aliases: ["search", "q", "name", "filter", "text"]),
             Arg("kind", .choice(Library.kinds), "What to look through; effects without it", aliases: ["type", "what", "library"]),
             Arg("category", .text, "Only this category: color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, time, frame", aliases: ["group"]),
@@ -38,7 +38,7 @@ extension Op {
             Arg("mask", .text, "Id of a mask of the clip: the effect only works inside it"), .called, .comp,
         ], aliases: ["apply_effect", "effect", "add_filter", "apply_filter"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 60]], run: Effects.add),
         Op("set_effect", .effects, .changes, "Changes an effect that is on a clip, or switches it off and on", [
-            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "filter", "filter_name", "fx"]), .settings, .preset,
+            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "filter", "filter_name", "fx"]), Arg("settings", .object, "\(Arg.settings.help); describe_effect lists them", aliases: Arg.settings.aliases), .preset,
             Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
             Arg("at", .time, "Sets keyframes at this second of the clip instead"), .called, .comp,
         ], aliases: ["rename_effect", "update_effect", "edit_effect", "change_effect", "set_effect_params", "set_effect_settings"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 30]], run: Effects.set),
@@ -64,7 +64,7 @@ extension Op {
         Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
            aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
         Op("apply_look", .effects, .changes, "Changes the colors of clips, with a look or by simple values. Filters like VHS: add_effect", [
-            .clips, Arg("look", .value, "Name of a look (list_looks), path of a .cube file, or a look as JSON", aliases: ["name", "preset", "lut", "json", "style", "grade", "look_name", "filter", "type", "mood", "color_grade", "theme"]),
+            .clips, Arg("look", .value, "Name of a look (list_effects: looks), path of a .cube file, or a look as JSON", aliases: ["name", "preset", "lut", "json", "style", "grade", "look_name", "filter", "type", "mood", "color_grade", "theme"]),
             Arg("strength", .number, "How much of it shows, 0 to 100 %", aliases: ["amount", "intensity", "mix", "opacity"]),
             Arg("exposure", .number, "Without a look, or to change it: -100 darker to 100 brighter; 50 is one stop", aliases: ["brightness"]), Arg("contrast", .number, "-100 to 100"), Arg("saturation", .number, "-100 gray to 100"),
             Arg("temperature", .number, "-100 cold to 100 warm", aliases: ["warmth", "temp"]), Arg("teal_orange", .number, "0 to 100: skin warm, shadows teal", aliases: ["teal"]), Arg("fade", .number, "0 to 100: lifted, washed-out blacks", aliases: ["matte"]),
@@ -173,7 +173,7 @@ public enum Effects {
         if all.isEmpty { throw CommandError("There are no \(what)s in this version.") }
         // (Of what this clip can have.)
         let some = fit == nil ? all : known(fit), like = EffectRegistry.shared.search(name, kinds: fit ?? kinds).prefix(6).map(\.id)
-        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: list_transitions." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : heard ? ["kind": "sounds"] : ["query": "old film"]))."
+        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: \(Show.call("list_effects", ["kind": "transitions"]))." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : heard ? ["kind": "sounds"] : ["query": "old film"]))."
         let list = some.count <= 24 && (!heard || like.isEmpty) ? " There are: \(some.map(\.id).joined(separator: ", "))." : (like.isEmpty ? usual : " These may fit: \(like.joined(separator: ", ")).")
         throw CommandError("There is no \(heard ? "sound effect" : what) “\(name)”.\(Words.meant(name, some.map(\.name) + some.map(\.id)))\(list)")
     }
@@ -1160,14 +1160,14 @@ public enum Effects {
         return (try ChimeraFX.build(from: .object(v)), name == "Grade" ? "" : "the look “\(name)”", true)
     }
 
-    private static let whichLook = "Say which “look” (list_looks), or values like \"exposure\": 15, \"contrast\": 15, \"temperature\": 20."
+    private static let whichLook = "Say which “look” (all of them: \(Show.call("list_effects", ["kind": "looks"]))), or values like \"exposure\": 15, \"contrast\": 15, \"temperature\": 20."
 
     /// Some looks, and the call for the first of them.
     private static func looks(like word: String? = nil, for clip: JSON, _ more: [String: JSON] = [:]) -> String {
         let all = LookStore.shared.all, first = word.map(Library.looks(fitting:)) ?? [], rest = ["Golden Reel", "Honey Hour", "Teal & Orange", "Noir"].compactMap { n in all.first { $0.name == n } } + all
         let some = (first + rest).reduce(into: [String]()) { l, x in if !l.contains(x.name) { l.append(x.name) } }.prefix(8)
         guard let one = some.first else { return whichLook }
-        return "Say which look, like \(some.joined(separator: ", ")) (list_looks shows all \(all.count)): \(Show.call("apply_look", .object(more.merging(["clip": clip, "look": .string(one)]) { _, b in b })))"
+        return "Say which look, like \(some.joined(separator: ", ")) (all \(all.count): \(Show.call("list_effects", ["kind": "looks"]))): \(Show.call("apply_look", .object(more.merging(["clip": clip, "look": .string(one)]) { _, b in b })))"
     }
 
     /// A look by its name, as JSON (whole, or only its tools), or in a file, checked and as ChimeraFX writes it.

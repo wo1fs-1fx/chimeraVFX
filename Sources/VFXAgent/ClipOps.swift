@@ -11,7 +11,7 @@ extension Arg {
     static let lane = Arg("lane", .integer, "0 is the main lane; 1, 2… over it, -1, -2… below", aliases: ["track", "layer"])
     static let how = Arg("how", .choice(["append", "insert", "overwrite", "connect"]), "append: at the end; insert: push later clips on; overwrite: replace what is there; connect: on a free lane, nothing else moves", aliases: ["placement", "mode", "insert_mode", "place"])
     static let comp = Arg("comp", .text, "Composition, when it isn't the main one", aliases: ["composition"])
-    static let motion = Arg("motion", .text, "Ready-made movement, or several (list_motions)", aliases: ["animation", "enter", "motions", "anim"])
+    static let motion = Arg("motion", .text, "Ready-made movement, or several (list_effects: motions)", aliases: ["animation", "enter", "motions", "anim"])
     static let effect = Arg("effect", .text, "Effect to put on it (list_effects), or several with commas", aliases: ["effects", "filter", "fx"])
 }
 
@@ -62,7 +62,7 @@ extension Op {
             for (n, v) in o where n != k { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
         }, run: Adding.text),
         Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits", [
-            Arg("title", .text, "The design, like \"Neon Sign\" (list_titles), or its kind, like \"lower third\"; Clean Title without it"),
+            Arg("title", .text, "The design, like \"Neon Sign\" (list_effects: titles), or its kind, like \"lower third\"; Clean Title without it"),
             Arg("texts", .lines, "What it says: the title first, then the smaller text under it. (Lines of one size: one add_text)", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
             Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own, or that of the words"),
@@ -1002,9 +1002,9 @@ public enum Adding {
 
     static func title(_ call: Call) throws -> CommandResult {
         let all = PresetRegistry.shared.titles
-        // "title": "list_titles" is what the description says where to look.
-        if ["listtitles", "listtitle", "titles", "list"].contains(Easing.key(call["title"]?.text ?? "")) { call.forget("title") }
-        if ["listmotions", "listmotion", "motions", "list"].contains(Easing.key(call["motion"]?.text ?? "")) { call.forget("motion") }
+        // "title": "list_effects: titles" is what the description says where to look.
+        if ["listtitles", "listtitle", "titles", "list", "listeffects", "listeffectstitles"].contains(Easing.key(call["title"]?.text ?? "")) { call.forget("title") }
+        if ["listmotions", "listmotion", "motions", "list", "listeffects", "listeffectsmotions"].contains(Easing.key(call["motion"]?.text ?? "")) { call.forget("motion") }
         let name = try call.text("title") ?? "Clean Title"
         guard let t = Words.title(name) ?? like(name, all, call) else {
             if let d = call.detour("title", name) { throw d }
@@ -1069,7 +1069,7 @@ public enum Adding {
             let other = first.flatMap { again($0, s, c, call, except: Set(ids), elsewhere: call.has("position") || place.contains { Titles.isPlace($0.name) }) }, own = Set(ids).union(other.map { o in [o.id] + Titles.parts(o.id, c).map(\.id) } ?? [])
             for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: own).forEach(call.warn) }
         }
-        if !call.has("title") { call.warn("No design was named, so it is \(t.name). list_titles shows the others.") }
+        if !call.has("title") { call.warn("No design was named, so it is \(t.name). The others: \(Show.call("list_effects", ["kind": "titles"])).") }
         var r = report(ids, call, comp, new, title: t.name)
         if !moves.isEmpty { r.message += " It \(Read.list(moves))." }
         return r
@@ -1080,7 +1080,7 @@ public enum Adding {
         let usual: Set<String> = ["title", "titles", "text", "style", "design", "large", "small", "huge", "simple", "animated", "modern", "cool", "nice", "bold", "main", "intro", "opening", "card", "name", "word", "words", "line", "lower", "third", "with", "slide", "fade", "clean", "default"]
         let w = Op.words(name).filter { $0.count > 3 && !usual.contains($0) }, fits = all.filter { t in Op.words(t.name).contains(where: w.contains) }
         guard fits.count == 1 else { return nil }
-        call.warn("There is no title “\(name)”, so “\(fits[0].name)” was taken. list_titles shows them all.")
+        call.warn("There is no title “\(name)”, so “\(fits[0].name)” was taken. All of them: \(Show.call("list_effects", ["kind": "titles"])).")
         return fits[0]
     }
 

@@ -295,6 +295,9 @@ import VFXRender
         // Where effects and titles are found together, which one it has to be is the model's to say.
         #expect(!t.call("list_effects", ["query": "sparkle"]).text.contains("Use one"))
         #expect(t.call("list_titles", ["query": "captions"]).text.hasSuffix(#"Use one: add_captions {"project": "trip", "style": "Word Pop"}"#))
+        // (The definition names all of them: there is no kind of titles to ask for.)
+        let designs = PresetRegistry.shared.titles.filter { $0.group == .caption }.map(\.name), style = Op.find("add_captions")?.arg("style")?.help ?? ""
+        #expect(!designs.isEmpty && designs.allSatisfy(style.contains), "\(designs)")
         // What an occasion is looked for with leads to a design that suits it.
         for (word, design) in [("birthday", "Big Headline"), ("Happy Birthday Mia", "Big Headline"), ("wedding", "Thin and Wide"), ("christmas", "Paper Label"), ("workout", "Outline Stack"), ("travel", "Cinematic")] {
             #expect(b.ok(["op": "list_titles", "query": .string(word)]).data["results"]?.strings?.first == design, "\(word)")
