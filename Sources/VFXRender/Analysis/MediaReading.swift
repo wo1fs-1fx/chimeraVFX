@@ -1,6 +1,7 @@
 import Accelerate
 import AVFoundation
 import Foundation
+import os
 import VFXCore
 import VideoToolbox
 
@@ -47,11 +48,105 @@ enum MediaReading {
         }
 
         func at(_ t: Double) -> CGImage? {
-            func make() -> CGImage? { try? maker.copyCGImage(at: CMTime(seconds: max(0, t), preferredTimescale: 90_000), actualTime: nil) }
-            if let c = make() { return c }
+            if let c = make(t) { return c }
             Thread.sleep(forTimeInterval: 0.15)
-            return make() ?? film(item, project)?.frame(at: max(0, t), viewer: viewer, patience: 20)?.image(item, height: item.width > item.height ? size * item.height / item.width : size)
+            return make(t) ?? film(item, project)?.frame(at: max(0, t), viewer: viewer, patience: 20)?.image(item, height: item.width > item.height ? size * item.height / item.width : size)
         }
+
+        /// (Asked for like this, it can be left behind when it never answers.)
+        private func make(_ t: Double) -> CGImage? {
+            guard !isStuck else { return nil }
+            let done = DispatchSemaphore(value: 0), got = OSAllocatedUnfairLock<CGImage?>(uncheckedState: nil)
+            maker.generateCGImagesAsynchronously(forTimes: [NSValue(time: CMTime(seconds: max(0, t), preferredTimescale: 90_000))]) { _, image, _, _, _ in
+                if let stalls, stalls(maker.asset, false) { return }
+                got.withLockUnchecked { $0 = image }
+                done.signal()
+            }
+            while done.wait(timeout: .now() + silence) == .timedOut {
+                if let t = tracks(maker.asset, .video).first, answers(maker.asset, t) { continue }
+                maker.cancelAllCGImageGeneration()
+                isStuck = true
+                return nil
+            }
+            return got.withLockUnchecked { $0 }
+        }
+    }
+
+    // MARK: When nothing comes
+
+    /// For checks: whether macOS gives nothing of a film any more, asked for it or on trial.
+    nonisolated(unsafe) static var stalls: (@Sendable (_ film: AVAsset, _ isTrial: Bool) -> Bool)?
+    /// Seconds without a picture after which it is asked whether any come at all, and how long that may take.
+    nonisolated(unsafe) static var silence = 10.0, trial = 5.0
+
+    /// While other programs hold nearly all memory, a large language model for example, macOS' own readers can wait for the video hardware without end.
+    /// The player's decoders know that, and what one finds out counts for all: for a while everybody does without the hardware.
+    static var isStuck: Bool {
+        get { let s = FrameStore.shared; return s.lock.withLock { CACurrentMediaTime() < s.hardwareRests } }
+        set { let s = FrameStore.shared, now = CACurrentMediaTime(); s.lock.withLock { (s.hardwareRests, s.nextTrial) = newValue ? (now + 60, now + 5) : (0, 0) } }
+    }
+
+    struct Stuck: LocalizedError {
+        var errorDescription: String? { "macOS gives no pictures at the moment. That happens while another program, like a large language model, holds nearly all of the Mac's memory. Close it or wait until it is done, then try again" }
+    }
+
+    /// Whether pictures come at all. One deep in a long group takes its time, but the first of a film is there at once.
+    private static func answers(_ a: AVAsset, _ t: AVAssetTrack) -> Bool {
+        guard let r = try? AVAssetReader(asset: a), case let o = AVAssetReaderTrackOutput(track: t, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]), r.canAdd(o) else { return false }
+        r.add(o)
+        let p = Pump(r, o, isTrial: true)
+        defer { p.stop() }
+        if case .nothing = p.next(trial) { return false }
+        return true
+    }
+
+    /// Lets a reader work on a thread of its own, so that nobody has to wait for one that is stuck. That thread is left behind and ends when macOS answers.
+    private final class Pump: @unchecked Sendable {
+        enum Next { case picture(CMSampleBuffer), over, nothing }
+        private let gate = NSCondition(), reader: AVAssetReader, output: AVAssetReaderTrackOutput, isTrial: Bool
+        private var ready: [CMSampleBuffer] = [], isOver = false, isLeft = false
+        /// What the reader said at its end.
+        private(set) var hasFailed = false, error: Error?
+
+        init(_ r: AVAssetReader, _ o: AVAssetReaderTrackOutput, isTrial: Bool = false) {
+            reader = r; output = o; self.isTrial = isTrial
+            let t = Thread { [self] in work() }
+            t.qualityOfService = switch qos_class_self() { case QOS_CLASS_BACKGROUND: .background; case QOS_CLASS_UTILITY: .utility; default: .userInitiated }
+            t.name = "chimeravfx.read"
+            t.start()
+        }
+
+        private func work() {
+            var goes = reader.startReading()
+            while true {
+                while let stalls = MediaReading.stalls, stalls(reader.asset, isTrial), !gate.withLock({ isLeft }) { usleep(5000) }
+                let s = goes ? autoreleasepool { output.copyNextSampleBuffer() } : nil
+                gate.lock()
+                if let s { ready.append(s) } else {
+                    (isOver, hasFailed, error, goes) = (true, reader.status == .failed, reader.error, false)
+                }
+                gate.broadcast()
+                // A few ahead are enough.
+                while ready.count > 2, !isLeft { gate.wait() }
+                let ends = isOver || isLeft
+                gate.unlock()
+                if ends { break }
+            }
+            // (Not while it is copying: a reader doesn't take that.)
+            reader.cancelReading()
+        }
+
+        /// The next picture. `nothing`: none has come for so many seconds; it can be asked again.
+        func next(_ seconds: Double) -> Next {
+            gate.lock(); defer { gate.unlock() }
+            let end = Date(timeIntervalSinceNow: seconds)
+            while ready.isEmpty, !isOver { if !gate.wait(until: end), ready.isEmpty, !isOver { return .nothing } }
+            guard !ready.isEmpty else { return .over }
+            defer { gate.broadcast() }
+            return .picture(ready.removeFirst())
+        }
+
+        func stop() { gate.withLock { isLeft = true; ready = []; gate.broadcast() } }
     }
 
     /// Nobody else's decoder jumps about because of what is read here.
@@ -174,8 +269,8 @@ enum MediaReading {
     nonisolated(unsafe) static var breaks: (@Sendable (AVAsset, Double) -> Bool)?
 
     /// The pictures of a film from front to back with their times, as fast as they can be read. macOS' reader ends in the middle where something is damaged, and
-    /// now and then when many programs want the video hardware ("Cannot Decode"). Then it goes on from there a moment later, and when that is no use either with
-    /// the player's own decoders: they can do without the hardware, and leave out what is damaged.
+    /// now and then when many programs want the video hardware ("Cannot Decode"). Then it goes on from there a moment later, and when that is no use either, or
+    /// nothing comes any more, with the player's own decoders: they can do without the hardware, and leave out what is damaged.
     /// - Parameters:
     ///   - size: without it they are as large as they are in the file, and Metal can take them.
     ///   - film: only asked for when it has to help out.
@@ -185,27 +280,32 @@ enum MediaReading {
         var settings: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
         if let size { settings[kCVPixelBufferWidthKey as String] = size.width; settings[kCVPixelBufferHeightKey as String] = size.height } else { settings[kCVPixelBufferMetalCompatibilityKey as String] = true }
         var last = -Double.infinity, pause = 0.1, why: Error?
-        while pause < 1 {
+        while pause < 1, !isStuck {
             // (Half a second before it: right behind it, pictures that are made from earlier ones could be left out.)
             let r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: t, outputSettings: settings), start = max(from, last - 0.5), goesOn = last.isFinite
             o.alwaysCopiesSampleData = false
             guard r.canAdd(o) else { throw broken(nil) }
             r.add(o)
             if start > 0 || to.isFinite { r.timeRange = CMTimeRange(start: time(start), end: to.isFinite ? time(to) : .positiveInfinity) }
-            var isOver = false
-            if r.startReading() {
-                defer { r.cancelReading() }
-                while !isOver, let s = o.copyNextSampleBuffer() {
+            let pump = Pump(r, o)
+            defer { pump.stop() }
+            var isOver = false, isBroken = false
+            while !isOver {
+                switch pump.next(silence) {
+                case .over: isOver = true
+                case .nothing: if !answers(a, t) { (isOver, isBroken, isStuck) = (true, true, true); why = Stuck() }
+                case .picture(let s):
                     guard let b = CMSampleBufferGetImageBuffer(s) else { continue }
                     let at = CMSampleBufferGetPresentationTimeStamp(s).seconds
                     if goesOn, at < last + 1e-4 { continue }
-                    if let breaks, breaks(a, at) { isOver = true; break }
+                    if let breaks, breaks(a, at) { (isOver, isBroken) = (true, true); break }
                     if at > last { last = at; pause = 0.1 }
                     if try !autoreleasepool(invoking: { try use(b, at) }) { return }
                 }
             }
-            guard r.status == .failed || isOver else { return }
-            why = r.error
+            guard pump.hasFailed || isBroken else { return }
+            if isStuck { why = why ?? pump.error; break }
+            why = pump.error
             Thread.sleep(forTimeInterval: pause)
             pause *= 2
         }
@@ -218,7 +318,7 @@ enum MediaReading {
         if end > 0, f.table.times[end] > to - 1e-4 { end -= 1 }
         guard first <= end else { return }
         for p in first...end {
-            guard let b = f.frame(at: f.table.times[p] + 1e-4, viewer: viewer, patience: 30)?.pixels else { throw broken(why) }
+            guard let b = f.frame(at: f.table.times[p] + 1e-4, viewer: viewer, patience: 30)?.pixels else { throw broken(why ?? (isStuck ? Stuck() : nil)) }
             if try !autoreleasepool(invoking: { try use(try copy.make(b, size) ?? { throw broken(why) }(), f.table.times[p]) }) { return }
         }
     }

@@ -771,6 +771,42 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(n == 20)
     }
 
+    /// While a large model holds the Mac's memory, its readers can wait without end. Nobody waits with them, and nobody takes a slow one for that.
+    @Test func readersThatNeverAnswer() async throws {
+        let m = try await stage.film("s.mov", times: beat(50)), url = stage.file("s.mov"), usual = (MediaReading.silence, MediaReading.trial), asked = OSAllocatedUnfairLock(initialState: 0)
+        @Sendable func isMine(_ a: AVAsset) -> Bool { (a as? AVURLAsset)?.url == url }
+        defer { MediaReading.stalls = nil; (MediaReading.silence, MediaReading.trial) = usual; MediaReading.isStuck = false }
+        MediaReading.isStuck = false
+        (MediaReading.silence, MediaReading.trial) = (0.4, 3)
+        // It takes long, but others come at once: then this one is only far away.
+        let late = CACurrentMediaTime() + 1.5
+        MediaReading.stalls = { a, isTrial in isMine(a) && !isTrial && CACurrentMediaTime() < late }
+        #expect(try read(m) == Array(0..<50))
+        #expect(CACurrentMediaTime() >= late && !MediaReading.isStuck)
+        // Nothing comes at all.
+        MediaReading.stalls = { a, _ in guard isMine(a) else { return false }; asked.withLock { $0 += 1 }; return true }
+        var got: [Int] = [], took = try seconds { got = try read(m) }
+        #expect(got == Array(0..<50) && took < 15 && MediaReading.isStuck && asked.withLock { $0 } > 0)
+        // The next ones know.
+        asked.withLock { $0 = 0 }
+        took = try seconds { got = try read(m, from: 0.4, to: 1) }
+        #expect(got == Array(12..<30) && took < 10 && asked.withLock { $0 } == 0)
+        // So do single pictures.
+        for known in [false, true] {
+            MediaReading.isStuck = known
+            let stills = MediaReading.Stills(try MediaReading.open(m, project: "p"), m, project: "p", size: 160)
+            took = seconds { #expect(stills.at(0.5)?.width == 160) }
+            #expect(took < 15 && MediaReading.isStuck)
+        }
+        // When there is no way at all, it is said what may help.
+        MediaReading.isStuck = false
+        let a = try MediaReading.open(m, project: "p"), t = try #require(MediaReading.tracks(a, .video).first)
+        #expect { try MediaReading.frames(a, t, nil, from: 0, to: .infinity, film: { nil }, broken: { MediaReading.broken(m, $0) }) { _, _ in true } } throws: {
+            let said = ($0 as? CommandError)?.message ?? ""
+            return said.contains("macOS gives no pictures at the moment") && said.contains("memory")
+        }
+    }
+
     /// Following and steadying ask for pictures by their number, from anywhere on. (Before a new group in HEVC some are made from the group before; macOS'
     /// reader leaves those out when it begins with them.)
     @Test func picturesByNumber() async throws {
