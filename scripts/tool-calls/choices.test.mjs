@@ -27,7 +27,7 @@ const answers = {
     wrong: [['trim', { clip: 'c2', start: '2', end: '3.5' }], ['delete_clips', { clip: 'c2' }], ['split', { clip: 'c2', at: '2, 3.5' }]],
   },
   slow: {
-    right: [['set', { clip: 'c2', set: { speed: 0.5 } }], ['set', { clip: 'coast', set: { speed: '50%' } }]],
+    right: [['set', { clip: 'c2', set: { speed: 0.5 } }], ['set', { clip: 'coast', set: { speed: '50%' } }], ['speed_ramp', { clip: 'c2', points: [{ time: 0, speed: 0.5 }] }]],
     wrong: [['speed_ramp', { clip: 'c2', style: 'slow_down' }], ['set', { clip: 'c2', set: { speed: 2 } }], ['set', { clip: 'c2', set: { duration: 12 } }]],
   },
   grow: {
@@ -162,7 +162,7 @@ test('the checks of choices.mjs', { concurrency: true }, async t => {
   // (The first run makes the clips. The others can go on at the same time then.)
   const first = await run('right-0')
   if (first.code === 2) return t.skip(first.errors.trim())
-  const seen = { 'right-0': first }, others = ['right-1', 'wrong-0', 'wrong-1', 'wrong-2', 'Done.', 'silent']
+  const seen = { 'right-0': first }, others = ['right-1', 'right-2', 'wrong-0', 'wrong-1', 'wrong-2', 'Done.', 'silent']
   await Promise.all(others.map(async m => { seen[m] = await run(m) }))
   for (const [model, { rows, errors }] of Object.entries(seen)) await t.test(model, () => {
     assert.ok(rows, errors)

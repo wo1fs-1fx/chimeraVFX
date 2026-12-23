@@ -5,9 +5,10 @@
 // Every request is about the same small video, and the model is told what is in it, as an app would do in a chat. So it needn't look first, a round
 // is short, and most requests need something that was said before: “the stripes” are c5.
 //
-// Each has two checks. The first: it called a right tool. All that would be right count, and a look at the project beside it doesn't hurt. The
-// second: it came to what was wanted, and to nothing else. That is read from the project, not from the words of the call: "0:02", "2 s" and 2 are the
-// same. Whoever does nothing gets nothing. Where no tool is right the model has to say something, and there the words have to be judged.
+// Each has two checks. The first: it called a right tool. All that would be right count, another way that came to the same does too, and a look at
+// the project beside it doesn't hurt. The second: it came to what was wanted, and to nothing else. That is read from the project, not from the words
+// of the call: "0:02", "2 s" and 2 are the same. Whoever does nothing gets nothing. Where no tool is right the model has to say something, and there
+// the words have to be judged.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -95,7 +96,7 @@ async function seconds(file, home, call) {
 
 const looks = /^(read_project|get_clip|render_frame|contact_sheet|check|look_at_media|list_|describe_|help|guide)/
 
-/// `right`: the tools that would be right, none if it should answer in words. `came(now, said, …)`: whether it came to what was wanted. `said` is what
+/// `right`: the tools that one would take, none if it should answer in words. `came(now, said, …)`: whether it came to what was wanted. `said` is what
 /// the tools answered, or its own words if no tool is right.
 const one = (name, prompt, right, came) => ({ name, prompt, right, came })
 
@@ -198,7 +199,7 @@ export default ({ clips }) => requests.map(({ name, prompt, right, came }) => ({
     // (Words are only worth something if they answer: “Done.” doesn't. And what a check asks for can be gone: then it fails like any other.)
     try { good = right.length ? await came(now, answers, home, call) : !calls.length && came(now, words) && now.same() } catch {}
     return [
-      [right.length ? acts.length && acts.every(c => right.includes(c)) : good, calls.length ? `it ${acts.length ? 'called' : 'only looked with'} ${calls.join(', ')}` : `it called nothing, and said: ${words.slice(0, 300) || 'nothing'}`],
+      [good || right.length && acts.length && acts.every(c => right.includes(c)), calls.length ? `it ${acts.length ? 'called' : 'only looked with'} ${calls.join(', ')}` : `it called nothing, and said: ${words.slice(0, 300) || 'nothing'}`],
       [good, right.length ? `it came to a video ${now.changes || `that is as it was${answers && `. The tool said: ${answers.slice(0, 200)}`}`}` : 'it answered what was asked, and changed nothing'],
     ]
   },
