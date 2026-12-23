@@ -33,6 +33,12 @@ enum Format {
         case "219", "cinema", "cinemascope", "ultrawide": return (2560, 1080)
         default:
             if let n = Read.numbers(.string(s)), n.count == 2, n[0].value >= 16, n[1].value >= 16 { return (n[0].value.whole, n[1].value.whole) }
+            // "9x16", "3:2", "2.39:1": no frame has so few pixels, so that is its shape.
+            let sides = s.lowercased().replacingOccurrences(of: "by", with: "x").split { "x×*:".contains($0) }.map { Double($0.trimmingCharacters(in: .whitespaces)) ?? 0 }
+            if sides.count == 2, let a = sides.first, let b = sides.last, a >= 1, b >= 1, a < 100, b < 100, a != b || a == 1, a < b * 4, b < a * 4 {
+                func even(_ v: Double) -> Int { (v / 2).whole * 2 }
+                return size("\(a.whole)\(b.whole)") ?? (even(1080 * max(1, a / b)), even(1080 * max(1, b / a)))
+            }
             // "vertical (1080x1920)": the size in it.
             if let r = s.range(of: #"\d{2,5}\s*[x×X*]\s*\d{2,5}"#, options: .regularExpression), r != s.startIndex..<s.endIndex { return size(String(s[r])) }
             // "Full HD portrait", "4K 9:16": one word says the shape, another how fine it is.
@@ -42,6 +48,13 @@ enum Format {
             let fine = Double(wide?.h ?? 1080) / 1080
             return ((Double(tall.w) * fine).whole, (Double(tall.h) * fine).whole)
         }
+    }
+
+    /// "1080p60", "4K @ 30", "vertical, 60 fps": how many pictures a second, and the rest. (Without a word for it only what is usual: "1080p 16:9" and "1080p 10-bit" say nothing about that.)
+    static func rate(_ s: String) -> (fps: Double, rest: String)? {
+        let said = #"[\s@/,]*(\b(at|with|in)\s+)?(?<![\d.])\d{1,3}(\.\d+)?\s*(fps|hz|frames\s+(per|a)\s+second)\b"#, usual = #"((?<=\d[pk])[\s@/]*|\s*@\s*)(23\.9\d+|24|25|29\.97|30|48|50|59\.94|60|120)p?(?![\d.]*\s*[-:%×*\w])"#
+        guard let r = s.range(of: "\(said)|\(usual)", options: [.regularExpression, .caseInsensitive]), let n = Double(s[r].filter { $0.isNumber || $0 == "." }) else { return nil }
+        return (n, s.replacingCharacters(in: r, with: "").trimmingCharacters(in: .whitespaces))
     }
 
     /// The shape of a picture or video, in the size of Full HD, whatever its own: titles and effects need the pixels.
@@ -69,9 +82,9 @@ enum Format {
     /// The frame from “format”, “width” and “height”. nil when none is given.
     static func read(_ call: Call, old: (w: Int, h: Int)? = nil) throws -> (w: Int, h: Int)? {
         var out = old
-        if let s = try call.text("format") {
+        if let given = try call.text("format"), case let s = given.contains("/") ? given : rate(given)?.rest ?? given, !s.isEmpty || given.isEmpty {
             // (A path first: the folder of a video can be called “square” or “home-11”.)
-            guard let f = try like(s, call) ?? size(s) else { throw CommandError("“format” can be \(Read.list(names, "or")), a size like 1920x1080, or the path of a picture or video to have its shape, not “\(s)”.") }
+            guard let f = try like(s, call) ?? size(s) ?? Read.numbers(.string(s)).flatMap({ $0.count == 2 ? ($0[0].value.whole, $0[1].value.whole) : nil }) else { throw CommandError("“format” can be \(Read.list(names, "or")), a size like 1920x1080, or the path of a picture or video to have its shape, not “\(s)”.") }
             out = f
         }
         let w = try call.number("width"), h = try call.number("height")
@@ -387,7 +400,9 @@ extension Op {
     }
 
     private static func fps(_ call: Call) throws -> Double? {
-        guard let f = try call.number("fps") else { return nil }
+        let given = try call.text("format"), said = given.flatMap { $0.contains("/") ? nil : Format.rate($0)?.fps }
+        guard let f = try call.number("fps") ?? said else { return nil }
+        if let said, said != f { call.warn("“fps” is \(f.short), so the \(said.short) in “\(given ?? "")” was left out.") }
         guard f >= 1, f <= 240 else { throw CommandError("“fps” can be 1 to 240 frames per second, not \(f.short).") }
         return FrameRate(f).value
     }

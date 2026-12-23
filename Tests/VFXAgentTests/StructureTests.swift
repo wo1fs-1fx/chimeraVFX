@@ -10,7 +10,7 @@ import VFXRender
     /// The same limits however the size is written.
     @Test func framesHaveLimits() throws {
         let b = try Bench.colors()
-        for size in ["99999x99999", "1e30x1e30", "1920x9000"] {
+        for size in ["99999x99999", "1e30x1e30", "1920x9000", "10x10"] {
             for op in [["op": "create_project", "name": "Big"], ["op": "set_project"]] as [[String: JSON]] { b.no(.object(op.merging(["format": .string(size)]) { $1 }), "16 to 8192") }
         }
         for w in [1e30, 8] { b.no(["op": "set_project", "width": .number(w)], "16 to 8192") }

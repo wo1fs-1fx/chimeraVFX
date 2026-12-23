@@ -50,6 +50,10 @@ enum Transitions {
     @Sendable static func pair(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         // "position": 6 is a time.
         if given["at"] == nil, let v = given["side"], v.text?.contains(where: \.isNumber) ?? true, Read.number(v) != nil || TimeText.read(v, rate: FrameRate(30), length: 0) != nil { (given["at"], given["side"]) = (v, nil) }
+        // "at": "c5 → c6 at 0:06.00" is a cut as answers write it.
+        func isCut(_ v: JSON?) -> Bool { v?.text?.range(of: #"^\s*[cC]\d+\s*(→|[-–=]+>)\s*[cC]\d+"#, options: .regularExpression) != nil }
+        if given["clip"] == nil, isCut(given["at"]) { given["clip"] = given.removeValue(forKey: "at") }
+        if given["clip"] == nil, let k = rest.keys.sorted().first(where: { ["at", "cut"].contains(Easing.key($0)) && isCut(rest[$0]) }) { given["clip"] = rest.removeValue(forKey: k) }
         // How long it takes is no setting of it.
         if given["duration"] == nil, var s = given["settings"]?.object, let d = s.removeValue(forKey: "duration") { (given["duration"], given["settings"]) = (d, .object(s)) }
         if given["clip"] == nil, let k = rest.keys.first(where: { ["all", "allcuts", "allclips", "everycut"].contains(Easing.key($0)) }), rest[k]?.bool == true { (given["clip"], rest[k]) = ("all", nil); return }
@@ -322,7 +326,7 @@ enum Transitions {
                 return (("Nothing changed: \(one ? said.first ?? along.first ?? "it" : "all \(edges.count) \(joined == edges.count ? "cuts" : "places")") \(one ? "has" : "have") \(d.name) already.", edges, c.id), "Add \(d.name)")
             }
             if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
-            if !tight.isEmpty { call.warn("The files have no more footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the pictures run slower during the transition. That is fine as it is; clips cut \(Show.seconds(lack)) shorter there would keep their speed.") }
+            if !tight.isEmpty { call.warn("The files have no more footage beyond the \(tight.count == 1 ? "cut" : "cuts") at \(tight.count > 8 ? tight.prefix(8).joined(separator: ", ") + "…" : Read.list(tight)), so the pictures run slower during the transition. That is fine as it is; clips cut \(Show.seconds(lack)) shorter there would keep their speed.") }
             if !others.isEmpty {
                 let plain = edges.compactMap { e in e.start && !others.contains { $0.id == e.clip } ? e.clip : nil }, kinds = others.reduce(into: [String]()) { if !$0.contains($1.name) { $0.append($1.name) } }
                 call.warn("\(d.name) took the place of \(Read.list(kinds)) at \(Read.list(others.prefix(6).map(\.id)))\(others.count > 6 ? "…" : "").\(plain.isEmpty ? "" : call.otherwise("If only the plain cuts were meant", Show.call("add_transition", again(plain, d, p.id, long: given, like: made))))")

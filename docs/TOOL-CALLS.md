@@ -3,16 +3,18 @@
 For whoever works on tool calls, here or in another app of the Chimera family. chimeraVFX is a video editor that local models of two to four billion
 parameters are to work with. This page says what such models send, what helped, and how to measure it.
 
-Most of it doesn't need the app. The definitions, the scripted model and the harness are plain files that need nothing but Node 18, on
+Most of it doesn't need the app. The definitions, the broken calls, the scripted model and the harness are plain files that need nothing but Node 18, on
 any system. Only chimeraVFX itself and its Swift tests need a Mac (macOS 14 or newer, Apple silicon).
 
 | You want | Look at |
 |---|---|
+| broken calls and what each one means: data for tests in any language | [tools/calls.json](tools/calls.json): 271 calls, 32 forms that a call arrives in, 24 talks of several calls, 45 names that other programs have for tools. [CallTableTests](../Tests/VFXAgentTests/CallTableTests.swift) plays every line of it |
 | to see what a chat app does with broken calls, empty replies and errors, without a model | [fake-model.mjs](../scripts/tool-calls/fake-model.mjs), a model server that says what a file tells it to. [run.test.mjs](../scripts/tool-calls/run.test.mjs) tests our own chat loop with it |
+| to see whether a model takes the right tool, with the right arguments | [choices.mjs](../scripts/tool-calls/choices.mjs): 27 single requests |
 | to see whether a model gets a whole job done | [tasks.mjs](../scripts/tool-calls/tasks.mjs): eight editing jobs, and the checks for them |
-| the harness for that, which also takes other MCP servers | [run.mjs](../scripts/tool-calls/run.mjs), and a small [example](../scripts/tool-calls/example) to begin with |
-| the tools exactly as a model is shown them | [tools/basic.json](tools/basic.json) (31 tools), [tools/full.json](tools/full.json) (47): the server's `instructions`, and `tools` as MCP lists them. For OpenAI's chat API and Ollama each one becomes `{"type": "function", "function": {"name", "description", "parameters": its inputSchema}}`, and the instructions go into the system message |
-| calls as small models, and agents used to other programs, send them, and how they are read, in Swift | [Call.swift](../Sources/VFXAgent/Call.swift), [Spoken.swift](../Sources/VFXAgent/Spoken.swift), [Habits.swift](../Sources/VFXAgent/Habits.swift), and their tests: [ForgivingTests](../Tests/VFXAgentTests/ForgivingTests.swift), [WrongTurnTests](../Tests/VFXAgentTests/WrongTurnTests.swift), [SloppyTests](../Tests/VFXAgentTests/SloppyTests.swift), [SpokenTests](../Tests/VFXAgentTests/SpokenTests.swift), [NameTests](../Tests/VFXAgentTests/NameTests.swift), [BatchTests](../Tests/VFXAgentTests/BatchTests.swift) |
+| the harness for both, which also takes other MCP servers | [run.mjs](../scripts/tool-calls/run.mjs), and a small [example](../scripts/tool-calls/example) to begin with |
+| the tools exactly as a model is shown them | [tools/basic.json](tools/basic.json) (32 tools), [tools/full.json](tools/full.json) (48): the server's `instructions`, and `tools` as MCP lists them. For OpenAI's chat API and Ollama each one becomes `{"type": "function", "function": {"name", "description", "parameters": its inputSchema}}`, and the instructions go into the system message |
+| how calls are read, in Swift | [Call.swift](../Sources/VFXAgent/Call.swift), [Spoken.swift](../Sources/VFXAgent/Spoken.swift), [Habits.swift](../Sources/VFXAgent/Habits.swift), and their tests: [ForgivingTests](../Tests/VFXAgentTests/ForgivingTests.swift), [WrongTurnTests](../Tests/VFXAgentTests/WrongTurnTests.swift), [SloppyTests](../Tests/VFXAgentTests/SloppyTests.swift), [SpokenTests](../Tests/VFXAgentTests/SpokenTests.swift), [NameTests](../Tests/VFXAgentTests/NameTests.swift), [MeantTests](../Tests/VFXAgentTests/MeantTests.swift), [BatchTests](../Tests/VFXAgentTests/BatchTests.swift), and random calls: [OfferTests](../Tests/VFXAgentTests/OfferTests.swift) |
 | the table that tools, help and docs are made from | [Ops.swift](../Sources/VFXAgent/Ops.swift), and the files named `…Ops.swift` beside it |
 | how a Head for Chimera turns a chat message into calls | [Resources/chimera-head](../Resources/chimera-head), [HeadTests](../Tests/VFXAgentTests/HeadTests.swift) |
 | all commands, for using them | [AGENTS.md](../AGENTS.md) |
@@ -23,13 +25,29 @@ any system. Only chimeraVFX itself and its Swift tests need a Mac (macOS 14 or n
   them down. Where an object is needed (`settings`, `set`, `ops`), the list only says that it is one, and the description says in words what goes in.
   What can be a number or a word ("3.5", "end-2", "beat 8") is a string; which words a time can have is said once, in the server's instructions.
 - **What is declared counts more than what is described.** One argument was described as "a list of lines" and declared as a list of objects by mistake.
-  Models sent objects.
-- **Few words.** Every definition is in the model's head with every step. The small set has 19,400 characters, the usual one 36,300, all
-  92 commands would be 73,100. Tests hold the sets to their size (`toolListsAreShort`).
+  Models sent objects, with names that they had made up. Now a test compares what is declared with the example of every command
+  (`listsHoldWhatIsDeclared`).
+- **Say in the right tool what people ask for.** “Make it half as loud” and “at half speed” both belong to `set`, whose description began with position
+  and scale. Two small models mostly took a tool that has the word in its name: `match_loudness`, `duck_music`, `speed_ramp`. Since the description begins
+  with “How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed”, the one of four billion parameters was right in 11 of 12 tries, before in
+  1 of 6. The one of two billion didn't change. Warnings in the wrong tools (“use set for that”) helped in 1 of 6.
+- **An option is read as an order.** Asked to let a video run at half speed, both models took `speed_ramp` with the style `slow_down`, a ramp from fast to
+  slow: 7 of 9 tries came to something else. Now the style is called after what comes out of it, `fast_to_slow`, and the old
+  name still works. (Not measured again yet.)
+- **One word, one meaning.** `cut_to_beat` had `beats` (or `every`) for how long a shot lasts, and `every` for which cuts get the transition, as
+  `add_transition` has it. Asked for “a new shot every four beats” and “a glitch on every second cut”, both models sent `"every": 2`, and it became shots of two
+  beats. We tried out names for the two, 32 times each: with `beats` and `transition_every` 9 were right about the beats and 7 about the transition, before 5
+  and 5, with other pairs down to 5 and 1. The old names still work, and beside `beats` an `every` can only be the transition's.
+- **Neighbours point at each other.** “Switch the glow off for now, I want it back later” led to `remove_effect`, which “takes an effect off clips”:
+  4 of 9 tries ended there. Now half a sentence there says what it isn't for: “To switch it off for a while: set_effect”. (Not measured again yet, either.)
+- **Few words.** Every definition is in the model's head with every step. The small set has 19,700 characters, the usual one 36,600, all
+  92 commands would be 73,800. Tests hold the sets to their size (`toolListsAreShort`).
 - **Less is shown than works.** Arguments that are seldom needed are left out of the list. They work all the same, and `help` tells about them.
 - **Small models send examples as they are**, with names, paths and values. So every example works when it is copied (`everyExampleWorks` runs them),
-  does no harm, and has nothing in it that looks like a real path or id. Ours for `import_media` still names
-  `/Users/me/Movies/Rome`, and in seven runs small models went on with such paths 26 times after an error had shown it.
+  does no harm, and has nothing in it that looks like a real path. Ours for `import_media` named `/Users/me/Movies/Rome` once, and in seven runs small
+  models went on with such paths 26 times after an error had shown it. Now it says `<path of a video>`, and whoever sends that is told that it only stands
+  for a path (`noPathLooksReal`). The instructions gave “end-2” as an example of a time, and it was copied into 37 calls of 169 runs: music stopped two
+  seconds before the video, a zoom ended early. Now the example is “end”, which does no harm.
 - **One table for everything.** Tools, help, command line and docs are made from it, so they can't say different things.
 
 ## What models send, and what becomes of it
@@ -40,11 +58,14 @@ and their agents use. The rule behind it: do what is meant when only one thing c
 
 | Sent | What becomes of it | Test |
 |---|---|---|
-| arguments in a box (`args`, `params`, `input`), as a string of JSON, or the whole call as JSON-RPC | unpacked | `commandsInBoxes`, `wrappings`, `commandsArriveInManyWrappings` |
-| every argument filled in: `""`, `null`, or the words with which the description says what comes without it ("plain box") | taken as not given | `commandsArriveInManyWrappings`, `theWordsOfADescriptionAreNoValue` |
+| arguments in a box (`args`, `params`, `input`, `action_input`), as a string of JSON, or the whole call as the APIs of OpenAI, Ollama and Anthropic or JSON-RPC have it | unpacked; the call's own `id`, `index` and `type` are no arguments | `commandsInBoxes`, `callsInBoxes`, `commandsArriveInManyWrappings`, `wrappings` |
+| every argument filled in: `""`, `null`, a length of `0`, or the words with which the description says what comes without it ("plain box") | taken as not given, except where an empty text says something: the words of a clip, a name that is taken away | `anEmptyTextIsNotGiven`, `anEmptyTextTakesAway`, `zerosThatSayNothing`, `theWordsOfADescriptionAreNoValue` |
+| a needed argument is missing | an error with the same call as it would be right, from what is in the project; in words when nothing there fits | `examplesInErrorsAreReal`, `examplesFitWhatWasGiven`, `nothingIsMadeUpInAnEmptyProject` |
 | another name: `split_time` for `at`, `font_color`, `start_ms`, `durationInFrames` | understood, with its unit; a guess is told in a note | `namesWithMoreWordsAndUnits`, `argumentsOfOtherPrograms` |
 | a tool that isn't there: `mute`, `zoom_in`, `add_vhs_effect`, `concat` | the command that does it, with a note what it is called here | `commandsOfOtherPrograms`, `habitsLeadSomewhere` |
 | a value in the wrong place: an effect as a movement, a mask as an effect, "solid black" as a file | handed to where it belongs | `whatHasTheNameIsUsed`, `inTheWrongPlace`, `setLeadsToTheOtherCommands` |
+| a list where a text belongs, often written into the text: `"[\"Half time\"]"`, `[{"text": "Milk"}, {"text": "Eggs"}]` | its words, a line for each. `[applause]` and `[1]` stay as they are: somebody may want to read just that | `wordsInAList`, `noLineOfATitleGetsLost` |
+| a time or an effect where a clip belongs: `"clip": "0:03"`, `"clip": "e4"` | the clip the effect is on; for the time an error that says what shows then. It was read as clip 3 once, and that was deleted | `timesAndEffectsAreNoClips` |
 | files that were made up, `/Users/me/Movies/beach.mp4` | an error that says where files really are, what a folder holds if it is there, or how to do it without a file | `filesThatWereMadeUp`, `madeUpNames` |
 | no `project`, though it is needed | the one of the last call, and a note that says so; not for deleting one | `aForgottenProject`, `whatIsDeletedHasToBeNamed` |
 | a name that two projects have | the one that was worked on last, and a note that says so; for deleting one only its id counts | `twoProjectsOfOneName` |
@@ -52,22 +73,131 @@ and their agents use. The rule behind it: do what is meant when only one thing c
 | the project made once more, in the middle of the work | the first one comes back, with what is in it | `beginningOverAgain` |
 | the second half of "undo, then delete_range …", when a trim should have been a cut | the trim is taken back first, if nothing was changed since; nothing else is ever undone by itself | `theUndoIsForgotten` |
 
+### Broken calls for tests of another app
+
+[calls.json](tools/calls.json) has all of these and more as data, and can be used without Swift and without this app. Each line under `calls` has what
+was `sent`, and either what it `means`, as the tools want it, or `refused`; `says` are words that have to be in the answer. The file explains its other
+fields under `about`. There are nine kinds of mistakes, and the first call of each is its plainest example: other name, other unit, other shape, other tool,
+wrong place, empty, made up, missing, impossible. For another app take one or two of each kind and put the names of its own tools in.
+
+```js
+import { readFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+const { calls } = JSON.parse(readFileSync('docs/tools/calls.json', 'utf8'))
+// `run` is yours: it makes a new project, sends the call and gives back { state, error, text }.
+for (const { on, sent, means, says = [] } of calls) {
+  const got = await run(sent, on)
+  if (means) assert.deepEqual(got.state, (await run(means, on)).state); else assert(got.error)
+  for (const words of says) assert(got.text.includes(words))
+}
+```
+
+- **Compare what a call leaves behind, not its words.** Two calls that mean the same may be answered differently, because a note says how the call was
+  read. Leave out what is new every time, like dates.
+- **Give every line a new project and a connection of its own.** A connection remembers what was called before: over the same one, a call that names no
+  project isn't refused but goes on with the last one.
+- **To add one**, write a line and run `scripts/test.sh CallTableTests`. That also finds misspelled fields and a meaning that doesn't fit the tools.
+
+Many of these calls were really sent by small models. The others use the names and forms of other programs. Those of OpenAI's chat API and of Ollama were
+checked against a real server; the rest are written from memory.
 
 ## What the answers say
 
-- **An error is the next call.** "There is no effect “glwo”. Did you mean “Glow”?", or the whole call as it should have been, with the ids that are really there.
-- **Ids of what was made**, in nearly every answer: "Added c2 “forum” at 0:00.00–0:04.00". The next call needs them.
+- **An error is the next call.** "There is no effect “glwo”. Did you mean “Glow”?", or the whole call as it should have been. When a needed argument is
+  missing, the call comes back as it was sent, and only what it lacks is filled in from this project: its id, a clip that fits, a file, a moment that is in
+  the video. When nothing fits, it says in words what is missing, and before something is deleted it only lists what there is.
+- **Say every case, in the right order.** We played the moment after `import_media` without files to a model of four billion parameters. Told only to ask for
+  paths, it stopped and asked in 3 of 3 tries, though its job needed no files. Told first about a background that needs none, it made one in 2 of 2 tries
+  instead of the person's clips. So the error now says: send the paths you were given; ask, if the person speaks of files; go on without, if the job
+  needs none. (A few tries, no proof.)
+- **Ids of what was made**: "Added c2 “forum” at 0:00.00–0:04.00". The next call needs them. A test runs the example of every command, takes all ids out of
+  the answer, and looks whether they are in the project and whether everything new is among them (`answersNameWhatIsThere`). It found seven commands that
+  had left some out.
 - **What is there now**, when a model is about to do something twice.
-- **A way out of circles.** Small models ask for the same picture again and again, because nothing tells them that they are done. When a call comes
-  again and nothing has changed in between, the answer begins with "The answer is the same as before. You are finished when the video is as it was asked
-  for: then don't call a tool, but say what you did", and if there was a picture, it ends with "The picture is the one you have already". From the third
-  time on the answer itself is left out. We played one such moment 14 times to a model of two billion parameters: it answered 12 times instead of calling
-  again, and only 3 times without that last line. In real jobs it helps less: 13 of 44 times, 4 of 29 before. The wording was tried out, not
-  thought up: [Echo.swift](../Sources/VFXAgent/Echo.swift). As long as nothing is on the timeline, or a check finds something wrong, nothing is finished:
-  the answer names the next call instead. Whether nothing has changed is asked of the project, not of the words of the answers, and of each project by itself.
-  A call that fails only because it did its work just before (the clip is gone, nothing is left after that time) is no failure: "That is done: the same call
-  did it before."
+- **A way out of circles.** Small models ask for the same picture again and again, because nothing tells them that they are done. When a look comes
+  again and nothing has changed in between, the answer says so, says when the job is finished, names other moments to look at, and ends with "The picture
+  is the one you have already". The third time it is short: "Your call was right, and nothing was changed since, so 0:03.00 looks the same. Don't look
+  again. Say now in one sentence what you made". For a change that was sent again and changed nothing it is another answer: what the video doesn't have
+  yet, with the calls for it. Which words help was tried out, not thought up (see [below](#trying-out-an-answer)): [Echo.swift](../Sources/VFXAgent/Echo.swift).
+- **Whether something has changed is asked of the project**, not of the words of the answers, and of each project by itself. And a call that fails only
+  because it did its work just before (the clip is gone, nothing is left after that time) is no failure: “That is done: the same call did it before.”
+- **“You are finished” is wrong for a job that has just begun.** One model imported the same file nine times in a row, because the answer praised it and
+  the file lay there unused. Another made its project ten times more: it wanted its files back. Both get their next step now, as a call that works, and not
+  a word beside it. We played those moments again: none of seven went on importing (before five of seven), and five of twelve left the circle of projects
+  (before one of twelve).
+- **End a list with the call that uses what is on it.** A model asked for the list of titles nineteen times. For “birthday” the answer was that nothing fits,
+  though every design says whatever it is told to, and the second time it was told that it was finished. We played the moment after the plain list
+  eight times each: as it was, one try put a title in; with `Use one: add_title {"title": "Clean Title", "texts": ["<your words>"]}` as the last line, seven did.
+  After the fifth list no wording helped any more, so the first answer has to be the right one. What such a line names is taken as it stands. So it is only
+  there where one tool is meant, not where a search finds effects, titles and transitions together (`listsEndWithTheirCall`). Nobody sent `<your words>` as it
+  stands, but whoever does is told that it only stands for what the title should say (`whatStandsForWords`).
 - **No praise for nothing.** A model once exported 21 seconds of black with a song and was told that there were no problems. Now that is one.
+- **What is there already isn't added again.** The same effect, text, title, shape or background, sent once more, is answered with “Nothing was added”, where it is,
+  and the call that changes it. A model had put one effect over itself five times, because each time the answer said that it was added.
+
+### True, and read as something else
+
+Seven readers (agents) went through every failed run of three rounds, call by call, and reported at most ten faults each. Of the 70 they found, 34 were
+answers that sent a model the wrong way, 14 were calls we had read in another way than they were meant, and only 6 were right calls that we had refused.
+Hardly any of those answers was untrue. They were read as something else:
+
+| The answer said | It was read as | Now it says |
+|---|---|---|
+| “scale 100% → 120%”, after `set` | a zoom, and that is how it was reported | “scale is 120% now, all the time (it was 100%)”. Arrows are only for what moves |
+| “…, with Glitch Cut at every cut. For only every second cut: add_transition {…}”, in its first line | every second cut has it: nine of nine tries | on a line of its own: “Glitch Cut is at all 7 cuts, because “transition_every” was not given. If only every second cut was to have it, that is still to do: add_transition {…}” |
+| “No problems found” | the job is done, with a song that stopped after two seconds and plain cuts where crossfades had been asked for | “Nothing is broken in “City Night””, then “This is in it:” with the pictures, the cuts, the words and the music, and at the end a question: “Is something missing that was asked for?” |
+| “The sound is soft”, with a call that makes it louder | something to be done, though nobody had asked: one video ended up at 400 % | “Leave it, unless louder sound was asked for” |
+| “m10 “zebra25” video 0:04.00 25 fps unused”, in a list of files | it begins at second 4 | “4 s long, 25 fps, not on the timeline” |
+| “The answer is still the same”, for a picture | it hasn't come out right yet: the same moment, thirteen times | “Your call was right, and nothing was changed since” |
+
+So: say what is there now, not how it came about. Say what is still to do in a line that can't be taken for a report. And offer a call only for what somebody
+is likely to want, because small models take offers for orders.
+
+### Trying out an answer
+
+A whole job takes minutes, and the moment that matters comes in one try of three. It is quicker to go back to that moment: take a recorded talk up to the
+answer that went wrong, put another answer in its place, ask the model for its next step, and do that a few times for each wording. 280 such questions
+took ten minutes. (`run.mjs` keeps each talk: `log` in its result has every call with its answer.) These are 550 of them, with both models:
+
+| The moment | The answer | What came next |
+|---|---|---|
+| the same transition again, while the song and the title are still missing (6 moments, 24 tries for each answer) | “The answer is the same as before. You are finished when …” | the same again 9, something that was missing 15 |
+| | “Nothing changed: all 3 cuts have Cross Dissolve already. The video has no music and no words yet. If they were asked for: add_clip {…} or add_title {…}” | the same again **1**, something that was missing 22 |
+| `check`, with the song or the crossfades not as they were asked for (5 moments, 20 tries) | “No problems found” | exported as it was 10, made louder 4, deleted clips 3, looked again 2, added a clip 1 |
+| | “Nothing is broken”, what is in the video, and “If something that was asked for is missing, add it now” | exported as it was 10, mended the song 8, looked again 2 |
+| `check`, with a cut, a song, a file or the length not as it was asked for (5 other moments, 40 tries) | the same as the last one | exported as it was 24, changed something 14, looked again or stopped 2 |
+| | a question at the end instead. Where something can be pointed at: “Is something missing that was asked for? The cut at 0:09.00 is plain, and the others have Cross Dissolve: add_transition {…} puts it there.” Else: “Is it as it was asked for: 12 s long, with these pictures, cuts, words and sounds?” | exported as it was **15**, changed something 24, looked again 1 |
+| `check`, with everything as it was asked for (5 moments, 25 tries) | “If something that was asked for is missing, add it now” | exported 19 |
+| | the question | exported 18 |
+| the same picture for the third time (6 moments, 24 tries) | “The answer is still the same. You are finished when …” | the same again 11 |
+| | “Looking is finished: … don't call a tool, but say what you did” | the same again 13 |
+| | the same, and all that is in the picture once more | the same again 6 |
+| | “Your call was right, and nothing was changed since … Don't look again. Say now in one sentence what you made” | the same again **3** |
+
+These are small numbers: trust 9 and 1, not 6 and 3. And a good next step is not yet a good video, so the whole jobs have the last word.
+
+What is named with its call gets done: the forgotten crossfade was put in 8 times out of 8, and twice when the answer only listed the cuts. What isn't named
+isn't seen. One of those videos was 19 seconds long instead of 12, and in 24 tries nobody noticed, though its length stood in the first line and in the question.
+So a tool should look for what is odd by itself, and say it.
+
+### Advice that keeps its word
+
+Before the last measurement four agents took a part of the tools each, sent calls as models send them, and held every answer against the project. They reported
+227 faults: 71 wrong results, 78 answers that were untrue or led the wrong way, 37 offered calls that didn't do what was said, 13 wrong calls that were taken and 13
+right ones that were refused. Sixteen destroyed work, or reported something that hadn't been done. Another agent played each of them again: all but one were real, and
+48 more turned up on the way. A test that only looks for errors finds hardly any of them. The kinds that came again and again can be looked for in any app:
+
+- **Follow every call that an answer offers, and see whether it does what the sentence says.** “Undo, then …” took away the title that the same call had just added.
+  In a list of commands “undo” takes all of them back. “To make it quieter: volume 50” was offered for a song at 20. Now such a call is made from what is there, and
+  tests take it out of the answer and send it (`adviceKeepsWhatWasAdded`, `adviceForSeveral`).
+- **What takes away has to be sure.** “Delete all, except c2” deleted all: “except” wasn't known, and a note said so when it was too late. Now a call that deletes
+  is refused when there is a word in it that nobody understands. The same note on a call that adds something does no harm (`whatIsLeftOutStays`, `whatExactlyGoes`).
+- **A value without its unit isn't guessed where the guesses are far apart.** “30%” for an argument in decibels became 30 decibels, which is silence. Down to 30 % is
+  10, down by 30 % is 3: the error has both calls (`decibelsAreNoPercent`).
+- **The same command in odd company.** Inside a group (whose clock is another one than the video's), in a list of commands, for several clips at once, for a title that is made of
+  several clips, on something that is locked, right after an undo. Most of the untrue answers were there and not in the plain case.
+- **What a command took the place of.** A clip arrives in one way, so “zoom in, fade in” left only the fade, and the answer named both. Whatever is replaced, left out or
+  kept as it was has to be in the answer.
 
 ## Testing without a model
 
@@ -76,8 +206,18 @@ model again.
 
 **A tool that is called.** Look at what was changed, not at the answer: play the broken call on one project and the right one on another, and compare the
 two. The answer has tests of its own: that a note is there when something was guessed or ignored, that a call it suggests works. Here that is
-`scripts/test.sh ForgivingTests WrongTurnTests SloppyTests SpokenTests NameTests ExampleTests OpTableTests MCPTests BatchTests`, in seconds once it is
+`scripts/test.sh CallTableTests ForgivingTests WrongTurnTests SloppyTests SpokenTests NameTests MeantTests ExampleTests OpTableTests MCPTests BatchTests OfferTests`, in about a minute once it is
 built (the first build takes some minutes and 1 GB, on a Mac).
+
+Three loops are worth copying. Leave out each needed argument of each command once, take the example out of the error, and run it: it has to work
+(`examplesInErrorsAreReal`). Then send each command with one argument only, and do the same (`examplesAreWhole`). Use a project whose name and ids are not
+those of the examples in your docs, or a fixed example passes without anybody noticing.
+
+The third found the most for the least work. Make up calls at random, right ones and wrong ones, on a project that has a bit of everything. Take every call
+out of their answers, send it as it stands, on a new copy where the first call has just been made: it has to work, and to change something if that is what it is
+for (`OfferTests`; `RV_FUZZ=40 scripts/test.sh OfferTests` sends ten thousand). After all the reading by hand described above, its first 9,000 calls still showed
+twelve kinds of offers that led nowhere: a call without the clip it was about, “undo” after an error that had changed nothing, a new end for a title that
+is too short for its words.
 
 **A chat app that calls tools itself.** Let it talk to a model that says what you want it to say, and look at what it does with that and at what it
 sends back:
@@ -100,7 +240,7 @@ It speaks OpenAI's chat API and Ollama's, streamed or in one piece. What a chat 
 - the same call for ever, and an end in the middle of a sentence because the tokens ran out;
 - a tool that crashes or never answers, and a model server that fails once.
 
-[run.test.mjs](../scripts/tool-calls/run.test.mjs) does this to the chat loop of our harness, in ten seconds: `node --test scripts/tool-calls/*.test.mjs`.
+[run.test.mjs](../scripts/tool-calls/run.test.mjs) does this to the chat loop of our harness, in ten seconds: `node --test scripts/tool-calls/run.test.mjs`.
 
 ## Testing with a model
 
@@ -124,11 +264,36 @@ swift build --product chimeravfx
 ```
 
 ```bash
+node scripts/tool-calls/run.mjs --model qwen3.5:2b --repeat 3 --tasks scripts/tool-calls/choices.mjs
+```
+
+```bash
 node scripts/tool-calls/run.mjs --model qwen3.5:2b --repeat 3
 ```
 
-It gives the model eight editing jobs as people ask for them, and reads the
-project and the exported video afterwards. `--list` shows what is asked, `--read` a run call by call, which is where the ideas come from.
+**The first are single choices**: 27 requests as somebody would type them, all about one small video, like “Put a crossfade of half a second between
+the coast and the clouds.” What is in the video stands in the system message, as an app would tell it. The model may look at the project first, and the first
+tool that it takes after that counts. There are times in words, several clips at once, a text with quotes, German and Spanish, a word that is also the name of an
+effect, questions that need no tool, and one thing that no tool can do. Each request has two checks: the model took a right tool, and it came to what was
+wanted and to nothing else. The second is read from the project, so "0:02" and 2 are the same. A round takes one to three minutes.
+
+**The second are whole jobs**: eight, as people ask for them. The harness looks afterwards at what came of each. It reads the project where a thing can be
+written in one way only. Everywhere else it looks at the pictures and listens to the sound: a fade can be made with keyframes, a movement, a transition or a
+black clip on top, but it always gets dark.
+
+**With every request comes a second one that nobody says: leave the rest as it is.** Both kinds check that, by comparing the video with what it was before
+([changes.mjs](../scripts/tool-calls/changes.mjs)). That compares what plays at each moment, not what stands in the file, because a clip that was cut in two
+and still plays the same is no change, and the way there is the model's to choose.
+
+`--list` shows what is asked, `--read` a run call by call, which is where the ideas come from.
+
+The checks of both have tests of their own, without a model, in a few minutes. [choices.test.mjs](../scripts/tool-calls/choices.test.mjs) sends 114 right
+and 142 wrong answers through the harness. [tasks.test.mjs](../scripts/tool-calls/tasks.test.mjs) makes 185 edits with real calls, 63 right and 122 wrong, and
+expects the verdict on each; `ONLY=trailer` in front of it takes only the edits with that in their name. Without a chimeravfx both are skipped.
+
+```bash
+node --test scripts/tool-calls/*.test.mjs
+```
 
 **For another MCP server**: `--server "node my-server.mjs" --tasks my-tasks.mjs`. A task is a prompt and a check:
 
@@ -145,21 +310,33 @@ export default () => [{
 
 A check gets `log` (each call with `args`, `bad` and `result`), `final` (the last words), `home` (the server's folder) and `call`, to ask a tool yourself:
 `(await call('show_list', {})).text`. A task can also have `setup`, calls that are made before the model begins: `[['add_item', { item: 'soap' }]]`, and
-`steps: 1` when only the model's first turn counts. Every task starts the server anew with an empty folder, `{home}` in a prompt.
+`steps: 3` when it only gets that many turns, or `over: log => …` to end it by itself. Every task starts the server anew with an empty folder, `{home}` in a prompt.
 
 What is measured is the model in the harness's own loop: a short system message with the server's instructions, temperature 0.3, at most 6,000 tokens for an
 answer and 40 turns, no pictures, and its thoughts aren't sent back to it. An app that does any of this differently gets other numbers.
 
 ### What came of it
 
-Three rounds of the eight jobs each (46 checks a round), with Ollama 0.40.21:
+Three rounds each, on a Mac with an M4 Max. **These were measured before the last round of repairs**, of the tools and of the checks: some checks were milder
+then, and a round of whole jobs had 46 of them instead of 51. The numbers for what is here now will follow.
 
-| Model | Checks in each round | Whole jobs of 24 | Calls | Errors |
-|---|---|---|---|---|
-| `qwen3.5:2b` (2 billion parameters, 8 bits, thinks) | 32, 31, 34 | 5 | 395 | 45 |
-| a model of 4 billion parameters that doesn't think | 31, 37, 33 | 7 | 143 | 26 |
+| Single choices | Right, of 81 | Right tool, wrong result | Another tool | Only looked | Only words | Minutes a round |
+|---|---|---|---|---|---|---|
+| `qwen3.5:2b` | 49 (14 to 18 a round) | 15 | 14 | 0 | 3 | 2.2 |
+| `qwen3.5:2b`, `--no-think` | 42 (13 to 15 a round) | 14 | 18 | 6 | 1 | 1.0 |
+| a model of 4 billion parameters that doesn't think | 46 (15 to 16 a round) | 8 | 18 | 1 | 8 | 1.0 |
 
-How it got there, with `qwen3.5:2b`:
+| Whole jobs | Whole, of 24 | Checks, of 138 | Calls | Errors | Ended as if all was done, though it wasn't | Minutes a round |
+|---|---|---|---|---|---|---|
+| `qwen3.5:2b` | 8 | 99 (30 to 35 a round) | 323 | 20 | 3 | 4.0 |
+| `qwen3.5:2b`, `--no-think` | 5 | 95 (29 to 36 a round) | 258 | 53 | 16 | 1.9 |
+| a model of 4 billion parameters that doesn't think | 11 | 99 (30 to 37 a round) | 126 | 17 | 13 | 1.4 |
+
+What failed most often, of nine tries each: a name and a job for a lower third (nine), taking off the last two seconds (nine), words with quotes in them (seven),
+half speed (seven), a request in Spanish (seven). Four of the eight jobs never came out whole: cutting to the beat, two different looks with a crossfade
+between them, the intro and the trailer.
+
+How it got there, with `qwen3.5:2b` and an earlier, milder version of the checks (compare these three rows only with each other):
 
 | | Rounds | Checks of 46 | Calls | Errors | Minutes |
 |---|---|---|---|---|---|
@@ -173,7 +350,20 @@ apart. Small models are still no good at long jobs with many wishes at once: the
 ### What we learned about measuring
 
 - **Check what came of it.** Models say that they did what they didn't do, and a tool that says "ok" may have done something else.
-- **Test the checks, too.** 13 of 25 edits that were wrong on purpose passed this version of them, and 3 of 18 right ones failed. Stricter ones are being made.
+- **Test the checks, too.** 13 of 25 edits that were wrong on purpose passed our first version, and 3 of 18 right ones failed. Three of the checks behind
+  the numbers above were wrong as well: one failed whoever looked at the project before answering. Now the two test files above have both kinds. Whoever changes a check adds the edit that made it necessary. One wrong answer even found a fault in the tool.
+- **Look at every failure, and ask whose it is: the model's, the request's, the check's or the tool's.** Seven of the 27 requests had to be worded anew.
+  “The title” was asked for where there was only a text. After “the last two seconds of the video” the model trimmed the one clip that is a video. Of the 97
+  failures that were left, 12 would have been right if the tool had understood what was sent. Those are mended now, and are lines of
+  [calls.json](tools/calls.json).
+- **Look at what came out, not at how it was made.** A check that looks for keyframes fails the model that used a transition, and passes the one whose
+  keyframes do nothing.
+- **Doing nothing has to earn nothing.** "Nothing else was changed" is true of a project that nobody touched. Such a check counts only together with
+  something that was done.
+- **Always the same number of checks.** One that can't be answered has failed. Otherwise a run that went wrong has fewer of them and looks better in the sum.
+- **No names from your own examples in the tasks.** A model that copies the example from a tool's description would be right by accident.
+- **Wait for what still runs.** A long export goes on after the model's last word.
+- **Let a failed check say what it found.** "There is no file at …" helps whoever reads the run later, "null" doesn't.
 - **Once is nothing.** Rounds of the same version differ by up to 6 checks of 46. Only trust a difference that is larger, or that stays in three rounds each.
 - **An empty reply isn't an answer.** Models that think often have the answer in their thoughts and send nothing: `qwen3.5:2b` in 15 of 24 runs. The harness
   asks once more. When that reply is empty as well, the run ended "without a word", and a person in a chat would see nothing there.
@@ -185,3 +375,11 @@ apart. Small models are still no good at long jobs with many wishes at once: the
   open apps, and on Linux nothing keeps it from writing to a full path. So give a model only tools whose worst call you can live with: test data instead of
   yours, stand-ins for whatever sends, buys or deletes, and a container or a user of its own where there is no sandbox.
 - **Small models fill in options nobody asked for.** The Head for Chimera lets an option count only when the words of the message say it, too.
+- **Thinking takes twice as long, and pays in long jobs.** In the single choices it made little difference: 49 of 81 right with `qwen3.5:2b`, and 42 without
+  its thoughts. In whole jobs it sent fewer wrong calls (20 errors in 323 calls, 53 in 258 without), and it seldom said that all was done when it wasn't (3 of
+  24 runs, 16 without).
+
+---
+
+Some shader code and two icons in this repository come from others; [Resources/THIRD-PARTY.txt](../Resources/THIRD-PARTY.txt) names them and their
+licenses. Whoever copies such a piece takes its notice along.
