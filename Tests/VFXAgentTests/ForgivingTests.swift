@@ -225,6 +225,9 @@ import VFXCore
         #expect(try keys("zoom", ["scale": 120, "start": 0, "end": 1]) == [[0, 100], [1, 120]] && keys("zoom", ["from": 100, "to": 120, "start": 0.5, "duration": 1]) == [[0.5, 100], [1.5, 120]])
         #expect(try keys("zoom", ["scale": 120, "from": 1, "to": 2]) == [[1, 100], [2, 120]] && keys("zoom", ["start_scale": 1, "end_scale": 1.2]) == [[0, 100], [2, 120]] && keys("zoom", ["scale": 120, "direction": "out"]) == [[0, 120], [2, 100]])
         #expect(try keys("zoom", ["amount": 20]) == [[120]] && keys("zoom", ["amount": 20, "ease": "easeInOut"]) == [[0, 100], [2, 120]] && keys("transparency", ["transparency": 100, "start": 0, "duration": 1], "opacity") == [[0, 100], [1, 0]])
+        // A word that says which way it goes is about the same property, and “zoom in” is a movement also when nobody says how long.
+        #expect(try keys("zoom in", ["scale": 150, "duration": 1]) == [[0, 100], [1, 150]] && keys("zoomIn", ["amount": 20]) == [[0, 100], [2, 120]] && keys("zoom_out", ["scale": 130]) == [[0, 130], [2, 100]] && keys("zoom in", [:]).count == 2 && keys("zoom in", ["intensity": "strong"]).count == 2)
+        #expect(try keys("bigger", ["scale": 140, "duration": 1]) == [[0, 100], [1, 140]] && keys("bigger", ["amount": 20]) == [[120]] && keys("smaller", ["amount": 40]) == [[60]] && keys("zoom in", ["scale": 20]) == [[0, 100], [2, 120]] && keys("flip horizontal", [:]) == [[-100]] && keys("crop", ["left": 10], "cropLeft") == [[10]])
         b.ok(["op": "set", "clip": "c2", "scale": 40])
         #expect(try keys("scale", ["scale": 50, "ease": "linear"], on: "c2") == [[0, 40], [2, 50]] && keys("zoom", ["amount": 20], on: "c2") == [[48]])
         // Without a value it is asked for, and the times stay in the call.
@@ -243,6 +246,20 @@ import VFXCore
         let t = try Bench.trip(), k = t.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
         t.ok(["op": "add_effect", "clip": .string(k), "effect": "speed", "settings": ["factor": 2, "ease": "linear"]])
         #expect(try t.clip(k).speed == 2)
+        for op in ["add_effect", "set_effect"] {
+            for (word, given, speed) in [("slow down", ["speed": 0.25], 0.25), ("slower", ["factor": 2], 0.5), ("slow motion", ["factor": 2], 0.5), ("slower", ["speed": 50], 0.5), ("faster", ["amount": 20], 1.2), ("faster", ["speed": 0.5], 1.5), ("fast forward", ["speed": 4], 4)] as [(String, JSON, Double)] {
+                t.ok(["op": "set", "clip": .string(k), "speed": 1]); t.ok(["op": .string(op), "clip": .string(k), "effect": .string(word), "settings": given])
+                #expect(try t.clip(k).speed == speed, "\(op) \(word)")
+            }
+            for (word, given, volume) in [("louder", ["volume": 130], 130), ("louder", ["volume": 20], 120), ("quieter", ["by": 20], 80), ("quieter", ["factor": 2], 50)] as [(String, JSON, Double)] {
+                t.ok(["op": "set", "clip": .string(k), "volume": 100]); t.ok(["op": .string(op), "clip": .string(k), "effect": .string(word), "settings": given])
+                #expect(try t.clip(k).prop("volume").value.number == volume, "\(op) \(word)")
+            }
+        }
+        #expect(try t.clip(k).effects.isEmpty && !t.ok(["op": "add_effect", "clip": .string(k), "effect": "slowmo", "settings": ["speed": 0.25]]).all.contains("0.5"))
+        // Beside an effect each goes its own way.
+        t.ok(["op": "add_effect", "clip": .string(k), "effect": "reverse, vhs, fade in"])
+        #expect(try t.clip(k).reversed && t.clip(k).effects.map(\.type) == ["vhs"] && t.clip(k).prop("opacity").keys.count == 2)
         t.ok(["op": "set", "clip": .string(k), "muted": true]); t.ok(["op": "set_effect", "clip": .string(k), "effect": "mute", "enabled": false])
         #expect(try !t.clip(k).muted)
     }
@@ -259,7 +276,9 @@ import VFXCore
         b.ok(["op": "remove_effect", "clip": clip, "effect": "fade"]); b.ok(["op": "remove_effect", "clip": clip, "effect": "reverse"])
         #expect(try b.clip(k).prop("opacity").keys.isEmpty && !b.clip(k).reversed)
         b.ok(["op": "set", "clip": clip, "speed": 0.5, "blend": "screen", "scale": 150])
-        for (e, call) in ["slow motion": "{\"speed\": 1}}", "blend": "{\"blend\": \"normal\"}}", "zoom": "{\"scale\": 100}}"] { b.no(["op": "remove_effect", "clip": clip, "effect": .string(e)], "To set it back: set {", call) }
+        for (e, call) in ["slow motion": "{\"speed\": 1}}", "blend": "{\"blend\": \"normal\"}}", "zoom": "{\"scale\": 100}}", "bigger": "{\"scale\": 100}}", "zoom in": "{\"scale\": 100}}"] { b.no(["op": "remove_effect", "clip": clip, "effect": .string(e)], "To set it back: set {", call) }
+        b.ok(["op": "add_effect", "clip": clip, "effect": "crop", "settings": ["left": 10]]); b.ok(["op": "add_effect", "clip": clip, "effect": "flip horizontal"])
+        for (e, call) in ["crop": "{\"crop\": 0}}", "flip horizontal": "{\"flip\": \"none\"}}"] { b.no(["op": "remove_effect", "clip": clip, "effect": .string(e)], "To set it back: set {", call) }
     }
 
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
