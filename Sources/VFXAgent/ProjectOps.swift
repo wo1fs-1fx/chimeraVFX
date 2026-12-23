@@ -210,8 +210,15 @@ extension Op {
                     Reframe.change(p.main, s.w, s.h, in: &p)
                     Titles.settle(from: before, p.main, call, in: &p)
                     said.append("frame \(Int(old.x))×\(Int(old.y)) → \(s.w)×\(s.h)")
-                    let bars = p.mainComp.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && !k.blursBars && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
-                    if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Next: \(Show.call("fit_media", ["project": .string(p.id), "style": "crop"])) crops \(bars.count == 1 ? "it, so that it does" : "them, so that they do"). Without “style” a blurred copy goes behind.") }
+                    // (A small picture in the picture never filled it, and what is locked stays as it is.)
+                    let filled = Set(before.mainComp.clips.filter { k in Sizing.box(k, before, before.mainComp, at: k.start + k.duration / 2).map { $0.max.x - $0.min.x > old.x - 2 && $0.max.y - $0.min.y > old.y - 2 } ?? false && !before.mainComp.isLocked(k) }.map(\.id))
+                    let bars = p.mainComp.clips.filter { k in filled.contains(k.id) && p.item(k.media).map { m in m.width > 0 && k.fit == .fit && !k.blursBars && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
+                    if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 {
+                        var fit: [String: JSON] = ["project": .string(p.id), "style": "crop"]
+                        // Without “clip” it is all of the main lane.
+                        if Set(bars.map(\.id)) != Set(Timeline.lane(0, of: p.mainComp).filter { [.video, .image, .comp].contains($0.kind) }.map(\.id)) { fit["clip"] = .string(bars.map(\.id).joined(separator: ", ")) }
+                        call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Next: \(Show.call("fit_media", .object(fit))) crops \(bars.count == 1 ? "it, so that it does" : "them, so that they do"). Without “style” a blurred copy goes behind.")
+                    }
                 }
                 var c = p.mainComp
                 if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
