@@ -1429,7 +1429,7 @@ enum Editing {
     }
 
     static func deleteRange(_ call: Call) throws -> CommandResult {
-        var gone: [String] = [], stays: [Clip] = [], held: [Clip] = [], kept: [ID] = [], spare: [Clip] = [], soft: [String] = [], cuts: [(from: Double, to: Double)] = []
+        var gone: [String] = [], again: String?, first: TransitionWindow?, stays: [Clip] = [], held: [Clip] = [], kept: [ID] = [], spare: [Clip] = [], soft: [String] = [], cuts: [(from: Double, to: Double)] = []
         let own = call.takeRest { Arg.clips.answers(to: Easing.key($0)) }.first?.value
         // "fadeOut": 2 beside a new end of the video is for the music that ends there.
         let fades = call.takeRest { ["fadeout", "fade"].contains(Easing.key($0)) }.map { (name: "fadeOut", value: $0.value) }
@@ -1459,13 +1459,23 @@ enum Editing {
                 let isWay = (try? spared(named.union(locked.map(\.id)), a, end, f, call)).map { !Timeline.free($0, a, end, in: f.comp).isEmpty } ?? false
                 throw CommandError("\(Finder.some(locked)) \(one ? "is" : "are") locked and in that stretch. \(isWay ? "To cut around \(one ? "it" : "them"): \(f.offer("delete_range", ["from": .number(a.tidy), "to": .number(end.tidy), "keep": .string(stay)])). Or unlock" : "Unlock") \(one ? "it" : "them"): \(f.unlock(locked)).")
             }
-            gone = Timeline.deleteRange(a, end, keep: keep, comp: f.comp.id, in: &p).map { "the transition between \($0.left) and \($0.right)" }
-            Structure.mend(Timeline.transitions(f.comp), f.comp.id, in: &p)
+            Timeline.deleteRange(a, end, keep: keep, comp: f.comp.id, in: &p)
+            let had = Timeline.transitions(f.comp)
+            Structure.mend(had, f.comp.id, in: &p)
+            // (A clip keeps the transition it comes with: then that is at the new cut, and the last piece of a clip has the one it goes with.)
+            let has = p.comp(f.comp.id).map { Timeline.transitions($0) } ?? []
+            for w in has where w.from == nil && had.contains(where: { $0.to == w.to && $0.from != nil }) { first = w }
+            for w in had where !has.contains(where: { n in w.to != nil ? n.to == w.to : n.to == nil && (n.from == w.from || !f.comp.clips.contains { $0.id == n.from }) }) {
+                if let l = w.from, let r = w.to { gone.append("the transition between \(l) and \(r)"); continue }
+                gone.append("the \(Show.dip(w.transition).map { "fade \(w.to == nil ? "to" : "from") \($0)" } ?? "transition") at the \(w.to == nil ? "end" : "start") of \(w.from ?? w.to ?? "it")")
+                // (The end of the video is another one now, and it was to go like that.)
+                if w.to == nil, let l = f.comp.clip(w.from), l.lane == 0, abs(l.end - f.comp.duration) < f.comp.frame { again = Show.call("add_transition", f.comp.id == p.main ? ["transition": .string(Show.dip(w.transition).map { "fade to \($0)" } ?? w.transition.type), "at": "end", "duration": .number(w.transition.duration.tidy)] : ["transition": .string(w.transition.type), "at": "end", "duration": .number(w.transition.duration.tidy), "comp": .string(f.comp.id)]) }
+            }
             held = f.comp.clips.filter { $0.lane == 0 && keep.contains($0.id) && $0.start < end && $0.end > a }
             kept = keep.intersection(named).sorted { (Int($0.dropFirst()) ?? 0) < (Int($1.dropFirst()) ?? 0) }
             spare = f.comp.clips.filter { keep.contains($0.id) && $0.start < end - f.comp.frame / 2 && $0.end > a + f.comp.frame / 2 }
             // What is in “keep” was all there is, and "Took out 40 s" read like done.
-            if p.comp(f.comp.id)?.clips == f.comp.clips { (stays, gone, p) = (f.comp.clips.filter { keep.contains($0.id) && $0.start < end && $0.end > a }, [], was) }
+            if p.comp(f.comp.id)?.clips == f.comp.clips { (stays, gone, again, p) = (f.comp.clips.filter { keep.contains($0.id) && $0.start < end && $0.end > a }, [], nil, was) }
             guard let new = p.comp(f.comp.id), !new.clips.isEmpty else { throw CommandError("\(Show.span(a, end)) is all there is, so nothing would be left of \(f.whole()). To make it shorter say where it ends: \(f.offer("trim", ["end": "<seconds>"])). To empty \(f.whole("the timeline")): \(f.offer("delete_clips", ["clip": "all"])).") }
             if !fades.isEmpty {
                 let stop = end - cuts.reduce(0) { $0 + $1.to - $1.from }
@@ -1485,7 +1495,9 @@ enum Editing {
             let whole = stays.filter { $0.kind != .audio && !old.isLocked($0) }, way = whole.isEmpty ? "" : " To delete \(whole.count == 1 ? whole[0].id : "clips"): \(Show.call("delete_clips", ["clip": .string(whole.map(\.id).joined(separator: ", "))]))."
             return CommandResult("Nothing was taken out: from \(Show.time(a)) to \(Show.time(b)) there is only \(Finder.some(stays)), and “keep” says that \(stays.count == 1 ? "it stays" : "they stay").\(way) To take the stretch out: \(open)the same without “keep”.", data: data(stays.map(\.id)))
         }
-        if !gone.isEmpty { call.warn("\(Show.big(Read.list(gone))) went with it.") }
+        // (Between two clips it was a change from one to the other. Now it fades in from nothing.)
+        if let w = first, let id = w.to, stays.isEmpty { call.warn("\(id) keeps its \(EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type), so it comes in from nothing with that now. For a plain start: \(Show.call("remove_transition", old.id == p.main ? ["clip": .string(id)] : ["clip": .string(id), "comp": .string(old.id)])).") }
+        if !gone.isEmpty { call.warn("\(Show.big(Read.list(gone))) went with it.\(again.map { " To let what is last now end like that: \($0)." } ?? "")") }
         let c = (call.edited ?? p).comp(old.id) ?? old, lost = old.clips.filter { c.clip($0.id) == nil }
         // (Sound that begins before its picture has no room at the start of the video, when both move up.)
         let short = spare.filter { k in c.clip(k.id).map { $0.duration < k.duration - c.frame / 2 } ?? false }

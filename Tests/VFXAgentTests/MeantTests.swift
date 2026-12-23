@@ -74,6 +74,27 @@ import VFXCore
     }
 
     /// "to": 4 was read as clip c4, and with "all" beside it the whole timeline went.
+    /// What is said to be gone is gone, and what plays on isn't said to be.
+    @Test func transitionsBesideACut() throws {
+        func three() throws -> Bench {
+            let b = try Bench.colors()
+            for (t, at) in [("crossfade", "2"), ("wipe", "4"), ("fade to black", "end")] { b.ok(["op": "add_transition", "transition": .string(t), "at": .string(at)]) }
+            return b
+        }
+        // All of c2: the crossfade has nobody to come from, the wipe goes from c1 to c3 now.
+        var b = try three(), r = b.ok(["op": "delete_range", "from": 2, "to": 4])
+        #expect(r.all.contains("The transition between c1 and c2 went with it.") && !r.all.contains("c2 and c3") && b.k("c3").transitionIn?.type == "wipe", "\(r.all)")
+        // The start: c2 comes in from nothing.
+        b = try three(); r = b.ok(["op": "delete_range", "from": 0, "to": 2])
+        #expect(!r.all.contains("went with it") && r.all.contains(#"c2 keeps its Cross Dissolve, so it comes in from nothing with that now. For a plain start: remove_transition {"clip": "c2"}."#), "\(r.all)")
+        // The end, and with it how the video ends.
+        b = try three(); r = b.ok(["op": "delete_range", "from": 8, "to": "end"])
+        #expect(r.all.contains("The fade to black at the end of c5 went with it.") && r.all.contains(#"To let what is last now end like that: add_transition {"transition": "fade to black", "at": "end", "duration": "#), "\(r.all)")
+        // A piece of it: the rest goes as it did.
+        b = try three(); r = b.ok(["op": "delete_range", "from": 9, "to": "end"])
+        #expect(!r.all.contains("went with it") && b.c.clips.contains { $0.lane == 0 && $0.transitionOut != nil }, "\(r.all)")
+    }
+
     @Test func aStretchOfTime() throws {
         let b = try film(song: false), all = try left(b)
         for call: JSON in [["from": 2, "to": 4], ["clip": "all", "start": 2, "end": 4], ["range": [2, 4]], ["at": 2, "duration": 2], ["from": 2, "seconds": 2], ["to": 4, "length": 2]] {
