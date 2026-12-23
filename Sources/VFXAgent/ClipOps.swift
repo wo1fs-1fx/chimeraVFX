@@ -887,7 +887,8 @@ public enum Adding {
     /// that needs a picture, and here one of its own was asked for.
     private static func named(_ said: String, first: Bool) -> ID? {
         let w = Set(Op.words(said)), all = EffectRegistry.shared.all.filter { $0.kind == .generator }
-        guard !w.isEmpty else { return nil }
+        // (A fade is a movement, whatever is tagged with it.)
+        guard !w.isEmpty, w.isDisjoint(with: ["fade", "fades", "fading"]) else { return nil }
         if let d = all.filter({ w.isSubset(of: Op.words($0.name)) }).min(by: { $0.name.count < $1.name.count }) { return d.id }
         return first ? all.compactMap { d in d.tags.firstIndex { Easing.key($0) == Easing.key(said) }.map { (id: d.id, place: $0) } }.min { $0.place < $1.place }?.id : nil
     }
@@ -907,7 +908,7 @@ public enum Adding {
         if Words.known(name, [.generator]) == nil {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // "black": a picture of that color. It went to the transition of that name, four and a half seconds of it between two clips.
-            if let c = Read.color(.string(name)), Easing.key(name) != "clear", let d = call.handed(to: "add_solid", without: "generator", ["color": .string(name)], "“\(name)” is a plain color, so add_solid was used.\(c == RGBA(0, 0, 0, 1) ? call.otherwise("To fade the video to black instead", Show.call("add_transition", ["transition": "fade to black", "at": "end"])) : "")") { throw d }
+            if let c = Read.color(.string(name)), Settings.isColor(.string(name)), Easing.key(name) != "clear", let d = call.handed(to: "add_solid", without: "generator", ["color": .string(name)], "“\(name)” is a plain color, so add_solid was used.\(c == RGBA(0, 0, 0, 1) ? call.otherwise("To fade the video to black instead", Show.call("add_transition", ["transition": "fade to black", "at": "end"])) : "")") { throw d }
             // An effect needs a picture: without a clip it lies over all of them.
             if !call.rest.keys.contains(where: { Finder.isClip($0) }), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
                let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
@@ -955,8 +956,9 @@ public enum Adding {
             try finish([k.id], own, call, c.id, in: &p)
             Spot.room(since: c, call, in: p)
             if !clear, filling.contains(def.id) { covers(k, def.name, c, both: true, call) }
-            // The same once more over itself: thicker confetti, and nobody had asked for that.
-            if call.draft == nil, let n = p.comp(c.id)?.clip(k.id), case let l = try call.lane(c), let o = c.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) }) { p = was; call.hush(to: told); return ((o.id, "", c.id, p, o), "Add \(def.name)") }
+            // The same once more over itself: thicker confetti, and nobody had asked for that. (Two of them in one batch are meant.)
+            let old = call.draft.map { $0.before(p.id)?.comp(c.id)?.clips.map(\.id) ?? [] } ?? c.clips.map(\.id)
+            if let n = p.comp(c.id)?.clip(k.id), case let l = try call.lane(c), let o = c.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) && old.contains($0.id) }) { p = was; call.hush(to: told); return ((o.id, "", c.id, p, o), "Add \(def.name)") }
             return ((k.id, made.text, c.id, p, nil), "Add \(def.name)")
         }
         if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0) } ?? "") For a second one say when, with “at”, or give it other “settings”.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
