@@ -87,7 +87,8 @@ public enum Carrier {
         let locked = rest.filter(c.isLocked), idle = isIdle(h)
         // What is locked and hangs on it since before, or on another clip of the title, would go along.
         let tied = locked.filter { k in k.parent.map { u in u == old?.id || rest.contains { $0.id == u && !c.isLocked($0) } } ?? false }
-        if !tied.isEmpty, places.contains(where: { JSON.from(h.prop($0)) != JSON.from(was.prop($0)) }) { p = before; throw Titles.held(rest, tied, "get another place or movement", Finder(project: p, comp: c, open: call.open, call: call)) }
+        // (With it goes what was said of the change.)
+        if !tied.isEmpty, places.contains(where: { JSON.from(h.prop($0)) != JSON.from(was.prop($0)) }) { p = before; call.unsay(after: told); throw Titles.held(rest, tied, "get another place or movement", Finder(project: p, comp: c, open: call.open, call: call)) }
         if locked.count > tied.count, !idle { let still = locked.filter { k in !tied.contains { $0.id == k.id } }; call.warn("\(Finder.some(still)) \(still.count == 1 ? "is" : "are") locked and \(still.count == 1 ? "doesn't" : "don't") move with the title.") }
 
         // What only a picture can have goes to all that can be seen of it.

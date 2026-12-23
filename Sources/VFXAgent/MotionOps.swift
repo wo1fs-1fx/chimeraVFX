@@ -1083,9 +1083,11 @@ enum Motion {
         }
         // Coming and going together take at most the whole clip.
         let long = m.whole ? duration ?? m.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
-        if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
         // (An accent lies inside of its clip: near the end it gets shorter, and one that would begin too late for that is the last thing in it.)
         let size = Sizing.natural(k, p, c), isAccent = m.group == .emphasis, late = isAccent && (at ?? 0) > k.duration - long * 0.4 + 1e-6, t = late ? max(0, k.duration - long) : at ?? max(0, k.duration / 2 - long / 2), real = isAccent ? min(long, k.duration - t) : long
+        if let duration, !m.whole, duration > real + 0.005 {
+            call.warn("“\(m.name)” takes \(Show.seconds(real)) instead of \(Show.seconds(duration)): \(real < long - 0.005 ? "from \(Show.time(t)) on only \(Show.seconds(real)) of \(k.id) is left" : "\(k.id) is only \(Show.seconds(k.duration)) long").")
+        }
         // (There is one way to arrive, one to leave and one move of the camera.)
         var n = k, old = [.enter, .leave].contains(m.group) ? free(m.group, &n, c, size, but: [m.name]) : []
         if m.group == .camera, let o = MotionPreset.applied(m.group, to: k, comp: c, size: size)?.preset.name, o != m.name { old = [o] }
@@ -1103,16 +1105,17 @@ enum Motion {
         // (What stands for a whole title while that is moved is a rectangle that nobody knows by its number.)
         let title = k.kind == .shape ? Titles.parts(k.id, c) : [], seen = Titles.main(title)?.id ?? k.id, back = new.isEmpty && call.draft == nil && JSON.from(n) != JSON.from(k)
         let clip = new.isEmpty ? call["clip"] ?? .string(seen) : .string(title.isEmpty ? new.joined(separator: ", ") : seen)
+        // (What is offered for several has to be right for each of them, as they were before.)
+        let all = new.isEmpty ? (try? call.finder(call.project()).editable()) ?? [k] : new.compactMap { $0 == k.id ? k : p.comp(comp)?.clip($0) }
         let aside = misplaced(at, m, k, duration, clip, undo: back, call)
         if let aside { call.warn(aside) }
         if late, let at { call.warn("\(seen) is only \(Show.seconds(k.duration)) long, so \(m.name) is in its last \(Show.seconds(real)) and not at \(Show.time(at)).") }
         if let duration, !m.timed, abs(duration - k.duration) > c.frame {
             // (Under a move that goes on another size would show the edge of the picture, so only a push has a shorter one.)
-            let s = k.prop("scale"), own = s.value.point, near = (abs(own.x) * 1.15).tidy, far = abs(own.x).tidy, push = m.name == "Slow Push In"
             var how = ""
-            if push || m.name == "Slow Pull Out", duration < k.duration, names.count < 2, !s.isAnimated, abs(own.x) == abs(own.y) {
-                let zoom = Show.call("animate", ["clip": clip, "property": "scale", "from": .number(push ? far : near), "to": .number(push ? near : far), "duration": .number(duration.tidy)])
-                if aside?.contains("undo") != true, !call.warnings.contains(where: { $0.contains(zoom) }) { how = " For one of \(Show.seconds(duration)): \(back ? "undo" : Show.call("clear_animation", ["clip": clip, "property": "scale"])), then \(zoom)." }
+            if ["Slow Push In", "Slow Pull Out"].contains(m.name), duration < k.duration, names.count < 2, aside?.contains("undo") != true, new.isEmpty || id == new.first || !title.isEmpty,
+               let z = zooms(m, all, clip, duration, c, call), !call.warnings.contains(where: { $0.contains(z.call) }) {
+                how = " For one of \(Show.seconds(duration)): \(back && z.isAll ? "undo" : Show.call("clear_animation", ["clip": z.clip, "property": "scale"])), then \(z.call)."
             }
             call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))).\(how)")
         }
@@ -1120,7 +1123,9 @@ enum Motion {
         let many = new.count > 1 && title.isEmpty, who = many ? Read.list(new) : seen, tell = !many || id == new.first
         func other(_ m: String) -> String { Show.call("apply_motion", ["clip": clip, "motion": .string(names.count > 1 ? names.map { $0 == name ? m : $0 }.joined(separator: ", ") : m)]) }
         if tell, let slow, duration == nil, aside == nil, !names.contains(where: { (try? preset($0))?.name == slow }) {
-            let away = slow == "Slow Pull Out", zoom = names.count > 1 ? other(slow) : Show.call("animate", ["clip": clip, "property": "scale", "from": away ? 120 : 100, "to": away ? 100 : 120])
+            // (The movement of that name begins with the size that each clip has.)
+            let away = slow == "Slow Pull Out", isFull = all.allSatisfy { $0.kind == .audio || $0.props["scale"] == nil || $0.props["scale"] == Prop(.point(Vec2(100, 100))) }
+            let zoom = names.count > 1 || !isFull ? other(slow) : Show.call("animate", ["clip": clip, "property": "scale", "from": away ? 120 : 100, "to": away ? 100 : 120])
             let how = back ? "If a slow zoom while it plays was meant: undo, then \(zoom)." : new.isEmpty ? "For a slow zoom while it plays: \(zoom)." : "If a slow zoom while it plays was meant: \(Show.call("clear_animation", ["clip": clip])), then \(zoom)."
             call.warn("“\(m.name)” is only how \(who) \(many ? "arrive, in their" : "arrives, in its") first \(Show.seconds(long)). \(how)")
         }
@@ -1139,6 +1144,30 @@ enum Motion {
         case .emphasis: return "\(m.name) (\(Show.seconds(real)) at \(Show.time(t))\(strength))"
         case .camera, .loop: return "\(m.name) over the whole clip\(m.timed ? " (\(Show.seconds(long)) a round)" : "")\(strength)\(instead)"
         }
+    }
+
+    /// Zooms that are shorter than their clips, each from the size its clip has: one call for clips of the same size, a batch for several sizes. `clip` are those
+    /// it is for, and `isAll` says that no other one got the movement: a clip that grows already, or has two sizes for its sides, has no such zoom.
+    private static func zooms(_ m: MotionPreset, _ clips: [Clip], _ given: JSON, _ long: Double, _ c: Comp, _ call: Call) -> (call: String, clip: JSON, isAll: Bool)? {
+        var sizes: [(size: Double, clips: [ID])] = [], isAll = true, isGiven = true
+        for (title, named) in Titles.each(clips, c) {
+            for x in title.isEmpty ? named : [named[0]] {
+                let q = title.isEmpty ? x.prop("scale") : Carrier.of(title)?.prop("scale") ?? Prop(.point(Vec2(100, 100))), v = q.value.point, ids = title.isEmpty ? [x.id] : named.map(\.id)
+                if title.isEmpty, !m.kinds.contains(x.kind) { isGiven = false; continue }
+                guard !q.isAnimated, abs(v.x) == abs(v.y), v.x != 0 else { (isAll, isGiven) = (false, false); continue }
+                if let i = sizes.firstIndex(where: { $0.size == abs(v.x) }) { sizes[i].clips += ids } else { sizes.append((abs(v.x), ids)) }
+            }
+        }
+        guard let first = sizes.first else { return nil }
+        func zoom(_ clip: JSON, _ size: Double) -> [String: JSON] {
+            let far = JSON.number(size.tidy), near = JSON.number((size * 1.15).tidy), push = m.name == "Slow Push In"
+            return ["clip": clip, "property": "scale", "from": push ? far : near, "to": push ? near : far, "duration": .number(long.tidy)]
+        }
+        func list(_ ids: [ID]) -> JSON { .string(ids.joined(separator: ", ")) }
+        let all = isGiven ? given : list(sizes.flatMap(\.clips))
+        if sizes.count == 1 { return (Show.call("animate", .object(zoom(all, first.size))), all, isAll) }
+        let steps = sizes.map { JSON.object(zoom(list($0.clips), $0.size).merging(["op": "animate"]) { $1 }) }, whose: [String: JSON] = call.ref.map { ["project": .string($0)] } ?? [:]
+        return (Show.call("batch", .object(whose.merging(["ops": .array(steps)]) { $1 })), all, isAll)
     }
 
     /// What a movement does, behind “It”.

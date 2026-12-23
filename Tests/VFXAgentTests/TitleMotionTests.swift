@@ -386,6 +386,19 @@ import simd
         #expect(b.ok(["op": "set", "clip": "all", "blend": "screen", "opacity": 90]).warnings.allSatisfy { !$0.contains(h) })
     }
 
+    /// Nothing is said of a change to a title that was taken back, because something in it is locked.
+    @Test func whatWasTakenBackIsNotTold() throws {
+        let b = try bench()
+        b.ok(["op": "add_text", "text": "Hi", "at": 8, "duration": 3])
+        b.ok(["op": "animate", "clip": "c1", "property": "scale", "from": 100, "to": 110]); b.ok(["op": "set", "clip": "c3", "locked": true])
+        let was = title(b)
+        for (call, new) in [(["op": "set", "clip": "all", "set": ["scale": 120]], "scale is 120% now"), (["op": "apply_motion", "clip": "all", "motion": "slow push in", "duration": 2], "Slow Push In")] as [(JSON, String)] {
+            let r = b.ok(call)
+            #expect(title(b) == was && r.message.contains(new) && !r.message.contains("title") && r.warnings.contains { $0.contains("The title c1–c4 can't get another place or movement while c3 “Ada Lovelace” in it is locked.") } && !r.all.contains("removed") && !r.all.contains("c1–c4 has"), "\(r)")
+            b.ok(["op": "undo"])
+        }
+    }
+
     /// What is locked in a title stays as it is, whichever setting the title gets. Where it would go along or be hidden nothing of the title goes.
     @Test func whatIsLockedInATitleStays() throws {
         let b = try bench(), unlock = #"Unlock with set {"clip": "c3", "set": {"locked": false}}"#
