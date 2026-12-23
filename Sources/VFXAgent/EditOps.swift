@@ -492,7 +492,7 @@ enum Editing {
         let rest = own.filter { k.props[$0.id] == nil }.map { s in "\(s.id) \(s.kind == .color && s.def.color.a == 0 ? "none" : (s.describe(s.def).isEmpty ? "none" : s.describe(s.def)))" }
         if !rest.isEmpty { out.append("not changed: \(rest.joined(separator: ", "))") }
         let flags = ["blend \(k.blend.rawValue)", [.video, .image, .comp].contains(k.kind) ? "fit \(k.fit.rawValue)" : "", k.playsVideo(in: p) ? "slowMotion \(k.slowMotion.rawValue)" : "", k.motionBlur ? "motion blur" : "", k.muted ? "muted" : "", k.enabled ? "" : "switched off", k.locked ? "locked" : "", k.solo ? "solo" : "",
-                     k.parent.map { "follows \($0)" } ?? "", k.matte.map { "shows \($0.inverted ? "outside" : "inside") \($0.clip)" } ?? "", k.color.map { "label \($0)" } ?? ""].filter { !$0.isEmpty }
+                     k.parent.map { "follows \($0)" } ?? "", k.matte.map { "shows \($0.inverted ? "outside" : "inside") \($0.clip)" } ?? "", k.color.map { "label \($0)" } ?? "", k.effects.isEmpty ? "no effects" : ""].filter { !$0.isEmpty }
         out.append(flags.joined(separator: ", "))
         for e in k.effects {
             let d = EffectRegistry.shared[e.type]

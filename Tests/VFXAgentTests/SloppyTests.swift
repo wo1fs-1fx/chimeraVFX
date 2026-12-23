@@ -708,7 +708,11 @@ import VFXCore
         #expect(b.ok(["op": "get_effect", "project": "trip", "clip": "c2", "effect": "vignette"]).warnings.contains { $0.contains("has no “vignette”, so this is what the library says") && $0.contains("It has: \(e) Glow.") })
         b.no(["op": "get_effect", "project": "trip", "clip": "c99", "effect": "glow"], "no clip “c99”")
         // With a clip and nothing to look for it is about what is on that one.
-        for w in ["get_effect", "get_effects", "list_effects"] { #expect(b.ok(["op": .string(w), "project": "trip", "clip": "c2"]).message.contains("effect \(e) Glow (glow): amount 37%"), "\(w)") }
+        for w in ["get_effect", "get_effects", "list_effects", "get_clip_effects"] { #expect(b.ok(["op": .string(w), "project": "trip", "clip": "c2"]).message.contains("effect \(e) Glow (glow): amount 37%"), "\(w)") }
+        #expect(b.ok(["op": "get_effect", "project": "trip", "clip": "c2", "effect": "all"]).message.contains("effect \(e) Glow (glow): amount 37%") && b.ok(["op": "get_effects", "project": "trip", "clip": "c1"]).message.contains("no effects"))
+        // The call in the answer changes this one, and adds no other.
+        let said = b.ok(["op": "get_effect", "project": "trip", "clip": "c2", "effect": "glow"]).message
+        #expect(said.contains(#"set_effect changes it: set_effect {"clip": "c2", "effect": "\#(e)", "settings": {"amount": 37}}"#) && !said.contains("add_effect"), "\(said)")
         #expect(b.ok(["op": "list_effects", "project": "trip", "clip": "c2", "query": "vhs"]).message.contains("vhs: VHS Tape"))
         let r = b.ok(["op": "apply_look", "clip": .string(e), "look": "Silver"])
         #expect(try b.clip("c2").effects.contains { $0.type == "chimeraFX" } && r.warnings.contains { $0.contains("is no clip but the effect") }, "\(r.warnings)")
