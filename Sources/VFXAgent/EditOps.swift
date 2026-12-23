@@ -406,7 +406,7 @@ enum Editing {
             out.append("source: \(Summary.line(m, uses: 1, gone: Places.file(m, project: p.id) == nil))")
             if k.kind.hasSourceTime {
                 let h = Timeline.handles(k, in: p), left = h.before.isFinite ? "; \(Show.seconds(h.before)) more before, \(Show.seconds(h.after)) after" : ""
-                out.append("plays \(k.props["timeRemap"]?.keys.isEmpty ?? true ? "\(Show.span(k.sourceIn, k.sourceIn + k.sourceDuration)) of the file at \(k.speed.short)× speed\(k.reversed ? ", backwards" : "")" : "the file with a speed ramp")\(left)")
+                out.append("plays \(!k.hasTimeCurve ? "\(Show.span(k.sourceIn, k.sourceIn + k.sourceDuration)) of the file at \(k.speed.short)× speed\(k.reversed ? ", backwards" : "")" : Edits.shown(k).isStill ? "one picture of the file all the time, the one at \(Show.time(Edits.shown(k).from))" : "\(Show.span(Edits.shown(k).from, Edits.shown(k).to)) of the file with a speed ramp")\(left)")
             }
         } else if let x = p.comp(k.comp) { out.append("plays composition \(x.id) “\(x.name)” (\(Show.time(x.duration)), \(Read.count(x.clips.count, "clip")))") }
         if k.kind.isVisual, k.kind != .adjustment, k.kind != .null, let b = Sizing.box(k, p, c, at: k.start + k.duration / 2), case let s = b.max - b.min { out.append("size in the frame: \(Int(s.x.rounded()))×\(Int(s.y.rounded())) px of \(c.width)×\(c.height)") }
@@ -610,7 +610,7 @@ enum Editing {
                 if abs(b - k.end) > 1e-6, let n = p.comp(f.comp.id)?.clip(k.id) { _ = try Setter.trim(n, atStart: false, to: first ? n.start + b - a : b, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
                 if !first, abs(a - k.start) > 1e-6, let n = p.comp(f.comp.id)?.clip(k.id) { _ = try Setter.trim(n, atStart: true, to: n.start + a - k.start, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
                 guard let n = p.comp(f.comp.id)?.clip(k.id), !said.isEmpty else { continue }
-                let src = (n.kind.hasSourceTime ? ", plays \(Show.span(n.sourceIn, n.sourceIn + n.sourceDuration)) of the file" : "") + (said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")
+                let seen = Edits.shown(n), src = (n.kind.hasSourceTime && !seen.isStill ? ", plays \(Show.span(seen.from, seen.to)) of the file" : "") + (said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")
                 if n.kind == .audio, k.start < 0.05, n.start > 0.5 { late = n }
                 let long = abs(n.duration - k.duration) < now.frame / 2 ? "\(Show.seconds(n.duration)) long as before" : "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long"
                 done.append((k.id, ["\(long) (\(Show.span(n)))\(src)\(Edits.with(along.subtracting([k.id])))"]))
@@ -649,7 +649,7 @@ enum Editing {
     /// The new start and end of a clip on the timeline, before others close up.
     private static func edges(_ k: Clip, _ f: Finder, _ call: Call) throws -> (Double, Double) {
         var a = k.start, b = k.end
-        func source(_ t: Double) -> Double { k.start + (t - k.sourceIn) / k.speed }
+        func source(_ t: Double) -> Double { let m = Edits.moment(of: t, in: k); return k.hasTimeCurve ? f.comp.snapToFrame(m) : m }
         /// "+0.5" and "-1" move an edge from where it is.
         func shifted(_ name: String, _ now: Double) -> Double? {
             guard let s = call[name].flatMap({ $0.text ?? $0.string() })?.trimmingCharacters(in: .whitespaces), let sign = s.first, "+-−".contains(sign),
@@ -663,11 +663,12 @@ enum Editing {
         let first = moved.start == nil ? try call["start"].map { try f.time($0, "start") } : nil, last = moved.end == nil ? try call["end"].map { try f.time($0, "end") } : nil
         // (An earlier start alone is one, when there is footage for it: that is how sound begins before its picture.)
         let earlier = last == nil && first.map { k.start - $0 <= Timeline.handles(k, in: f.project).before + 1e-6 } ?? false
-        let odd = (first.map { $0 < k.start - 1e-6 && $0 >= 0 && !earlier || $0 >= k.end } ?? false) || (last.map { $0 >= 0 && $0 <= k.start } ?? false)
+        // (A time between two frames is the frame that is next to it: sent again it is still the start.)
+        let e = f.comp.frame * 0.51, odd = (first.map { $0 < k.start - e && $0 >= 0 && !earlier || $0 > k.end - e } ?? false) || (last.map { $0 >= 0 && $0 < k.start + e } ?? false)
         // Not a time in this clip: then the seconds of its file are meant, or those from its start.
         let full = Timeline.sourceLength(k, in: f.project) ?? k.duration
         if odd, k.start > 0, first ?? 0 < full, last ?? full <= full + 0.02 {
-            let own = k.kind.hasSourceTime && k.kind != .comp
+            let own = k.kind.hasSourceTime && k.kind != .comp && !Edits.shown(k).isStill
             call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)) on the timeline, so \([first, last].compactMap { $0 }.map(Show.time).joined(separator: "–")) was read as seconds of \(own ? "its file (“in” and “out” do that)" : "the clip").")
             a = first.map { own ? source($0) : k.start + $0 } ?? a
             b = last.map { own ? source($0) : k.start + $0 } ?? b
@@ -690,6 +691,12 @@ enum Editing {
                 return (i ?? a, try f.length("duration").map { (i ?? a) + $0 } ?? o)
             }
             if let i, let long, i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
+            if k.hasTimeCurve, let s = i ?? o, case let was = Edits.shown(k) {
+                if was.isStill { throw Edits.noPart(k, s) }
+                if let i, i < was.from - f.comp.frame || i > was.to - f.comp.frame / 2 { throw CommandError("\(Edits.ramp(k)), so it can't be cut at its second \(i.tidy.short). To let it begin there: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(i.tidy)]])).") }
+                if let o, o > was.to + f.comp.frame { call.warn("\(Edits.ramp(k)).") }
+                if k.playsBackwards { return (o.map(source) ?? a, i.map(source) ?? b) }
+            }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
         } else if call.has("in") || call.has("out") {
@@ -1096,19 +1103,20 @@ enum Editing {
         let (id, along, old, comp, p): (ID, [ID], Double, ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), along = Edits.source(k, f.comp)
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and groups have a source to slip.") }
-            guard k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) has a speed ramp, so it can't be slipped. Remove the ramp first (clear_animation, \"property\": \"timeRemap\").") }
             var d = 0.0
-            if let j = call["in"] { d = try f.time(j, "in") - k.sourceIn } else if let j = call["by"] {
+            let from = Edits.shown(k).from
+            if let j = call["in"] { d = try f.time(j, "in") - from } else if let j = call["by"] {
                 guard let x = TimeText.read(j, rate: f.comp.rate, length: k.duration) else { throw CommandError("“by” is a number of seconds, like 1.5 or -0.5, not \(Read.quoted(j)).") }
                 d = x
             } else { throw CommandError("Say how far: “by” (seconds) or “in” (the first second of the file to show).") }
             Timeline.slip(Set(along + [k.id]), by: d / k.speed, comp: f.comp.id, in: &p)
-            let now = p.comp(f.comp.id)?.clip(k.id)?.sourceIn ?? 0
-            if abs(now - k.sourceIn - d) > f.comp.frame { call.warn("There is no more of the file, so it moved by \(Show.seconds(now - k.sourceIn)) instead of \(Show.seconds(d)).") }
-            return ((k.id, along, k.sourceIn, f.comp.id, p), "Slip “\(k.name)”")
+            let now = p.comp(f.comp.id)?.clip(k.id).map { Edits.shown($0).from } ?? 0
+            if abs(now - from - d) > f.comp.frame { call.warn("There is no more of the file, so it moved by \(Show.seconds(now - from)) instead of \(Show.seconds(d)).") }
+            return ((k.id, along, from, f.comp.id, p), "Slip “\(k.name)”")
         }
         guard let k = p.comp(comp)?.clip(id) else { return CommandResult("Done.") }
-        return CommandResult("\(k.label) shows \(Show.span(k.sourceIn, k.sourceIn + k.sourceDuration)) of its file now (it started at \(Show.time(old)))\(Edits.with(along)).", data: data([id]))
+        let now = Edits.shown(k)
+        return CommandResult("\(k.label) shows \(now.isStill ? Show.time(now.from) : Show.span(now.from, now.to)) of its file now (it \(now.isStill ? "was" : "started at") \(Show.time(old)))\(Edits.with(along)).", data: data([id]))
     }
 
     // MARK: Lanes and groups

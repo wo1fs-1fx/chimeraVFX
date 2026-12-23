@@ -148,6 +148,22 @@ import VFXCore
         #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("m “Clip m” only gave its shape") })
     }
 
+    /// A picture and its sound get equally far, whatever is in the way of one of them, and also when both are named.
+    @Test func aNeighbourStopsBoth() throws {
+        for lane in [3.0, -1] {
+            let b = try film()
+            b.ok(["op": "move", "clip": "b", "lane": 3, "to": 4])
+            b.ok(["op": "trim", "clip": "b, s", "duration": 2])
+            b.ok(["op": "add_clip", "media": .string(lane > 0 ? Material.wall.path : Material.song.path), "at": 7, "duration": 1, "lane": .number(lane)])
+            let r = b.ok(["op": "set", "clip": "b", "set": ["duration": 4]])
+            try check(b, pairs: 1, "lane \(lane)")
+            #expect(try b.row(3).hasPrefix("b 4-7") && r.warnings.contains { $0.contains("b could only become 3 s long instead of 4 s: the next clip on lane \(Int(lane)) is in the way") }, "\(r.all)")
+            let before = try b.comp
+            #expect(b.ok(["op": "set", "clip": "b", "set": ["duration": 4]]).message.hasPrefix("Nothing was changed: b") && b.ok(["op": "trim", "clip": "b, s", "duration": 4]).message.hasPrefix("Nothing was changed: they stay"))
+            #expect(try b.comp == before)
+        }
+    }
+
     /// “keep” holds all of a title. What only begins after the stretch goes along with its picture, and a picture that is to be cut can't leave
     /// its sound whole.
     @Test func whatIsKeptStaysWhole() throws {

@@ -448,6 +448,21 @@ import Testing
         #expect(starts(p)["music"] == 0 && starts(p)["next"] == 8 && lanes(p)["music"] == -1 && lanes(p)["next"] == -2 && Invariants.faults(p) == [])
     }
 
+    /// A picture and its sound get equally far when an edge of both is dragged, whatever is in the way of one of them.
+    @Test func bothGetEquallyFar() {
+        let film = detached(magnetic: false)
+        for start in [true, false] {
+            var p = film
+            Timeline.trim(["c2", "a2"], atStart: start, to: start ? 2 : 10, comp: "main", in: &p)
+            #expect(p.comps[0].clips == film.comps[0].clips)
+        }
+        var p = film
+        p.comps[0].clips.removeAll { $0.id == "c3" }
+        p.comps[0].clips.append(Clip(id: "next", kind: .audio, lane: -1, start: 9, duration: 2))
+        Timeline.trim(["c2", "a2"], atStart: false, to: 11, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c2")?.end == 9 && p.comps[0].clip("a2")?.end == 9 && off(p) == 0 && Invariants.faults(p) == [])
+    }
+
     /// What is kept stays whole, with the clips it is linked to and what gives it its shape. What only begins after the range goes along with the
     /// pictures there.
     @Test func whatIsKeptStaysWhole() {

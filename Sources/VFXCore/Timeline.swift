@@ -842,10 +842,23 @@ public enum Timeline {
     public static func trim(_ ids: Set<ID>, atStart: Bool, to t: Double, ripple: Bool = false, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp) else { return }
         let list = c.clips.filter { ids.contains($0.id) }.sorted { $0.start > $1.start }, main = list.filter { c.magnetic && $0.lane == 0 }
-        if main.isEmpty, !ripple { for k in list { trim(k.id, atStart: atStart, to: t, comp: comp, in: &p) }; return }
+        if main.isEmpty, !ripple {
+            let ends = list.map { reach($0, among: list, atStart: atStart, to: t, ripple: false, c, p) }
+            for (k, to) in zip(list, ends) { trim(k.id, atStart: atStart, to: to, comp: comp, in: &p) }
+            return
+        }
         guard let lead = main.first ?? list.first else { return }
         trim(lead.id, with: Set(list.map(\.id)).subtracting(main.map(\.id)).subtracting([lead.id]), atStart: atStart, to: t, ripple: ripple, comp: comp, in: &p)
         for k in main.dropFirst() { trim(k.id, atStart: atStart, to: t, comp: comp, in: &p) }
+    }
+
+    /// Where an edge of a clip comes to when it is dragged to a time together with others. A picture and its sound go equally far: what stops one
+    /// of them stops both.
+    private static func reach(_ k: Clip, among all: [Clip], atStart: Bool, to t: Double, ripple: Bool, _ c: Comp, _ p: Project) -> Double {
+        func edge(_ x: Clip) -> Double { atStart ? x.start : x.end }
+        let own = all.filter { $0.id == k.id || inStep($0, k) && abs(edge($0) - edge(k)) < c.frame * 0.51 }.map { trimLimits($0, atStart: atStart, ripple: ripple, comp: c, in: p) }
+        let lo = own.map(\.lowerBound).max() ?? -.infinity, hi = own.map(\.upperBound).min() ?? .infinity
+        return c.snapToFrame(t.clamped(lo, max(lo, hi)))
     }
 
     private static func trim(_ id: ID, with others: Set<ID>, atStart: Bool, to t: Double, ripple: Bool, comp: ID, in p: inout Project) {
@@ -854,10 +867,7 @@ public enum Timeline {
         // What belongs together with a clip of the magnetic lane can't leave it, so there the start itself moves.
         let held = atStart && c.magnetic && list.contains(where: row.holds)
         let follows = main || (ripple && !held)
-        func edge(_ x: Clip) -> Double {
-            let l = trimLimits(x, atStart: atStart, ripple: follows, comp: c, in: p)
-            return c.snapToFrame(t.clamped(l.lowerBound, l.upperBound))
-        }
+        func edge(_ x: Clip) -> Double { reach(x, among: list, atStart: atStart, to: t, ripple: follows, c, p) }
         let at = edge(k), longer = atStart ? k.start - at : at - k.end
         let new = list.map { x in
             // (Nothing can start before 0 when it goes along with the first clip. And a frame of it always stays.)
@@ -962,9 +972,8 @@ public enum Timeline {
         guard let c = p.comp(comp) else { return }
         var by = d
         for k in c.clips where ids.contains(k.id) && k.kind.hasSourceTime {
-            let len = sourceLength(k, in: p) ?? .infinity, curve = k.props["timeRemap"]?.keys.map(\.v.number) ?? []
-            let lo = curve.min() ?? k.sourceIn, hi = curve.max() ?? (k.sourceIn + k.sourceDuration)
-            by = by.clamped(min(0, -lo / k.speed), max(0, (len - hi) / k.speed))
+            let len = sourceLength(k, in: p) ?? .infinity, seen = k.sourceSeen
+            by = by.clamped(min(0, -seen.lowerBound / k.speed), max(0, (len - seen.upperBound) / k.speed))
         }
         p.edit(comp) { c in
             for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].kind.hasSourceTime {
