@@ -62,6 +62,8 @@ import VFXCore
         // The transition that is named, and no other.
         b.ok(["op": "add_transition", "clip": "street", "transition": "crossfade"])
         b.no(["op": "remove_transition", "clip": "street", "transition": "wipe"], "has Cross Dissolve and no Wipe")
+        b.ok(["op": "remove_transition", "clip": "street", "transition": "none"])
+        b.ok(["op": "undo"])
         b.ok(["op": "remove_transition", "clip": "street", "transition": "crossfade"])
         #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil } && left(b) == all)
     }
@@ -84,6 +86,68 @@ import VFXCore
         b.no(["op": "trim", "clip": "all", "end": 0])
         b.no(["op": "delete_range", "from": 0, "to": "end"], "all there is", "delete_clips")
         #expect(try left(b) == all)
+    }
+
+    /// A call of delete_clips and what is there after it; undone again.
+    private func after(_ call: JSON, _ b: Bench) throws -> Set<String> {
+        b.ok(.object((call.object ?? [:]).merging(["op": "delete_clips"]) { a, _ in a }))
+        let l = Set(try left(b))
+        b.ok(["op": "undo"])
+        return l
+    }
+
+    /// Titles are called “Not Without You” and “Keep Out”, and those are names and no exceptions.
+    @Test func namesWithSmallWordsInThem() throws {
+        let b = try film(words: false, song: false), names = ["Not Without You", "Keep Out", "Salt and Pepper", "Salt", "Tom & Jerry", "Tomorrow", "Notes", "Weekend"]
+        for (i, n) in names.enumerated() { b.ok(["op": "add_text", "text": .string(n), "at": .number(Double(i)), "duration": 1]) }
+        let all = Set(try left(b)), some: [(JSON, Set<String>)] = [
+            ("Not Without You, Keep Out", ["Not Without You", "Keep Out"]), ("Not Without You and Keep Out", ["Not Without You", "Keep Out"]), ("Salt & Pepper", ["Salt and Pepper"]), ("Tom and Jerry", ["Tom & Jerry"]),
+            ("Salt and Notes", ["Salt", "Notes"]), ("the week", ["Weekend"]), (["all", "except beach"], all.subtracting(["beach"])), ("texts but not Salt", Set(names).subtracting(["Salt"])), ("all without the texts", ["beach", "street"]),
+        ]
+        for (clip, gone) in some { #expect(try after(["clip": clip], b) == all.subtracting(gone), "\(clip.string())") }
+        // “end” is a piece of “Weekend”, and “Tom” one of “Tomorrow”: nothing is deleted for that.
+        for clip: JSON in ["the end", "end", "Not without Notes", "Mor and Weekend", "all but one", ["all", "-beach"], "clips"] { b.no(["op": "delete_clips", "clip": clip], "There is no clip") }
+        #expect(try Set(left(b)) == all)
+    }
+
+    /// A name that several clips have, and “last”, can mean one clip or another.
+    @Test func whichOneGoes() throws {
+        let b = try film(), song = try #require(try b.comp.clips.first { $0.kind == .audio }).id, street = try id("street", b), all = Set(try left(b))
+        for w in ["last", "the last clip"] { b.no(["op": "delete_clips", "clip": .string(w)], #"delete_clips {"project": "trip", "clip": "\#(song)"}"#, #"delete_clips {"project": "trip", "clip": "\#(street)"}"#) }
+        b.no(["op": "delete_clips", "clip": "all but the last"], "“last” can be")
+        b.no(["op": "delete_clips", "clip": "text"], "fits 2 clips", "For all of them: delete_clips")
+        #expect(try after(["clip": "all texts"], b) == all.subtracting(["Hello", "World"]))
+        // The sound of a video on a lane of its own is no music.
+        b.ok(["op": "detach_audio", "clip": "beach"])
+        b.ok(["op": "delete_clips", "clip": "music"])
+        #expect(try b.comp.clips.filter { $0.kind == .audio }.map(\.name) == ["beach"])
+    }
+
+    /// Beside a stretch of time everything else was lost, and all lanes were cut.
+    @Test func whatStandsBesideAStretch() throws {
+        let b = try film(), all = Set(try left(b)), song = try #require(all.first { $0.contains("song") })
+        for call: JSON in [["from": 2, "to": 4, "keep": "music"], ["clip": "all", "from": 2, "to": 4, "except": .string(song)]] {
+            b.ok(.object((call.object ?? [:]).merging(["op": "delete_clips"]) { a, _ in a }))
+            #expect(try b.comp.clips.filter { $0.kind == .audio }.map(\.duration) == [9] && b.row().hasPrefix("\(id("beach", b)) 0-2"), "\(call.string())")
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "trim", "clip": "all", "end": 8, "except": .string(song)])
+        #expect(try b.comp.clips.filter { $0.kind == .audio }.map(\.duration) == [9])
+        b.ok(["op": "undo"])
+        // With a kind or a name they are whole clips, and those that lie in it.
+        #expect(try after(["from": 1, "to": 4, "text": "Hello"], b) == all.subtracting(["Hello"]))
+        let r = b.no(["op": "delete_clips", "clip": "all", "type": "text", "from": 0, "to": 5], "Only", "lies in that time")
+        #expect(!r.all.contains("is gone"), "\(r.all)")
+        b.no(["op": "delete_clips", "clip": "beach", "at": "0:02", "duration": 2], #"delete_range {"from": 2, "to": 4}"#)
+        b.no(["op": "delete_clips", "clip": "Hello", "from": 5, "to": 6], "Nothing of it is in")
+        // Names say it without “clip”, and a moment says which of several.
+        #expect(try after(["name": "Hello", "type": "clip"], b) == all.subtracting(["Hello"]))
+        #expect(try after(["clip": "texts", "at": 7], b) == all.subtracting(["World"]))
+        // What can only be a remark is none of it; "effects": true can mean that only those are to go.
+        #expect(try after(["clip": "beach", "confirm": 1, "reasoning": "too long", "except": []], b) == all.subtracting(["beach"]))
+        b.no(["op": "delete_clips", "clip": "beach", "effects": true], "Nothing was changed")
+        b.no(["op": "delete_clips", "clip": "all", "keep": true], "the clips that are to stay")
+        #expect(try Set(left(b)) == all)
     }
 
     // MARK: Undo in a batch
@@ -152,6 +216,23 @@ import VFXCore
         #expect(r.warnings.contains { $0.contains("goes on 2 s after the last picture") && $0.contains(#""set": {"duration": 2"#) }, "\(r.all)")
     }
 
+    /// A copy of the song after it: under the pictures it would have been heard twice. And one that went along with the first picture belongs at the start.
+    @Test func aSongAfterThePictures() throws {
+        let b = try film(words: false), song = try #require(try b.comp.clips.first { $0.kind == .audio }).id
+        let r = b.ok(["op": "duplicate", "clip": .string(song)])
+        #expect(r.warnings.contains { $0.contains("plays the same under the pictures already") && $0.contains(#"delete_clips {"clip": "\#(r.clip)"}"#) }, "\(r.all)")
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "move", "clip": "street", "before": "beach"]).warnings.contains { $0.contains(#"from the start: move {"clip": "\#(song)", "to": 0}"#) })
+        b.no(["op": "add_text", "text": "Bye", "at": "-2"], #"write "end-2""#)
+    }
+
+    /// Without a clip the example names one that has what is to be set.
+    @Test func theExampleFitsWhatIsSet() throws {
+        let b = try film(song: false), hello = try id("Hello", b)
+        b.no(["op": "set_text", "text": "Bye"], #""clip": "\#(hello)""#, #""text":"Bye""#)
+        b.no(["op": "set", "set": ["volume": 40]], #""clip": "\#(try id("beach", b))""#)
+    }
+
     // MARK: Where things are
 
     @Test func inTheOrderOfAList() throws {
@@ -161,6 +242,12 @@ import VFXCore
         let r = b.ok(["op": "reorder_clips", "order": ["c5", "c4", "c3", "c2", "c1"]])
         #expect(try b.row() == "c5 0-2, c4 2-4, c3 4-6, c2 6-8, c1 8-10" && r.warnings.isEmpty, "\(r.all)")
         #expect(b.ok(["op": "move", "clips": ["c5", "c4", "c3", "c2", "c1"], "to": 0]).message.contains("Nothing moved"))
+        // What is locked keeps its place, and a place in a list that nobody knows is asked for.
+        b.ok(["op": "set", "clip": "c4", "set": ["locked": true]])
+        b.no(["op": "reorder_clips", "order": ["c1", "c2", "c3", "c4", "c5"]], "c4", "is locked")
+        #expect(b.ok(["op": "reorder_clips", "order": ["c5", "c4", "c2", "c3", "c1"]]).warnings.isEmpty)
+        b.no(["op": "move", "clip": ["c1", "c5"], "index": 0], "Say where")
+        #expect(try b.row() == "c5 0-2, c4 2-4, c2 4-6, c3 6-8, c1 8-10")
         // The main lane has no gaps, so all of it can't start later. The song alone went, out of step.
         let f = try film(), before = try f.project
         f.no(["op": "move", "clip": "all", "to": 2], "Nothing moved", "add_solid")
@@ -237,7 +324,7 @@ import VFXCore
         let b = try film(words: false, song: false)
         let k = try b.clip(b.ok(["op": "add_generator", "generator": "red to blue"]).clip), e = try #require(k.effects.first)
         #expect(e.type == "gradient" && e.params["color1"]?.value.color == RGBA(hex: 0xFF0000) && e.params["color2"]?.value.color == RGBA(hex: 0x0000FF))
-        #expect(!b.run(["op": "add_generator", "generator": "sunset colors"]).all.contains("apply_look"))
+        for w in ["sunset colors", "sunset"] { #expect(!b.run(["op": "add_generator", "generator": .string(w)]).all.contains("apply_look")) }
     }
 
     // MARK: Transitions and beats
