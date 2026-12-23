@@ -1,5 +1,6 @@
 import Foundation
 import os
+import VFXCore
 
 /// The folder an export works in, next to the place where its file will be: “Trip.mp4.4711-a3f0.unfinished”. The name says for which file it
 /// is and which program works in it, so what one leaves behind that was killed in the middle is known, and cleared away the next time.
@@ -93,9 +94,9 @@ extension Exporter {
     }
 
     /// Writes a single picture and says where it is. One that was written here and is as it was then is replaced: who looks at a moment again and
-    /// again wants only the newest. Anything else that is there stays.
-    public static func picture(_ url: URL, _ write: (URL) throws -> Void) throws -> URL {
-        let u = freeName(url) { seal(of: $0) == seal(for: $0) }
+    /// again wants only the newest. Anything else that is there stays, and so does one that has to be kept (`keep`).
+    public static func picture(_ url: URL, keep: (URL) -> Bool, _ write: (URL) throws -> Void) throws -> URL {
+        let u = freeName(url) { seal(of: $0) == seal(for: $0) && !keep($0) }
         try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
         try write(u)
         if let s = seal(for: u) { setxattr(u.path, mark, s, s.utf8.count, 0, 0) }
@@ -113,4 +114,25 @@ extension Exporter {
 
     /// A file that was made for a project and isn't in it yet goes away, too. `isLoose` ends when it is about to get in.
     public static func note(_ copy: URL, isLoose: Bool) { Workshop.note(copy, isLoose: isLoose) }
+}
+
+/// What is gone once something is written to a place: the file that is there now, or the frames of an earlier export. (Any other folder keeps what it has.)
+/// Files are compared and not their names: the disk doesn't tell large letters from small ones, and links lead to the same file.
+public struct Replaced {
+    private let files: [(url: URL, mark: FileMark)]
+
+    public init(_ url: URL) {
+        let all = !ExportTarget.isFolder(url) ? [url] : ExportTarget.holdsOnlyFrames(url) ? (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? [] : []
+        files = all.compactMap { u in FileMark(u).map { (u, $0) } }
+    }
+    public var isEmpty: Bool { files.isEmpty }
+
+    /// Whether a file of a project is among them: one that it uses where it lies, or one that it was given and has a copy of.
+    public func contains(_ m: MediaItem, of project: ID) -> Bool {
+        guard let own = Places.file(m, project: project), let mark = FileMark(own) else { return false }
+        if files.contains(where: { $0.mark == mark }) { return true }
+        guard m.path.hasPrefix("asset:") else { return false }
+        let from = Places.origins(of: own).compactMap { FileMark(URL(fileURLWithPath: $0)) }
+        return files.contains { from.contains($0.mark) || $0.mark.size == mark.size && FileManager.default.contentsEqual(atPath: $0.url.path, andPath: own.path) }
+    }
 }

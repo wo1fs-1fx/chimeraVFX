@@ -72,12 +72,12 @@ struct ExportTarget {
         CommandError("Can't write to the folder \(folder.path). Choose another one, such as ~/Movies, or allow it: in the Finder's Get Info window for the folder, or under System Settings > Privacy & Security > Files and Folders.")
     }
 
-    private static func isFolder(_ u: URL) -> Bool {
+    static func isFolder(_ u: URL) -> Bool {
         var d: ObjCBool = false
         return FileManager.default.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue
     }
 
-    private static func holdsOnlyFrames(_ u: URL) -> Bool {
+    static func holdsOnlyFrames(_ u: URL) -> Bool {
         guard let all = try? FileManager.default.contentsOfDirectory(atPath: u.path) else { return false }
         let start = u.lastPathComponent + "_"
         return all.allSatisfy { f in f == ".DS_Store" || (f.hasPrefix(start) && f.hasSuffix(".png") && f.dropFirst(start.count).dropLast(4).allSatisfy(\.isNumber)) }
@@ -102,12 +102,6 @@ struct ExportTarget {
 
     /// How large it is before it goes to its place.
     var written: Int { ((try? FileManager.default.attributesOfItem(atPath: temp.path))?[.size] as? Int) ?? 0 }
-
-    /// True when a file would be gone once this export is in its place.
-    func replaces(_ file: URL) -> Bool {
-        let a = file.resolvingSymlinksInPath().path, b = final.resolvingSymlinksInPath().path
-        return a == b || a.hasPrefix(b + "/")
-    }
 
     /// Puts the finished file in its place, over an older one of the same name.
     func finish() throws {

@@ -177,7 +177,7 @@ enum Output {
         var url = try file(path, "png", call)
         if !["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("png") }
         let i = try picture(), wanted = url.lastPathComponent
-        url = try Exporter.picture(url) { try RenderEngine.write(i, to: $0) }
+        url = try Exporter.picture(url, keep: { (try? used($0, call)) != nil }) { try RenderEngine.write(i, to: $0) }
         if url.lastPathComponent != wanted { call.warn("There already is a “\(wanted)”, so this one is “\(url.lastPathComponent)”.") }
         return url
     }
@@ -255,8 +255,13 @@ enum Output {
         var folder: ObjCBool = false
         if path.hasSuffix("/") || FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) && folder.boolValue && ending != "" { u = u.appendingPathComponent(Slug.make(try call.project().name)) }
         if u.pathExtension.isEmpty, !ending.isEmpty { u = u.appendingPathExtension(ending) }
-        guard try !call.project().media.contains(where: { $0.path == u.path }) else { throw CommandError("“\(u.lastPathComponent)” is used in this project, so nothing is written over it. Take another name.") }
         return u
+    }
+
+    /// Whose file it is that is there, when it is one that somebody gave: nothing is ever written over those.
+    private static func used(_ u: URL, _ call: Call) throws -> String? {
+        let p = try call.project()
+        return call.engine.host.store.user(of: u, now: p).map { "“\(u.lastPathComponent)” is used in \($0.id == p.id ? "this project" : "the project “\($0.name)”")" }
     }
 
     private static let formats: [String: ExportSettings.Format] = ["mp4": .h264, "hevc": .hevc, "prores": .prores422, "prores4444": .prores4444, "gif": .gif, "png": .png, "m4a": .m4a, "wav": .wav]
@@ -333,9 +338,12 @@ enum Output {
 
     /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
     private static func free(_ url: URL, named: Bool, _ call: Call) throws -> URL {
-        if try call.flag("overwrite") ?? false, FileManager.default.fileExists(atPath: url.path) { return url }
-        let free = Exporter.freeName(url)
-        if free != url, named { call.warn("There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }
+        let free = Exporter.freeName(url), isThere = FileManager.default.fileExists(atPath: url.path), used = isThere ? try used(url, call) : nil
+        if try call.flag("overwrite") ?? false, isThere {
+            guard let used else { return url }
+            throw CommandError("\(used), so nothing is written over it. Take another name: \(call.again(["file": .string(free.path), "overwrite": .null])).")
+        }
+        if free != url, named { call.warn(used.map { "\($0), so this one is “\(free.lastPathComponent)”." } ?? "There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }
         return free
     }
 

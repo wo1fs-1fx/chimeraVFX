@@ -100,6 +100,7 @@ enum Media {
             let u = URL(fileURLWithPath: p)
             let new = try MediaProbe.convert(u, to: folder) { call.progress((Double(i) + $0) / Double(odd.count), "Converting \(u.lastPathComponent)"); return true }
             Exporter.note(new, isLoose: true)
+            Places.note(new, from: u)
             made.append(new)
             call.copies.add(new, project, isNew: true)
             call.warn("“\(u.lastPathComponent)” was converted: the project uses a copy in its own folder.")

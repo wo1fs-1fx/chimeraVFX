@@ -119,6 +119,30 @@ import VFXRender
         let more = b.folder.appendingPathComponent("a trip.srt")
         #expect(b.ok(["op": "export_video", "file": .string(more.absoluteString)]).message.contains(more.path) && FileManager.default.fileExists(atPath: more.path))
     }
+
+    /// A film that was brought in is never written over: not with another ending or in capitals, not from another project, and not where the project has a copy of it.
+    @Test func whatWasGivenIsNeverWrittenOver() throws {
+        let b = try Bench.trip(width: 64, height: 36), fm = FileManager.default, passing = fm.temporaryDirectory.appendingPathComponent("given-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: passing) }
+        try b.store.create(Project(id: "other", name: "Other", width: 64, height: 36, fps: 30))
+        for p in ["trip", "other"] { b.ok(["op": "add_solid", "project": .string(p), "color": "teal", "duration": 0.2]) }
+        for folder in [passing, b.folder] {
+            func place(_ name: String) -> JSON { .string(folder.appendingPathComponent(name).path) }
+            for (op, name) in [("export_video", "film.mp4"), ("render_frame", "still.png")] { b.ok(["op": .string(op), "file": place(name)]); b.ok(["op": "add_clip", "media": place(name), "duration": 0.2]) }
+            let film = try Data(contentsOf: folder.appendingPathComponent("film.mp4")), still = try Data(contentsOf: folder.appendingPathComponent("still.png"))
+            for name in ["film.mp4", "film.avi", "FILM.MP4", "film"] {
+                b.no(["op": "export_video", "file": place(name), "overwrite": true], "is used in this project, so nothing is written over it. Take another name: export_video {\"project\": \"trip\", \"file\": \"\(folder.path)/")
+                b.no(["op": "export_video", "project": "other", "file": place(name), "overwrite": true], "is used in the project “Trip”")
+            }
+            #expect(throws: CommandError.self) { try Exporter.export(b.project, to: folder.appendingPathComponent("Film.mp4"), ExportSettings(), media: MediaPool(), sound: Mixer(), subjects: nil) }
+            let r = b.ok(["op": "export_video", "file": place("film.mp4")])
+            #expect(r.warnings == ["“film.mp4” is used in this project, so this one is “film 2.mp4”."], "\(r.all)")
+            // What nobody brought in is replaced when that is asked for.
+            #expect(b.ok(["op": "export_video", "file": place("film 2.mp4"), "overwrite": true]).message.contains("/film 2.mp4 ("))
+            for p in ["trip", "other"] { #expect(!b.ok(["op": "render_frame", "project": .string(p), "file": place("Still.png")]).message.contains("Still.png")) }
+            #expect(try Data(contentsOf: folder.appendingPathComponent("film.mp4")) == film && Data(contentsOf: folder.appendingPathComponent("still.png")) == still)
+        }
+    }
 }
 
 /// How words are understood when they aren't quite right.
