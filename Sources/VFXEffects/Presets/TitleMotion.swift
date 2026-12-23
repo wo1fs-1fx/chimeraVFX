@@ -23,7 +23,7 @@ enum TitleMotion {
 
     private static let slam: TitlePreset = .make(
         "wordSlam", "Word Slam", .kinetic, "One word at a time hits the frame, as large as it fits, each one pushed out by the next.",
-        tags: ["type", "impact", "trailer", "fast", "hype", "beat"], [("Text", "Less talk more clay")], duration: 3, least: 1.4) { b in
+        tags: ["type", "impact", "trailer", "fast", "hype", "beat", "sport", "workout"], [("Text", "Less talk more clay")], duration: 3, least: 1.4) { b in
         let parts = Board.parts(b.says(0) ?? "", Int((b.duration / 0.12).clamped(1, 6))), t = beats(parts, b.duration)
         var first: Int?
         for (n, word) in parts.enumerated() {
@@ -97,7 +97,7 @@ enum TitleMotion {
 
     private static let stack: TitlePreset = .make(
         "stackedLines", "Stacked Lines", .kinetic, "Every line as wide as the others, so short words get huge. They shoot in from both sides. Line breaks you type are kept.",
-        tags: ["type", "poster", "justified", "block", "bold", "stack"], [("Text", "Do it once more with feeling")], duration: 4) { b in
+        tags: ["type", "poster", "justified", "block", "bold", "stack", "festival", "concert"], [("Text", "Do it once more with feeling")], duration: 4) { b in
         guard let text = b.says(0) else { return }
         let face = Face(900, width: 92, tracking: -1.5, leading: 100, upper: true), words = Letter.words(in: text).count, typed = text.split(separator: "\n").count
         let gap: Double = 22 * b.u, high: Double = b.h * (b.tall ? 0.62 : 0.76)

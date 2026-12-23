@@ -202,6 +202,8 @@
   {"kind": "empty", "sent": {"name": "delete_range", "arguments": {"project": "trip", "from": 1, "to": 2, "keep": []}}, "means": {"name": "delete_range", "arguments": {"project": "trip", "from": "1", "to": "2"}}, "why": "Nothing that has to stay is another matter"},
   {"kind": "empty", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c1", "effect": [""]}}, "refused": true, "says": ["which effect"]},
   {"kind": "empty", "sent": {"name": "apply_look", "arguments": {"project": "trip", "clip": "c1", "look": {}}}, "refused": true, "says": ["which “look”"]},
+  {"kind": "empty", "sent": {"name": "add_title", "arguments": {"project": "trip", "title": "Big Headline", "texts": ["<your words>"]}}, "refused": true, "says": ["“<your words>” only stands for what it should say"], "why": "An example, copied as it stands"},
+  {"kind": "empty", "sent": {"name": "import_media", "arguments": {"project": "trip", "files": ["<path of a video>"]}}, "refused": true, "says": ["“<path of a video>” only stands for a path"], "why": "The same with a path. An example that looks like a real one, /path/to/video.mp4, is copied more often"},
   {"kind": "made up", "sent": {"name": "import_media", "arguments": {"project": "trip", "files": ["/clips/holiday.mp4"]}}, "refused": true, "says": ["There is no file or folder at", "there are beach.mov, song.wav, street.mov, sunset.jpg, tower.png"], "why": "What is there is told"},
   {"kind": "made up", "sent": {"name": "import_media", "arguments": {"project": "trip", "files": ["/clips/chrome_title.png"]}}, "refused": true, "says": ["add_title {\"title\": \"Chrome Y2K\""], "why": "What the file should have been can be made without one"},
   {"kind": "made up", "sent": {"name": "import_media", "arguments": {"project": "trip", "files": ["/clips/film_grain_overlay.mov"]}}, "refused": true, "says": ["\"effect\": \"filmGrain\""]},
@@ -320,6 +322,12 @@
     {"sent": {"name": "delete_project", "arguments": {}}, "refused": true},
     {"sent": {"name": "delete_project", "arguments": {"project": "trip"}}}
   ], "means": [{"name": "delete_project", "arguments": {"project": "trip"}}]},
+  {"about": "A list says how one of its things is used, and says it again when it is asked for again. Told that it was finished, a model listed the titles nineteen times", "calls": [
+    {"sent": {"name": "read_project", "arguments": {"project": "trip"}}},
+    {"sent": {"name": "list_titles", "arguments": {}}, "says": ["Clean Title", "Use one: add_title {\"project\": \"trip\""]},
+    {"sent": {"name": "list_titles", "arguments": {}}, "says": ["Take one of them and use it: add_title"], "saysNot": ["finished"]},
+    {"sent": {"name": "list_titles", "arguments": {"query": "birthday"}}, "says": ["Big Headline", "Use one: add_title"]}
+  ], "means": []},
   {"about": "The project is made again and again: the same one comes back in the same words, and then the next step", "on": "nothing", "calls": [
     {"sent": {"name": "create_project", "arguments": {"name": "Dreams"}}},
     {"sent": {"name": "create_project", "arguments": {"name": "Dreams"}}, "same": true},

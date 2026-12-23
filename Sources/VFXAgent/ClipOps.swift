@@ -588,6 +588,7 @@ public enum Adding {
     static func text(_ call: Call) throws -> CommandResult {
         let words = (try call.text("text") ?? "").replacingOccurrences(of: "\\n", with: "\n")
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
+        try Missing.words([words])
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
         if let (k, same) = try there(words, more, call) {
@@ -915,6 +916,7 @@ public enum Adding {
             if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else { odd.append("“\(r.name)”") }
         }
         if !odd.isEmpty { call.warn("add_title doesn't take \(Read.list(odd, "or")), so \(odd.count == 1 ? "it was" : "they were") ignored. The fields of “\(t.name)”: \(t.fields.map(\.name).joined(separator: ", ")).") }
+        try Missing.words(out)
         // Some say something sensible without being told: 3, 2, 1, Go! A bar needs no words.
         if out.allSatisfy(\.isEmpty), let own = ["countdownNumber": t.fields.map(\.example), "followButton": t.fields.map(\.example), "progressBar": [" "]][t.id] { return own }
         if out.allSatisfy(\.isEmpty) { throw CommandError("What should it say? “\(t.name)” has the \(t.fields.count == 1 ? "field" : "fields") \(Read.list(t.fields.map(\.name))). Put your own words in this order: \(Show.call("add_title", ["project": call.found.map { .string($0) } ?? .null, "title": .string(t.name), "texts": .list(t.fields.map { "<\($0.name)>" }), "at": call["at"] ?? .null])).") }

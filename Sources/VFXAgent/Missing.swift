@@ -146,6 +146,12 @@ enum Missing {
     /// told first about a background they make one instead of the person's clips.
     static let files = "Send the full paths you were given, never one that is made up. If the person speaks of files and gave no paths, ask for them. If the job needs no files, leave this out: add_generator makes a background, add_title shows words."
 
+    /// The same for what a title says: "<your words>", as our examples write it. (A tag like "<h1>" may well be what it is to say.)
+    static func words(_ list: [String]) throws {
+        guard let s = list.first(where: { $0.range(of: #"^\s*<\p{L}[\p{L}'’]*( [\p{L}'’]+)+>\s*$"#, options: .regularExpression) != nil }) else { return }
+        throw CommandError("“\(s.trimmingCharacters(in: .whitespacesAndNewlines))” only stands for what it should say. Send the words themselves.")
+    }
+
     /// What is said to "<path of a video>", as our examples write it, and to "/path/to/video.mp4", as others do.
     static func stands(_ path: String) -> String? {
         let s = path.trimmingCharacters(in: .whitespaces)

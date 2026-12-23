@@ -50,6 +50,19 @@ struct Echo {
     /// picture already, 3 times without that line, rarely when they come last. (Tried out with a model of two billion parameters.)
     private static let end = "You are finished when the video is as it was asked for: then don't call a tool, but say what you did. export_video writes the file, if one is wanted."
 
+    /// How the last line of a list begins: the call that uses what is on it.
+    static let use = "Use one: "
+    private static let take = "Take one of them and use it: "
+
+    /// The project of the conversation in that call, which the command itself doesn't know.
+    func home(_ text: String) -> String {
+        guard let project else { return text }
+        return [Echo.use, Echo.take].reduce(text) { text, line in
+            guard let l = text.range(of: line, options: .backwards), let b = text[l.upperBound...].firstIndex(of: "{"), !text[l.upperBound..<b].contains(where: \.isNewline) else { return text }
+            return "\(text[...b])\"project\": \(JSON.string(project).string()), \(text[text.index(after: b)...])"
+        }
+    }
+
     /// Looks at an answer before it goes out. `read` tells what there is in a project.
     mutating func hear(_ op: Op, _ args: [String: JSON], _ r: CommandResult, at moment: Date = Date(), read: (ID) -> CommandResult) -> CommandResult {
         calls += 1
@@ -121,8 +134,10 @@ struct Echo {
                 out.warnings = []
                 return out
             }
-            let on = [.effects, .transitions, .motion].contains(op.group) && op.use == .none ? "Take one of them and use it: add_effect, add_transition or apply_motion with its id."
-                : empty ? now?.data["next"]?.text ?? Echo.end : Echo.end
+            // (After a list the video is anything but finished. Told so, a model listed the titles nineteen times.)
+            let call = r.message.range(of: "\n\(Echo.use)", options: .backwards).map { Echo.take + r.message[$0.upperBound...] }
+            let on = call ?? ([.effects, .transitions, .motion].contains(op.group) && op.use == .none ? "Take one of them and use it: add_effect, add_transition or apply_motion with its id."
+                : empty ? now?.data["next"]?.text ?? Echo.end : Echo.end)
             // (Only what can be known here is said: somebody else may have changed something that isn't in this answer.)
             let seen = out.picture == nil ? "" : "\nThe picture is the one you have already."
             out.picture = nil

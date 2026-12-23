@@ -9,7 +9,7 @@ enum TitleScreens {
 
     private static let clean: TitlePreset = .make(
         "cleanTitle", "Clean Title", .title, "A bold line with a quiet one below, in the middle of the frame. It suits nearly everything.",
-        tags: ["center", "simple", "minimal", "intro", "opener", "subtitle"], [("Title", "Made by Hand"), ("Subtitle", "A short film about paper")]) { b in
+        tags: ["center", "simple", "minimal", "intro", "opener", "subtitle", "tutorial", "how to", "school", "holiday"], [("Title", "Made by Hand"), ("Subtitle", "A short film about paper")]) { b in
         let a = b.fit(0, Face(700, tracking: -1.5, leading: 100), 140, lines: 2), c = b.fit(1, Face(500, tracking: 0.5, leading: 130), 52, room: b.inner * 0.86, lines: 2)
         let y = b.stack([a, c], gaps: [58])
         b.type("Title", a, y: y[0], free: true, until: 0.12, in: .type(.words(0, 0.34, own: 0.95, gap: 0.09) { $0.blur = 0.07 }), out: .type(.words(0, -0.2, own: 0.4, gap: 0.03) { $0.ease = "easeOut" }))
@@ -18,14 +18,14 @@ enum TitleScreens {
 
     private static let headline: TitlePreset = .make(
         "bigHeadline", "Big Headline", .title, "Heavy capitals that fill the frame, word by word. For statements and openers.",
-        tags: ["bold", "huge", "uppercase", "poster", "intro", "impact"], [("Headline", "Nothing is ever finished")]) { b in
+        tags: ["bold", "huge", "uppercase", "poster", "intro", "impact", "birthday", "party", "celebration", "new year", "announcement", "sale"], [("Headline", "Nothing is ever finished")]) { b in
         let a = b.fit(0, Face(900, width: 108, tracking: -2.5, leading: 90, upper: true), 250, room: b.inner * 1.03, lines: b.tall ? 5 : 3, height: b.h * (b.tall ? 0.6 : 0.74), least: 0.3)
         b.type("Headline", a, y: 0, free: true, in: .type(.words(0, 0.75, own: 0.75, gap: 0.08)), out: .type(.words(0, 0.5, own: 0.4, gap: 0.035) { $0.ease = "easeOut" }))
     }
 
     private static let elegant: TitlePreset = .make(
         "elegantTitle", "Thin and Wide", .title, "Light capitals with a lot of air between them and an italic line below. For weddings, portraits, fashion and calm films.",
-        tags: ["thin", "wide", "tracking", "elegant", "luxury", "wedding", "serif"], [("Title", "First Light"), ("Subtitle", "Spring collection")], duration: 5, least: 3) { b in
+        tags: ["thin", "wide", "tracking", "elegant", "luxury", "wedding", "serif", "love", "romantic", "anniversary", "beauty"], [("Title", "First Light"), ("Subtitle", "Spring collection")], duration: 5, least: 3) { b in
         let a = b.fit(0, Face(320, tracking: 34, leading: 150, upper: true), 92, lines: 2), c = b.fit(1, Face("Baskerville", 600, italic: true, leading: 125), 60, lines: 2)
         let y = b.stack([a, a == nil || c == nil ? nil : Copy(text: "", face: Face(400), size: 1, room: 1, lines: [0], capital: 2 * b.u), c], gaps: [62, 54])
         b.type("Title", a, y: y[0], free: true, until: 0.15, in: .move("trackingClose", 2), out: .move("trackingOpen", 0.9))
@@ -38,7 +38,7 @@ enum TitleScreens {
 
     private static let splitLine: TitlePreset = .make(
         "splitLine", "Line Reveal", .title, "A line grows out of the middle; the title rises out of it and the subtitle sinks out of it.",
-        tags: ["line", "mask", "matte", "reveal", "corporate", "clean"], [("Title", "The Workshop"), ("Subtitle", "Season two")]) { b in
+        tags: ["line", "mask", "matte", "reveal", "corporate", "clean", "business", "product"], [("Title", "The Workshop"), ("Subtitle", "Season two")]) { b in
         let a = b.fit(0, Face(800, tracking: -1, leading: 98), 124, lines: 2), c = b.fit(1, Face(500, tracking: 1, leading: 125), 52, lines: 2)
         let gap = 34 * b.u, line = 6 * b.u, up = (a?.height ?? 0) + 2 * gap, down = (c?.height ?? 0) + 2 * gap
         let y = c == nil ? up / 2 - gap : (a == nil ? gap - down / 2 : (up - down) / 2)
@@ -57,7 +57,7 @@ enum TitleScreens {
 
     private static let boxed: TitlePreset = .make(
         "boxedTitle", "Boxed Title", .title, "An outline draws itself around the title, with a small label on its edge.",
-        tags: ["frame", "border", "outline", "event", "label"], [("Title", "Open House"), ("Label", "Saturday, 4 PM")]) { b in
+        tags: ["frame", "border", "outline", "event", "label", "invitation", "product"], [("Title", "Open House"), ("Label", "Saturday, 4 PM")]) { b in
         let a = b.fit(0, Face(800, tracking: 2, leading: 104, upper: true), 112, room: b.inner - 180 * b.u, lines: 3), c = b.fit(1, Face(700, tracking: 4, leading: 120, upper: true), 32, room: b.inner * 0.7, lines: 2)
         // Without a title there is nothing to put a frame around, and the label stands alone.
         var edge = 0.0
@@ -74,7 +74,7 @@ enum TitleScreens {
 
     private static let outline: TitlePreset = .make(
         "outlineStack", "Outline Stack", .title, "The same words three times: hollow, solid, hollow. The copies slide out from behind the middle one.",
-        tags: ["hollow", "stack", "repeat", "echo", "sport", "poster"], [("Title", "On the Road")]) { b in
+        tags: ["hollow", "stack", "repeat", "echo", "sport", "poster", "workout", "dance"], [("Title", "On the Road")]) { b in
         guard let a = b.fit(0, Face(900, width: 104, tracking: -1, leading: 92, upper: true), 210, lines: 2, height: b.h * 0.24, least: 0.34) else { return }
         let step = a.height + 0.3 * a.capital * (a.lines.count > 1 ? 1.4 : 1)
         for side in [-1.0, 1] {
@@ -87,7 +87,7 @@ enum TitleScreens {
 
     private static let cinematic: TitlePreset = .make(
         "cinematicTitle", "Cinematic", .title, "Wide letters that drift apart very slowly, out of the dark and back. For films and trailers.",
-        tags: ["film", "movie", "trailer", "intro", "wide", "tracking", "slow", "epic"], [("Title", "The Long Way Home"), ("Subtitle", "A film by Ada Holm")], duration: 6, least: 3.6) { b in
+        tags: ["film", "movie", "trailer", "intro", "wide", "tracking", "slow", "epic", "travel", "nature", "adventure"], [("Title", "The Long Way Home"), ("Subtitle", "A film by Ada Holm")], duration: 6, least: 3.6) { b in
         // Measured at its widest, so it still fits at the end.
         let a = b.fit(0, Face(600, width: 125, tracking: 31, leading: 150, upper: true), 84, lines: 2), c = b.fit(1, Face(600, width: 112, tracking: 20, leading: 150, upper: true), 36, lines: 2)
         let y = b.stack([a, c], gaps: [66])
@@ -99,7 +99,7 @@ enum TitleScreens {
 
     private static let chapter: TitlePreset = .make(
         "chapterTitle", "Chapter", .title, "A large number, a line and the chapter's name. For series, lectures and long videos.",
-        tags: ["number", "section", "part", "episode", "documentary"], [("Number", "01"), ("Title", "Finding the Clay"), ("Subtitle", "Lisbon, 2019")]) { b in
+        tags: ["number", "section", "part", "episode", "documentary", "lesson", "course"], [("Number", "01"), ("Title", "Finding the Clay"), ("Subtitle", "Lisbon, 2019")]) { b in
         let n = b.fit(0, Face(800, width: 80, tracking: -2), 330, room: b.inner * (b.tall ? 1 : 0.36), least: 0.2)
         let gap = 60 * b.u, line = 7 * b.u, room = b.tall ? b.inner : b.inner - (n?.width ?? 0) - 2 * gap
         let a = b.fit(1, Face(700, tracking: -1, leading: 104), 106, room: room, lines: 3), c = b.fit(2, Face(500, leading: 125), 52, room: room, lines: 2)
@@ -119,7 +119,7 @@ enum TitleScreens {
 
     private static let glitch: TitlePreset = .make(
         "glitchTitle", "Glitch Title", .title, "Broken into red and cyan, it jumps into place, twitches once more and is cut off.",
-        tags: ["error", "digital", "rgb", "cyber", "tech", "gaming", "hacker"], [("Title", "Signal Lost"), ("Subtitle", "Please stand by")]) { b in
+        tags: ["error", "digital", "rgb", "cyber", "tech", "gaming", "hacker", "horror", "halloween"], [("Title", "Signal Lost"), ("Subtitle", "Please stand by")]) { b in
         let a = b.fit(0, Face(900, width: 110, tracking: -2, leading: 92, upper: true), 180, lines: 2), c = b.fit(1, Face(650, tracking: 14, leading: 130, upper: true), 42, lines: 2)
         let y = b.stack([a, c], gaps: [56]), u = b.u
         for (name, color, side) in [("Red", RGBA(hex: 0xFF2B4E), -1.0), ("Cyan", RGBA(hex: 0x19E3FF), 1)] {
@@ -175,7 +175,7 @@ enum TitleScreens {
 
     private static let neon: TitlePreset = .make(
         "neonSign", "Neon Sign", .title, "Glowing tubes that flicker before they stay on. Put it on a dark picture.",
-        tags: ["light", "night", "bar", "glow", "tube", "80s"], [("Sign", "Open Late")], duration: 5) { b in
+        tags: ["light", "night", "bar", "glow", "tube", "80s", "club", "party", "city"], [("Sign", "Open Late")], duration: 5) { b in
         // Capitals are bent from tubes as round letters.
         let round = b.shouts(0), face = round ? Face("Arial Rounded MT Bold", 400, tracking: 8, leading: 120) : Face("Snell Roundhand", 700, leading: 112)
         guard let a = b.fit(0, face, round ? 200 : 250, room: b.inner * 0.95, lines: 2, height: b.h * 0.6) else { return }
@@ -191,7 +191,7 @@ enum TitleScreens {
 
     private static let sunset: TitlePreset = .make(
         "sunsetTitle", "Retro Sunset", .title, "A striped sun comes up behind slanted letters. Pure 1986.",
-        tags: ["80s", "synthwave", "sun", "outrun", "gradient", "miami"], [("Title", "Endless Drive"), ("Subtitle", "Side A")]) { b in
+        tags: ["80s", "synthwave", "sun", "outrun", "gradient", "miami", "summer", "beach"], [("Title", "Endless Drive"), ("Subtitle", "Side A")]) { b in
         let a = b.fit(0, Face(900, width: 112, italic: true, tracking: -2, leading: 94, upper: true), 170, lines: 2, height: b.h * 0.4)
         // Written across the corner of the title by hand, or set straight below it.
         let set = b.shouts(1), c = set ? b.fit(1, Face(700, width: 112, italic: true, tracking: 30), 60) : b.fit(1, Face("Snell Roundhand", 700, leading: 120), 150)
@@ -218,7 +218,7 @@ enum TitleScreens {
 
     private static let label: TitlePreset = .make(
         "paperLabel", "Paper Label", .title, "Two strips of paper stuck on by hand, not quite straight.",
-        tags: ["craft", "scrapbook", "tape", "cut out", "diy", "typewriter"], [("Title", "Things I kept"), ("Subtitle", "volume three")]) { b in
+        tags: ["craft", "scrapbook", "tape", "cut out", "diy", "typewriter", "birthday", "christmas", "kids", "family", "food", "recipe", "diary"], [("Title", "Things I kept"), ("Subtitle", "volume three")]) { b in
         let ink = RGBA(hex: 0x231F1C), a = b.fit(0, Face("American Typewriter", 700, tracking: -1, leading: 116), 112, room: b.inner - 110 * b.u, lines: 2), c = b.fit(1, Face("American Typewriter", 400, leading: 120), 44, room: b.inner * 0.7, lines: 2)
         let pad = 34 * b.u, high = (a?.height ?? 0) / 2 + pad
         func stick(_ i: Int?, _ turn: Double) {
@@ -234,7 +234,7 @@ enum TitleScreens {
 
     private static let typewriter: TitlePreset = .make(
         "typewriterTitle", "Typewriter", .title, "Types itself with a blinking cursor, waits, and deletes itself again.",
-        tags: ["typing", "cursor", "terminal", "letter", "code", "story"], [("Text", "It was a quiet morning\nuntil the phone rang.")], duration: 6, least: 3.5) { b in
+        tags: ["typing", "cursor", "terminal", "letter", "code", "story", "mystery", "crime"], [("Text", "It was a quiet morning\nuntil the phone rang.")], duration: 6, least: 3.5) { b in
         guard let a = b.fit(0, Face("Courier New", 700, tracking: -1, leading: 138), 84, lines: 5) else { return }
         guard let i = b.type("Typing", a, x: -a.width / 2, y: 0, edge: .left, .white, free: true, in: "typewriter", out: .move("typewriterOut", 0.8)) else { return }
         // It stays, and blinks while nothing is typed.

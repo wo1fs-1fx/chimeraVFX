@@ -265,6 +265,48 @@ import VFXRender
 
     // MARK: Going in circles
 
+    /// A model listed the titles nineteen times: nothing said how one is used, and the second time it was told that it was finished.
+    @Test func listsEndWithTheirCall() throws {
+        let b = try Bench.colors(), t = Talk(b)
+        _ = t.call("read_project", ["project": "trip"])
+        let asked: [(list: String, args: [String: JSON])] = [
+            ("list_titles", [:]), ("list_titles", ["query": "Happy Birthday Mia"]), ("list_titles", ["query": "xylophone"]), ("list_motions", [:]), ("list_motions", ["query": "bounce"]), ("list_looks", [:]),
+            ("list_looks", ["query": "warm vintage"]), ("list_stacks", [:]), ("list_stacks", ["query": "home video"]), ("list_transitions", [:]), ("list_transitions", ["query": "wipe"]), ("list_effects", [:]),
+            ("list_effects", ["query": "glitch", "kind": "effects"]), ("list_effects", ["query": "fade", "kind": "effects"]), ("list_effects", ["kind": "generators"]), ("list_effects", ["category": "glitch"]), ("list_easings", [:]),
+        ]
+        for (list, args) in asked {
+            let text = t.call(list, .object(args)).text, line = text.split(separator: "\n").last.map(String.init) ?? ""
+            #expect(line.hasPrefix("Use one: "), "\(list) \(args): \(line)")
+            let call = String(line.dropFirst(9)), name = String(call.prefix { $0 != " " })
+            let again = t.call(list, .object(args)).text, third = t.call(list, .object(args)).text
+            #expect(again.hasPrefix("The answer is the same as before. Take one of them and use it: \(call)\n") && !again.contains("finished"), "\(again.prefix(300))")
+            #expect(third == "The answer is still the same. Take one of them and use it: \(call)")
+            // With what is missing put in it works, on the project at hand.
+            var o = try #require(try JSON.parse(String(call.dropFirst(name.count + 1))).object)
+            #expect(o["project"] == "trip", "\(call)")
+            let one: [String: JSON] = ["apply_motion": "Rise", "apply_look": "Silver", "apply_stack": "Basement Tape", "add_transition": "wipe", "add_effect": "glow", "add_generator": "clouds"]
+            for (k, v) in o { if v.text?.hasPrefix("<") ?? false { o[k] = k == "clip" ? "c2" : one[name] } else if v.strings?.first?.hasPrefix("<") ?? false { o[k] = ["Mia is ten"] } }
+            o["op"] = .string(name)
+            b.ok(.object(o))
+        }
+        // Where effects and titles are found together, which one it has to be is the model's to say.
+        #expect(!t.call("list_effects", ["query": "sparkle"]).text.contains("Use one"))
+        #expect(t.call("list_titles", ["query": "captions"]).text.hasSuffix(#"Use one: add_captions {"project": "trip", "style": "Word Pop"}"#))
+        // What an occasion is looked for with leads to a design that suits it.
+        for (word, design) in [("birthday", "Big Headline"), ("Happy Birthday Mia", "Big Headline"), ("wedding", "Thin and Wide"), ("christmas", "Paper Label"), ("workout", "Outline Stack"), ("travel", "Cinematic")] {
+            #expect(b.ok(["op": "list_titles", "query": .string(word)]).data["results"]?.strings?.first == design, "\(word)")
+        }
+    }
+
+    /// The examples say "<your words>". Copied as it stands it would be on the screen; a tag may well be meant to be.
+    @Test func whatStandsForWords() throws {
+        let b = try Bench.colors()
+        b.no(["op": "add_title", "title": "Big Headline", "texts": ["<your words>"]], "“<your words>” only stands for what it should say")
+        b.no(["op": "add_title", "title": "Clean Line", "texts": ["Ada", "<her role>"]], "“<her role>” only stands")
+        b.no(["op": "add_text", "text": "<the title of the video>"], "only stands for")
+        for s in ["<h1>", "<3", "a < b > c", "<div class=\"card\">"] { let r = b.ok(["op": "add_text", "text": .string(s), "at": 1]); #expect(try b.clip(r.clip).prop("text").value.text == s) }
+    }
+
     @Test func theSameCallAgain() throws {
         let b = try Bench.colors(), t = Talk(b), wrong: JSON = ["project": "trip", "clip": "c9", "opacity": 50]
         let first = t.call("set", wrong), again = t.call("set", wrong)

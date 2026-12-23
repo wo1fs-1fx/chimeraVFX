@@ -30,7 +30,9 @@ enum Library {
         if call.has("category") || category(query) != nil { return try effects(call, nil) }
         if !asked.isEmpty { return everything(query, call) }
         let names = try effects(call, [.filter]), others = kinds.dropFirst().map { "\"\($0)\"" }.joined(separator: ", ")
-        return CommandResult(names.message + "\nThere is more, with \"kind\": \(others).", data: names.data)
+        // (Before the last line, which says how one is used.)
+        let last = names.message.range(of: "\n\(Echo.use)", options: .backwards)?.lowerBound ?? names.message.endIndex
+        return CommandResult("\(names.message[..<last])\nThere is more, with \"kind\": \(others).\(names.message[last...])", data: names.data)
     }
 
     /// What someone looks for can be an effect, a transition, a movement or a title, and they don't know on which list it is. So all of it
@@ -88,8 +90,9 @@ enum Library {
     /// A video that fades out is no effect, though it is looked for among them again and again: it is a transition at its end.
     private static func fade(_ query: String) -> String? {
         guard Op.words(query).contains(where: { ["fade", "fades", "fadeout", "fadein", "fading"].contains($0) }) else { return nil }
-        return "To fade the whole video to black at its end: \(Show.call("add_transition", ["transition": "fade to black", "at": "end"])). To let one clip fade out, set its “fadeOut” to a time like 0.5."
+        return "To fade the whole video to black at its end: \(Show.call("add_transition", .object(fadeOut))). To let one clip fade out, set its “fadeOut” to a time like 0.5."
     }
+    private static let fadeOut: [String: JSON] = ["transition": "fade to black", "at": "end"]
 
     /// The command for a movement that needs nothing ready-made.
     private static func hand(_ words: [String]) -> String? {
@@ -124,7 +127,8 @@ enum Library {
                 let l = all.filter { $0.category == c }
                 return l.isEmpty ? nil : "\(c.name): \(l.map(\.id).joined(separator: ", "))"
             }
-            return CommandResult("\(all.count) \(what)s. Ask with “query” (\"old tape\", \"neon\") or a category to read what they do; describe_effect tells everything about one.\n" + groups.joined(separator: "\n"), data: .null)
+            let text = "\(all.count) \(what)s. Ask with “query” (\"old tape\", \"neon\") or a category to read what they do; describe_effect tells everything about one.\n" + groups.joined(separator: "\n")
+            return of?.count == 1 ? using(use(of?.first ?? .filter, "<one of these ids>"), text, []) : CommandResult(text, data: .null)
         }
         let ranked = EffectRegistry.shared.ranked(query, kinds: of, category: category)
         var hits = ranked.map(\.def), fits = Dictionary(ranked.map { ($0.def.id, $0.score) }, uniquingKeysWith: max)
@@ -146,8 +150,20 @@ enum Library {
         if !elsewhere.isEmpty { out += ["In other categories:"] + elsewhere.prefix(5).map { line($0, false) } }
         let told = hits.prefix(limit) + elsewhere.prefix(5)
         // (“fits”: from 8 on one of the words is a name or a tag of it.)
-        return CommandResult(out.joined(separator: "\n"), data: ["results": .list(told.map(\.id)), "names": .list(told.map(\.name)), "presets": .list(told.map { $0.preset(for: asked)?.name ?? "" }),
-                                                                 "overlays": .list(told.filter(\.isOverlay).map(\.id)), "fits": .array(told.map { .number(Double(fits[$0.id] ?? 0)) })])
+        let more: [String: JSON] = ["names": .list(told.map(\.name)), "presets": .list(told.map { $0.preset(for: asked)?.name ?? "" }), "overlays": .list(told.filter(\.isOverlay).map(\.id)), "fits": .array(told.map { .number(Double(fits[$0.id] ?? 0)) })]
+        // (A fade is meant by nearly everybody who looks for one.)
+        if fade(query) != nil { return using(("add_transition", fadeOut), out.joined(separator: "\n"), told.map(\.id), more) }
+        guard kinds.count == 1, let first = hits.first else { return CommandResult(out.joined(separator: "\n"), data: .object(more.merging(["results": .list(told.map(\.id))]) { a, _ in a })) }
+        // (A category has them in no order: which one is wanted isn't known.)
+        return using(use(first.kind, query.isEmpty && named == nil ? "<one of these ids>" : first.id), out.joined(separator: "\n"), told.map(\.id), more)
+    }
+
+    private static func use(_ kind: EffectDef.Kind, _ id: String) -> (command: String, args: [String: JSON]) {
+        switch kind {
+        case .generator: return ("add_generator", ["generator": .string(id), "duration": 5])
+        case .transition: return ("add_transition", ["clip": "<the clip after the cut>", "transition": .string(id)])
+        default: return ("add_effect", ["clip": one, "effect": .string(id)])
+        }
     }
 
     /// The start of a description, which says what it does: enough to pick one from a long list.
@@ -214,13 +230,15 @@ enum Library {
 
     /// Items whose words fit a query. A group's name shows the group. Without a query there are only names, by group, when there are many.
     /// `usual`: the name of what is meant by words like "noir" or "lyrics", which stand nowhere in its description. It goes first.
-    private static func pick<T>(_ call: Call, _ all: [T], _ what: String, group: (T) -> [String], name: (T) -> String, words: (T) -> SearchText, usual: (String) -> String? = { _ in nil }, line: (T) -> String) throws -> CommandResult {
+    /// `any`: those that suit whatever was asked for, when nothing is made for it. `use`: the call for the one of this name.
+    private static func pick<T>(_ call: Call, _ all: [T], _ what: String, group: (T) -> [String], name: (T) -> String, words: (T) -> SearchText, usual: (String) -> String? = { _ in nil }, any: [String] = [],
+                                use: (String) -> (command: String, args: [String: JSON]), line: (T) -> String) throws -> CommandResult {
         if all.isEmpty { return CommandResult("There are no \(what)s in this version.", data: ["results": []]) }
         let q = try call.text("query") ?? "", k = Easing.key(q)
         if k.isEmpty, all.count > 12, group(all[0]).last != nil {
             var order: [String] = [], names: [String: [String]] = [:]
             for x in all { let g = group(x).last ?? "Other"; if names[g] == nil { order.append(g) }; names[g, default: []].append(name(x)) }
-            return CommandResult("\(all.count) \(what)s. Ask with “query” (a group or a word) to read what they do.\n" + order.map { "\($0): \((names[$0] ?? []).joined(separator: ", "))" }.joined(separator: "\n"), data: ["results": .list(all.map(name))])
+            return using(use(any.first ?? "<one of these names>"), "\(all.count) \(what)s. Ask with “query” (a group or a word) to read what they do.\n" + order.map { "\($0): \((names[$0] ?? []).joined(separator: ", "))" }.joined(separator: "\n"), all.map(name))
         }
         var hits = k.isEmpty ? all : all.filter { group($0).contains { Easing.key($0) == k || Easing.key($0) + "s" == k } }
         if hits.isEmpty {
@@ -229,29 +247,44 @@ enum Library {
             hits = found.filter { $0.fit.score * 3 >= best }.map(\.item)
             if let n = usual(q), let x = all.first(where: { name($0) == n }) { hits = [x] + hits.filter { name($0) != n } }
         }
-        if hits.isEmpty { return CommandResult("No \(what) fits “\(q)”. These are all: \(all.map(name).joined(separator: ", ")).", data: ["results": []]) }
-        return CommandResult("\(Read.count(hits.count, what)):\n" + hits.map(line).joined(separator: "\n"), data: ["results": .list(hits.map(name))])
+        if hits.isEmpty {
+            let good = all.filter { any.contains(name($0)) }
+            guard let first = good.first else { return CommandResult("No \(what) fits “\(q)”. These are all: \(all.map(name).joined(separator: ", ")).", data: ["results": []]) }
+            return using(use(name(first)), "No \(what) is made for “\(q)”. These suit nearly everything:\n" + good.map(line).joined(separator: "\n"), [])
+        }
+        return using(use(k.isEmpty ? any.first ?? "<one of these names>" : name(hits[0])), "\(Read.count(hits.count, what)):\n" + hits.map(line).joined(separator: "\n"), hits.map(name))
     }
 
+    /// An answer with the call that uses what was found as its last line. Without it small models went on searching: after the list of titles one was
+    /// put in 7 times of 8 with this line, and once without it. (Not where effects, titles and transitions are found together: what the line names is
+    /// taken as it stands, and which of them it has to be only the one who asked can tell.)
+    private static func using(_ use: (command: String, args: [String: JSON]), _ text: String, _ results: [String], _ more: [String: JSON] = [:]) -> CommandResult {
+        CommandResult("\(text)\n\(Echo.use)\(Show.call(use.command, .object(use.args)))", data: .object(more.merging(["results": .list(results)]) { a, _ in a }))
+    }
+    private static let one: JSON = "<the clip>"
+
     static func motions(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.motions, "motion", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) },
+        try pick(call, PresetRegistry.shared.motions, "motion", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) }, use: { ("apply_motion", ["clip": one, "motion": .string($0)]) },
                  line: { "\($0.name) (\($0.group.name)\($0.whole ? ", whole clip" : "")\($0.timed ? ", \($0.duration.short) s\($0.whole ? " a round" : "")" : "")): \($0.about)" })
     }
 
     static func titles(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.titles, "title", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) }, usual: { Words.title($0)?.name },
+        // (Captions have their designs from here, too.)
+        let captions = Set(PresetRegistry.shared.titles.filter { $0.group == .caption }.map(\.name))
+        return try pick(call, PresetRegistry.shared.titles, "title", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) }, usual: { Words.title($0)?.name }, any: ["Clean Title", "Big Headline", "Cinematic"],
+                 use: { captions.contains($0) ? ("add_captions", ["style": .string($0)]) : ("add_title", ["title": .string($0), "texts": ["<your words>"]]) },
                  line: { "\($0.name) (\($0.group.name), \($0.duration.short) s; texts: \($0.fields.map { "\($0.name)" }.joined(separator: ", "))): \($0.about)" })
     }
 
     static func stacks(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.stacks, "stack", group: { CustomStacks.isMine($0.id) ? ["mine", "saved"] : [] }, name: \.name, words: { SearchText($0) }, usual: { Words.stack($0)?.name }, line: { s in
+        try pick(call, PresetRegistry.shared.stacks, "stack", group: { CustomStacks.isMine($0.id) ? ["mine", "saved"] : [] }, name: \.name, words: { SearchText($0) }, usual: { Words.stack($0)?.name }, use: { ("apply_stack", ["clip": one, "stack": .string($0)]) }, line: { s in
             let parts = s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + ")
             return CustomStacks.isMine(s.id) ? "\(s.name) (\(parts)), saved by the user" : "\(s.name) (\(parts)): \(s.about)"
         })
     }
 
     static func looks(_ call: Call) throws -> CommandResult {
-        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: text, usual: { Words.look($0)?.name },
+        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: text, usual: { Words.look($0)?.name }, use: { ("apply_look", ["clip": one, "look": .string($0)]) },
                  line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \($0.about.isEmpty ? "" : $0.about + " ")\(ChimeraFX.describe($0))" })
     }
 
@@ -264,6 +297,6 @@ enum Library {
     }
 
     static func easings() -> CommandResult {
-        CommandResult("Easings:\n" + Easing.all.map { "\($0.id): \($0.about)" }.joined(separator: "\n") + "\nOr a cubic bezier: \"0.2, 0.9, 0.1, 1\".", data: ["results": .list(Easing.all.map(\.id))])
+        using(("animate", ["clip": one, "property": "scale", "from": 100, "to": 120, "ease": "easyEase"]), "Easings:\n" + Easing.all.map { "\($0.id): \($0.about)" }.joined(separator: "\n") + "\nOr a cubic bezier: \"0.2, 0.9, 0.1, 1\".", Easing.all.map(\.id))
     }
 }

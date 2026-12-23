@@ -176,6 +176,7 @@ public final class MCPServer: @unchecked Sendable {
         }
         if let op {
             r = echo.hear(op, command, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
+            r.message = echo.home(r.message)
             if undone { r.warnings.insert("The trim before was taken back first: it had kept only this part.", at: 0) }
             if forgot, !echo.told, r.ok, op.use == .changes, let p = command["project"]?.text { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
         }
