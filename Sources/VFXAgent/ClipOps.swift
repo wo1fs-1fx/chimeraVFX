@@ -211,6 +211,24 @@ struct Spot {
         if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on \(Show.lane(from)), so \(k.id) went to \(Show.lane(now)).") }
     }
 
+    /// The same for several that keep their arrangement, each `up` lanes above where it was. (The clips of a title stay together, so they are left out.)
+    static func settle(_ clips: [Clip], up: Int, _ call: Call, _ comp: ID, in p: inout Project) {
+        for (lane, was) in Dictionary(grouping: clips.filter { $0.lane + up >= 0 }, by: { $0.lane + up }).sorted(by: { $0.key < $1.key }) {
+            guard let c = p.comp(comp), case let e = c.frame / 2, case let row = was.compactMap({ c.clip($0.id) }).filter({ Titles.parts($0.id, c).isEmpty }) else { return }
+            var high = row.filter { $0.lane > lane && Check.hides($0, at: $0.start + $0.duration / 2, p, c) }
+            while !high.isEmpty {
+                // (Copies can play at the same time, so each of those needs a lane.)
+                let next = high.reduce(into: [Clip]()) { all, k in if all.allSatisfy({ $0.end < k.start + e || $0.start > k.end - e }) { all.append(k) } }
+                high.removeAll { k in next.contains { $0.id == k.id } }
+                slideUnder(next.map(\.id), from: max(1, lane), call, comp, in: &p)
+                // (Those that had room there stay beside them.)
+                p.edit(comp) { c in
+                    for k in row where k.lane == lane { if let i = c.index(k.id), c.clips[i].lane == lane + 1, Timeline.isFree(lane, k.start, k.end, in: c, except: [k.id]) { c.clips[i].lane = lane } }
+                }
+            }
+        }
+    }
+
     static func slideUnder(_ ids: [ID], from lane: Int, _ call: Call, _ comp: ID, in p: inout Project) {
         let front = Edits.slideUnder(ids, from: lane, comp, in: &p)
         if !front.isEmpty { call.warn("\(Finder.some(front, 4)) \(front.count == 1 ? "stays" : "stay") in front of \(ids.count == 1 ? "it" : "them").") }
@@ -377,7 +395,8 @@ public enum Adding {
         for w in call.op.arg("effect") != nil ? try Effects.wanted(call) : [] {
             if w.settings.isEmpty, w.preset == nil, call.op.arg("motion") != nil {
                 do { _ = try Effects.def(w.name, [.filter, .audio], "effect", over: p.comp(comp)?.clip(ids[0])) } catch {
-                    let place = (error as? Elsewhere)?.place, ready = place == nil ? try? Motion.preset(w.name) : nil
+                    // (What comes with a call for this clip is that, and no movement: “flip” mirrors the picture.)
+                    let place = (error as? Elsewhere)?.place, ready = place == nil && !"\(error)".contains("\"\(ids[0])\"") ? try? Motion.preset(w.name) : nil
                     if place?.command == "apply_motion" || ready != nil || SlowMotionWords.names[Easing.key(w.name)] == .opticalFlow {
                         moves.append(w.name)
                         if let n = place?.name ?? ready?.name { call.warn("“\(n)” is a motion, so “effect” was read as “motion”.") }
@@ -464,7 +483,7 @@ public enum Adding {
                 continue
             }
             do {
-                let said = try ids.map { try Motion.apply(n, to: $0, comp, new: ids, call, in: &p) }
+                let said = try ids.map { try Motion.apply(n, to: $0, comp, duration: call.pace[Easing.key(n)], new: ids, call, in: &p) }
                 if let s = said.first, !s.isEmpty { call.got.append(Motion.does(s)) }
             } catch { try keep(error) }
         }
@@ -488,7 +507,9 @@ public enum Adding {
         let twice = clips.filter { $0.kind == .audio }.flatMap { Check.doubles(of: $0, c) }.filter { !ids.contains($0.id) }
         if !twice.isEmpty { call.warn("\(Finder.some(twice, 4)) \(twice.count == 1 ? "is" : "are") the same sound at the same time, so it is heard \(twice.count == 1 ? "twice" : "\(twice.count + 1) times") now. To keep only the new one: \(Show.call("delete_clips", ["clip": .string(twice.map(\.id).joined(separator: ", "))])).") }
         let pictures = Edits.pictureEnd(c)
-        if title == nil, !call.got.isEmpty { text += " \(clips.count == 1 ? "It" : "Each") \(Read.list(call.got))." }
+        // (A song in the same call has nothing of what the pictures got.)
+        let seen = clips.filter { $0.kind != .audio }, who = clips.count == 1 ? "It" : seen.isEmpty || seen.count == clips.count ? "Each" : seen.count == 1 ? seen[0].id : "Each picture"
+        if title == nil, !call.got.isEmpty { text += " \(who) \(Read.list(call.got))." }
         text += " The timeline is \(Show.time(c.duration)) long."
         if call.draft == nil {
             let music = clips.filter { $0.kind == .audio }
@@ -840,7 +861,7 @@ public enum Adding {
             if bare { Edits.change(k.id, f.comp.id, in: &p) { x in for w in ways { if let m = try? Motion.preset(w) { MotionPreset.remove(m.group, from: &x, comp: f.comp, size: Sizing.natural(k, now, f.comp)) } } } }
             // (A fade it has already changes nothing, though it is put on once more, and neither does a movement. As they are saved: times are rounded then.)
             guard more.allSatisfy({ x in do { _ = try s.set(k.id, x.name, x.value, in: &p); return true } catch { return false } }) else { return false }
-            return ways.allSatisfy { (try? Motion.apply($0, to: k.id, f.comp.id, call, in: &p)) != nil } && p.comp(f.comp.id)?.clip(k.id).map { JSON.from($0) == JSON.from(k) } ?? false
+            return ways.allSatisfy { (try? Motion.apply($0, to: k.id, f.comp.id, duration: call.pace[Easing.key($0)], call, in: &p)) != nil } && p.comp(f.comp.id)?.clip(k.id).map { JSON.from($0) == JSON.from(k) } ?? false
         }
         /// Whether it has this effect. (With settings it is only the same with these.)
         func has(_ w: Effects.Wanted, _ k: Clip) -> Bool {
@@ -1198,7 +1219,7 @@ public enum Adding {
             for w in ways {
                 guard let c = p.comp(f.comp.id) else { break }
                 do {
-                    let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { Motion.does(try Motion.apply($0, to: k.id, c.id, new: ids, call, in: &p)) } }.done
+                    let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { Motion.does(try Motion.apply($0, to: k.id, c.id, duration: call.pace[Easing.key($0)], new: ids, call, in: &p)) } }.done
                     if let d = done.first { moves += d.changes } else { odd.append("“\(w)” is nothing for this title, so it was left out.") }
                 } catch {
                     // (An effect is for its words, as with “title” in add_effect.)

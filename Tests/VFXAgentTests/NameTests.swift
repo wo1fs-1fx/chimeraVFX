@@ -224,6 +224,8 @@ import VFXRender
                            ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "only video, sound and nested compositions have a speed"),
                            ("background", "add_effect {\"clip\": \"c2\", \"effect\": \"backgroundBlur\"}"), ("background", "\"lane\": -1")] { b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], words) }
         b.no(["op": "add_effect", "clip": "c6", "effect": "text", "settings": ["text": "Bye"]], "set {\"clip\": \"c6\"")
+        // (A solid under lane 1 went between the clips of the main lane.)
+        b.no(["op": "add_effect", "clip": "c6", "effect": "background"], "To put a color behind the words: set {\"clip\": \"c6\", \"set\": {\"boxColor\": \"navy\"}}.")
         #expect(b.k("c2").effects.isEmpty && b.k("c6").prop("text").value.text == "Hello")
         // With what it needs beside it, it is done.
         let t = b.k(b.ok(["op": "add_effect", "clip": "c2", "effect": "text", "settings": ["text": "Hi", "position": "top"]]).clip)
@@ -429,7 +431,7 @@ import VFXRender
     @Test func lessAndMoreThanThereWas() throws {
         let b = try Bench.colors()
         func value(_ effect: String, _ settings: JSON, _ id: String) -> Double? { put(effect, settings, on: b)[id]?.number }
-        for (id, word, v) in [("contrast", "low", -30), ("saturation", "very low", -60), ("saturation", "minimal", -60), ("temperature", "low", -30), ("exposure", "low", -0.9), ("contrast", "subtle", 20), ("contrast", "a little", 20), ("contrast", "very subtle", 10), ("contrast", "high", 70)] {
+        for (id, word, v) in [("contrast", "low", -30), ("saturation", "very low", -60), ("saturation", "minimal", -60), ("temperature", "low", -30), ("exposure", "low", -0.9), ("contrast", "subtle", 20), ("contrast", "a little", 20), ("contrast", "little", -30), ("contrast", "soft", -30), ("temperature", "soft", 20), ("contrast", "very subtle", 10), ("contrast", "high", 70)] {
             #expect(value("colorAdjust", [id: .string(word)], id) == v, "\(id) \(word)")
         }
         #expect(value("colorAdjust", ["contrast": "normal", "tint": "low"], "contrast") == nil && value("motionTile", ["speed": "low"], "speed") == 40 && value("hueSaturation", ["brightness": "low"], "brightness") == -30 && value("lensDistortion", ["corners": "low"], "corners") == 20)
@@ -484,7 +486,9 @@ import VFXRender
     @Test func howMuchOfWhat() throws {
         let b = try Bench.colors()
         for (name, type, id, v) in [("strong glow", "glow", "amount", 150), ("heavy film grain", "filmGrain", "amount", 81), ("a bit of blur", "gaussianBlur", "radius", 14), ("vignette (strong)", "vignette", "amount", 100), ("more contrast", "colorAdjust", "contrast", 35), ("less contrast", "colorAdjust", "contrast", -35),
-                                    ("low saturation", "colorAdjust", "saturation", -30), ("a bit warmer", "colorAdjust", "temperature", 17.5), ("blur 20", "gaussianBlur", "radius", 20), ("glow 50%", "glow", "amount", 50), ("contrast +20", "colorAdjust", "contrast", 20)] {
+                                    ("low saturation", "colorAdjust", "saturation", -30), ("a bit warmer", "colorAdjust", "temperature", 17.5), ("blur 20", "gaussianBlur", "radius", 20), ("glow 50%", "glow", "amount", 50), ("contrast +20", "colorAdjust", "contrast", 20),
+                                    // (Other effects have presets that are called like these.)
+                                    ("soft vignette", "vignette", "amount", 29), ("soft bloom", "bloom", "amount", 36), ("a little warmth", "colorAdjust", "temperature", 20), ("soft contrast", "colorAdjust", "contrast", -30), ("old television", "crt", "curve", nil)] {
             let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(name), "called": .string(name)]), e = b.k("c1").effects.last
             #expect(e?.type == type && e?.params[id]?.value.number == v, "\(name): \(r.all)")
         }
