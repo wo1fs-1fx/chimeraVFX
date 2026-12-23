@@ -169,7 +169,7 @@ extension Op {
             }
             return CommandResult(call.draft == nil ? made(p, p.mainComp, beside: filled) : "Created “\(p.name)” (project \(p.id)): \(Show.frame(p.mainComp)).", project: p.id, data: frame(p.id, p.mainComp))
         },
-        Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
+        Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with clips, effects, animation, media and problems", [
             Arg("comp", .text, "Only this composition", aliases: ["composition"]),
             Arg("detail", .choice(["normal", "full"]), "full adds every setting, keyframe and file path", aliases: ["format", "level", "verbose"]),
             Arg("from", .time, "Only clips after this time"), Arg("to", .time, "Only clips before this time"),
@@ -185,8 +185,8 @@ extension Op {
             let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), missing = p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }
             return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
         },
-        Op("update_project", .projects, .changes, "Changes the name, frame size, frame rate, background, export range or notes of a project", [
-            Arg("name", .text, "A new name", aliases: ["title", "rename"]), format, width, height,
+        Op("update_project", .projects, .changes, "Changes a project: frame size, name, frame rate, background…", [
+            Arg("name", .text, "A new name", aliases: ["title", "rename"]), Arg("format", .text, "vertical, landscape, square, or a size like 1080x1920", aliases: format.aliases), width, height,
             Arg("fps", .number, "Frames per second", aliases: ["frame_rate"]),
             Arg("background", .value, "Color behind everything", aliases: ["background_color", "bg", "color"]),
             Arg("range", .text, "Part to export, like \"2-10\"; \"all\" for everything", aliases: ["export_range", "in_out"]),

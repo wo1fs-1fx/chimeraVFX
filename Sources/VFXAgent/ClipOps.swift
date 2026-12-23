@@ -59,7 +59,7 @@ extension Op {
             given["text"] = o[k]
             for (n, v) in o where n != k { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
         }, run: Adding.text),
-        Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles)", [
+        Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits", [
             Arg("title", .text, "Which design (list_titles); Clean Title without it"),
             Arg("texts", .list, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),

@@ -74,7 +74,7 @@ extension Op {
         Op("delete_clips", .clips, .changes, "Removes clips. The main lane closes the gap", [
             .clips, Arg("ripple", .flag, "true: later clips on their lanes close up too. false: the main lane keeps a gap", aliases: ["close_gap"]), .comp,
         ], aliases: ["delete_clip", "remove_clip", "remove_clips", "delete", "remove", "clear_clips"], order: ["clip"], example: ["clip": "c2, c5"], run: Editing.delete),
-        Op("delete_range", .clips, .changes, "Cuts a piece out of the video, like a mistake in the middle: from one time to another, on all lanes. What comes after closes up", [
+        Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes. What comes after closes up", [
             .need("from", .time, "Start of the stretch", aliases: ["start", "a"]), .need("to", .time, "End of the stretch", aliases: ["end", "b", "until"]),
             Arg("keep", .clips, "Clips that stay as they are, like the music", aliases: ["except"]), .comp,
         ], aliases: ["cut_out", "remove_range", "extract"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),

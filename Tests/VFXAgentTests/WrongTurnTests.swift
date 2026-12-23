@@ -721,6 +721,21 @@ import VFXRender
         #expect(try joined().isEmpty && b.clip("c5").transitionOut != nil)
     }
 
+    /// "Play everything after it at half speed": animate with "property": "speed", and the answer was that a video clip has no speed.
+    @Test func animatingTheSpeed() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let ids = try b.comp.clips.map(\.id).joined(separator: ",")
+        func no(_ more: [String: JSON]) -> String { b.no(.object(more.merging(["op": "animate", "project": "Trip", "clip": .string(ids), "property": "speed"]) { a, _ in a }), "has no keyframes").message }
+        let half = "set {\"clip\": \"\(ids)\", \"set\": {\"speed\": 0.5}}"
+        #expect(no(["start": "0", "end": "8.5", "to": "0.5"]).contains(half) && no(["from": "0:02.00", "to": "0:04.50", "ease": "linear"]).contains(half) && no(["to": "50%"]).contains(half))
+        #expect(no(["from": "0.5", "to": "0.25"]).contains(#""points": [{"speed": 0.5, "time": 0}, {"speed": 0.25, "time":"#))
+        b.ok(["op": "set", "clip": .string(ids), "set": ["speed": 0.5]])
+        // A generator has one that can move.
+        let g = b.ok(["op": "add_generator", "generator": "starfield", "duration": 3])
+        b.ok(["op": "animate", "clip": .string(g.clip), "property": "speed", "from": 10, "to": 40])
+    }
+
     /// "Fade the text “Hello” out" began with adding it once more, in three of three runs, and there were up to four of it.
     @Test func theSameWordsAtTheSameTime() throws {
         let b = Bench()
