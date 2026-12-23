@@ -117,7 +117,9 @@ struct StyleTests {
             #expect(fx.count == 1)
             return (l["name"]?.text ?? "", ["temperature", "contrast", "exposure"].map { ChimeraFX.amount(of: $0, in: l).tidy })
         }
-        b.ok(["op": "style", "clip": "c1", "style": "warmer, more contrast, a bit brighter"])
+        // (Not “warmer → warmer”.)
+        let r = b.ok(["op": "style", "clip": "c1", "style": "warmer, more contrast, a bit brighter"])
+        #expect(r.message.contains(": warmer; more contrast; brighter."), "\(r.all)")
         #expect(try look("c1").has == [35, 35, 15])
         // A look that is named beside them has all of it, and a word that only stands for colors changes it as well.
         b.ok(["op": "apply_look", "clip": "c2", "look": "Midnight Blue"])

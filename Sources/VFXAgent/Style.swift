@@ -850,8 +850,9 @@ enum Style {
         return plan.answer((try? call.project())?.comp(f.comp.id) ?? f.comp, data)
     }
 
-    /// A part in words: “warm → the look Honey Hour”.
+    /// A part in words: “warm → the look Honey Hour”. What only means itself, like “warmer”, is said once.
     private static func what(_ p: Part) -> String {
+        if [.grade, .turn].contains(p.kind), Easing.key(p.words) == Easing.key(p.name) { return full(p) }
         let cut = p.ops.first?["op"] == "add_transition"
         return "\(p.words) → \([.grade, .turn].contains(p.kind) ? "" : "the \(cut ? "transition" : p.kind == .stack ? "effects" : p.kind == .motion ? "movement" : p.kind.rawValue) ")\(full(p))"
     }
