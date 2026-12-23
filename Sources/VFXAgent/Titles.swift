@@ -215,10 +215,12 @@ enum Titles {
             return try trim(parts, start: from, end: from + d, s.call, s.comp, in: &p)
         case .lane:
             guard let n = Setter.lane(v, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
-            Timeline.move(Set(parts.map(\.id)), by: 0, lanes: n - first.lane, comp: s.comp, in: &p)
-            guard let now = p.comp(s.comp)?.clip(first.id)?.lane, now != first.lane else { return nil }
-            if now != n { s.call.warn("Lane \(n) has no room there, so the title begins on lane \(now).") }
-            return "moved to lanes \(now) to \(now + (parts.last { !Carrier.isOne($0) }?.lane ?? first.lane) - first.lane)"
+            let by = Setter.lanes(parts, first, to: n, c)
+            Timeline.move(Set(parts.map(\.id)), by: 0, lanes: by, comp: s.comp, in: &p)
+            guard let c = p.comp(s.comp), let now = c.clip(first.id), now.lane != first.lane else { return nil }
+            if now.lane != n, by == n - first.lane { s.call.warn("Lane \(n) has no room there, so the title begins on lane \(now.lane).") }
+            let new = parts.compactMap { c.clip($0.id) }, start = new.map(\.start).min() ?? from
+            return "moved to \(abs(start - from) > c.frame / 2 ? "\(Show.span(start, new.map(\.end).max() ?? to)) \(lanes(new))" : String(lanes(new).dropFirst(3)))"
         case .place:
             guard let b = box(parts, p, c) else { return nil }
             let size = b.max - b.min, middle = (b.min + b.max) * 0.5, v = Easing.key(name).hasPrefix("cent") ? "center" : v

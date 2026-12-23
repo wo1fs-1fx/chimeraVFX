@@ -67,6 +67,71 @@ import VFXCore
         #expect(r.all.contains(#"undo, then add_clip {"project": "trip", "media": "song", "in": 8, "out": 11, "volume": 30, "fadeOut": 1}."#), "\(r.all)")
     }
 
+    /// “in”, “out” and a length that don't fit together: the length counts, and that is said. “out” and a length alone are the seconds before it.
+    @Test func aLengthBesideTheLastSecond() throws {
+        let b = try Bench.trip(), file = JSON.string(Material.beach.path)
+        for (more, from, to, note) in [
+            (["in": 1, "out": 3, "duration": 4], 1, 5, "“duration” and “out” say different things, so “out” was left out"), (["out": 3, "duration": 4], 0, 4, "so “out” was left out"),
+            (["in": 1, "out": 3, "at": 0, "lane": 1, "end": 4], 1, 5, "“end” and “out” say different things"), (["out": 5, "duration": 2], 3, 5, "were read as the 2 s before 0:05.00 of the file"),
+            (["in": 1, "out": 3, "duration": 2], 1, 3, nil), (["in": 1, "out": 5, "speed": 2, "duration": 2], 1, 5, nil), (["in": 0, "out": 6, "duration": "end"], 0, 6, nil),
+        ] as [([String: JSON], Double, Double, String?)] {
+            let r = b.ok(.object(more.merging(["op": "add_clip", "media": file]) { a, _ in a })), k = try b.clip(r.clip), said = r.warnings.filter { $0.contains("“out”") }
+            #expect(abs(k.sourceIn - from) < 0.01 && abs(k.sourceIn + k.sourceDuration - to) < 0.01, "\(more): \(k.sourceIn), \(k.sourceDuration) long")
+            #expect(note.map { n in said.count == 1 && said[0].contains(n) } ?? said.isEmpty, "\(more): \(r.warnings)")
+            b.ok(["op": "undo"])
+        }
+        let r = b.ok(["op": "add_clip", "media": file, "in": 1, "out": 3, "duration": 4])
+        #expect(r.all.contains("\(r.clip) plays 0:01.00–0:05.00 of the file. For 0:01.00–0:03.00 of it: undo, then add_clip {") && r.all.contains(#", "in": 1, "out": 3}."#), "\(r.all)")
+    }
+
+    /// A time between two frames is the frame next to it, also when the same call comes again.
+    @Test func timesBetweenFrames() throws {
+        let b = try Bench.trip(), beach = JSON.string(Material.beach.path)
+        b.ok(["op": "add_clip", "media": beach])
+        let k = JSON.string(b.ok(["op": "add_clip", "media": beach, "lane": 1, "at": 1]).clip)
+        for j in [["op": "trim", "clip": k, "start": 2.25, "end": 4.25], ["op": "trim", "clip": k, "start": 2.25], ["op": "trim", "clip": k, "end": 4.25], ["op": "trim", "clip": k, "start": 3.25, "duration": 0.75], ["op": "trim", "clip": k, "in": 2.51, "out": 2.99]] as [JSON] {
+            b.ok(j)
+            let once = try b.comp, r = b.ok(j)
+            #expect(try b.comp == once && r.message.hasPrefix("Nothing to trim"), "\(j.string()): \(r.all)")
+        }
+    }
+
+    /// A still, and a clip with a speed ramp, show what their keyframes for time say: that is what “in” moves, once, and what the answers tell.
+    @Test func whatACurveShows() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        let still = b.ok(["op": "freeze_frame", "clip": "c2", "at": 4, "duration": 2]).clip, third: JSON = ["op": "set", "clip": .string(still), "set": ["in": 3]]
+        #expect(b.ok(third).message.contains("shows 0:03.00 of its file instead of 0:04.00") && b.ok(third).message.hasPrefix("Nothing to change"))
+        #expect(try b.clip(still).sourceTime(at: 1) == 3)
+        b.no(["op": "trim", "clip": .string(still), "in": 1, "out": 2], "shows one picture of its file, the one at 0:03.00", #"set {"clip": "\#(still)", "set": {"in": 1}}"#)
+        #expect(!b.ok(["op": "trim", "clip": .string(still), "duration": 1]).message.contains("plays"))
+        func shown() throws -> [Double] { let k = try b.clip("c2"); return [k.sourceTime(at: 0), k.sourceTime(at: k.duration)] }
+        func near(_ a: [Double], _ b: [Double]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 0.05 } }
+        b.ok(["op": "speed_ramp", "clip": "c2", "points": [["at": "0%", "speed": 1], ["at": "100%", "speed": 2]]])
+        let r = b.ok(["op": "trim", "clip": "c2", "in": 1, "out": 3]), part = try shown()
+        #expect(near(part, [1, 3]) && r.message.contains("plays 0:0"), "\(part) \(r.all)")
+        b.ok(["op": "slip", "clip": "c2", "by": 1])
+        for _ in 0..<2 { b.ok(["op": "set", "clip": "c2", "set": ["in": 0.5]]) }
+        let moved = try shown()
+        #expect(near(moved, [0.5, 2.5]), "\(moved)")
+        b.no(["op": "trim", "clip": "c2", "in": 4], "has a speed ramp and shows only 0:00.50–0:02.4", #"set {"clip": "c2", "set": {"in": 4}}"#)
+    }
+
+    /// “in” and a length are one part of the file. A clip that had all of it began with its first second all the same.
+    @Test func aPartOfTheFileIsSetAtOnce() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        for back in [false, true] {
+            b.ok(["op": "set", "clip": .string(k), "set": ["reversed": .bool(back)]])
+            for (part, from, to) in [(["in": 1, "duration": 2], 1, 3), (["in": 2, "out": 5], 2, 5), (["in": 0, "duration": 6], 0, 6), (["in": "50%", "out": "end"], 3, 6), (["in": 1, "end": 4], 1, 5)] as [([String: JSON], Double, Double)] {
+                let j: JSON = ["op": "set", "clip": .string(k), "set": .object(part)], r = b.ok(j), n = try b.clip(k), once = try b.comp
+                #expect(abs(n.sourceIn - from) < 0.01 && abs(n.sourceIn + n.sourceDuration - to) < 0.01 && !r.all.contains("can only"), "\(part), backwards \(back): \(n.sourceIn), \(n.sourceDuration) long: \(r.all)")
+                b.ok(j)
+                #expect(try b.comp == once, "\(part) twice")
+            }
+        }
+        b.no(["op": "set", "clip": .string(k), "set": ["in": 3, "out": 2]], "“out” (0:02.00) has to be after “in” (0:03.00)")
+    }
+
     @Test func addingSaysWhatIsWrong() throws {
         let b = try Bench.trip(), file = Material.beach.path
         b.no(["op": "add_clip"], "media")

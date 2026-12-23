@@ -71,6 +71,8 @@ final class Finder {
     private var isBut = false
     /// What “except” and “all but …” left out.
     private(set) var spared: Set<ID> = []
+    /// Those of them that had been named.
+    private(set) var omitted: Set<ID> = []
 
     init(project: Project, comp: Comp, open: OpenState?, call: Call) { self.project = project; self.comp = comp; self.open = open; self.call = call }
 
@@ -94,6 +96,7 @@ final class Finder {
         if left.isEmpty { throw CommandError("Nothing was changed: \(Finder.some(all)) \(all.count == 1 ? "is" : "are") all that was named, and \(all.count == 1 ? "it is" : "they are") to be left out.") }
         if !along.isEmpty { call.warn("\(Finder.some(along)) \(along.count == 1 ? "is" : "are") linked to what is left out, so \(along.count == 1 ? "it was" : "they were") left out, too.") }
         spared.formUnion(stay)
+        omitted.formUnion(stay.intersection(all.map(\.id)))
         return left
     }
 
@@ -157,13 +160,12 @@ final class Finder {
         return out
     }
 
-    /// The clips that are to stay as they are, if any: with all of their title, and the sound that is linked to them.
+    /// The clips that are to stay as they are, if any. (All of their title and the sound that is linked to them stay with them: see `Timeline.kept`.)
     func kept() throws -> Set<ID> {
         guard let j = call["keep"], j != .array([]) else { return [] }
         isBut = true
         defer { isBut = false }
-        let some = Titles.whole(try clips(j), comp), links = Set(some.compactMap(\.link))
-        return Set((some + comp.clips.filter { $0.link.map(links.contains) ?? false }).map(\.id))
+        return Set(try clips(j).map(\.id))
     }
 
     /// Clips that can be changed: people lock what is finished.
@@ -522,7 +524,8 @@ final class Finder {
         // "hills60.mp4" is a file, and where it is nobody said.
         if !w.hasPrefix("/"), !w.hasPrefix("~"), MediaProbe.kind(ending: (w as NSString).pathExtension) != nil {
             let stem = Easing.key((w as NSString).deletingPathExtension), other = project.media.first { Easing.key((($0.place as NSString).lastPathComponent as NSString).deletingPathExtension) == stem }
-            return "The file “\(w)” isn't in this project yet\(other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""), and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
+            let near = other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""
+            return "The file “\(w)” isn't in this project\(call.op.takesAway ? "\(near)." : " yet\(near), and its name alone doesn't say where it is. Send its full path, from the first / on.") \(stock())"
         }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }

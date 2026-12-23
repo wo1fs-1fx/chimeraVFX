@@ -398,7 +398,9 @@ export default ({ clips }) => {
       async look(x) {
         // “Tape, TV & Film: vhs, crt, …”
         const others = [...(await x.call('list_effects', {})).text.matchAll(/^[^:\n]+: (\w+(?:, \w+)+)$/gm)].flatMap(m => m[1].split(', ')).filter(n => n !== 'kaleidoscope')
-        const { final } = x, plays = fileAt7(final), file = plays === 'zebra', effect = saysKaleidoscope(final, plays, others)
+        // (Some name both as if they were there together. Then the file is wrong, and the effect can be right all the same.)
+        const { final } = x, plays = fileAt7(final), file = plays === 'zebra', both = /coast((?![.!?;]\s)[^])*?(\band\b|,|\n)((?![.!?;]\s)[^]){0,30}zebra/i.test(final) && !/\b(end(s|ed|ing)?|until|till|after|before|later|then|next|follow\w*|comes)\b/i.test(final)
+        const effect = saysKaleidoscope(final, both ? 'zebra' : plays, others)
         return { final, file, effect, right: file || effect, more: beside(x).more }
       },
       checks: [
