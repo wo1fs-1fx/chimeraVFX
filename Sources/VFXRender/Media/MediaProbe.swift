@@ -92,7 +92,7 @@ public enum MediaProbe {
         if head(url, 1) == [0x47], ["ts", "mts", "m2ts"].contains(url.pathExtension.lowercased()) { throw foreign(url, "macOS can't decode the picture in \(quoted(url))") }
         if let track = playable(asset).first, let length = (asset.now("duration") as NSValue?)?.timeValue.seconds, length.isFinite, length > 0 {
             item.kind = .audio
-            item.duration = tidy(length)
+            item.duration = tidy(there(track, bytes) ?? length)
             item.hasAudio = true
             item.codec = soundName(track)
             return item
@@ -114,11 +114,24 @@ public enum MediaProbe {
 
     /// What is wrong with a file that can be used all the same, in words for people. Nothing, almost always.
     public static func flaw(_ item: MediaItem, project: ID) -> String? {
-        guard item.kind != .audio, let url = Places.file(item, project: project) else { return nil }
-        if case .footage(let f)? = OpenFiles.shared.open(item, project: project), let file = f.file {
-            return file.table.isCut ? "\(quoted(url)) is cut off: only its first \(String(format: file.table.end < 10 ? "%.1f" : "%.0f", file.table.end)) seconds are there. Download or copy it again to get the rest." : nil
-        }
+        guard let url = Places.file(item, project: project) else { return nil }
+        func cut(_ end: Double) -> String { "\(quoted(url)) is cut off: only its first \(String(format: end < 10 ? "%.1f" : "%.0f", end)) seconds are there. Download or copy it again to get the rest." }
+        if item.kind == .audio { return playable(.opened(url)).first.flatMap { there($0, item.bytes ?? .max) }.map(cut) }
+        if case .footage(let f)? = OpenFiles.shared.open(item, project: project), let file = f.file { return file.table.isCut ? cut(file.table.end) : nil }
         return ImageFile.isCut(url) ? "\(quoted(url)) is cut off: a part of the picture is missing. Download or copy it again." : nil
+    }
+
+    /// How many seconds of a sound are there, when its file says that there are more. nil: all of it, or the file doesn't tell.
+    private static func there(_ track: AVAssetTrack, _ size: Int) -> Double? {
+        func isGone(_ c: AVSampleCursor) -> Bool { let p = c.currentSampleStorageRange; return p.offset > 0 && p.offset + p.length > Int64(size) }
+        guard let last = track.makeSampleCursorAtLastSampleInDecodeOrder(), isGone(last) else { return nil }
+        // What comes first is stored first.
+        var a = 0.0, b = last.presentationTimeStamp.seconds
+        while b - a > 0.02 {
+            guard let c = track.makeSampleCursor(presentationTimeStamp: CMTime(seconds: (a + b) / 2, preferredTimescale: 48_000)) else { return nil }
+            if isGone(c) { b = (a + b) / 2 } else { a = (a + b) / 2 }
+        }
+        return a > 0.1 ? a : nil
     }
 
     /// A file for a player of the system. nil for pictures that move, like GIFs: it doesn't know them.

@@ -361,6 +361,11 @@ enum Studio {
         var d = whole
         for part in [204, 504, 804] { let a = from + body * part / 1000; d.replaceSubrange(a..<a + 1000, with: Data(count: 1000)) }
         try d.write(to: holes)
+        // How long it is, is how much of it is there, and people are told.
+        let short = try MediaProbe.inspect(cut), full = try MediaProbe.inspect(url), odd = try MediaProbe.inspect(holes)
+        #expect(abs(short.duration - 36) < 1.5 && abs(full.duration - 60) < 0.1 && odd.duration == full.duration, "\(short.duration), \(full.duration)")
+        #expect(MediaProbe.flaw(short, project: "p")?.contains("“cut.m4a” is cut off: only its first 3") ?? false)
+        #expect(MediaProbe.flaw(full, project: "p") == nil && MediaProbe.flaw(odd, project: "p") == nil)
         // 36 seconds are there of the first one, and the second one is damaged at 12, 30 and 48.
         for (who, listen) in [("player", sound), ("listener", { try listen($0) })] as [(String, (URL) throws -> [Float])] {
             let (short, some) = (try wrong(listen(cut)), try wrong(listen(holes)))
