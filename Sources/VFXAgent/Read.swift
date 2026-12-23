@@ -269,7 +269,7 @@ enum Read {
         guard let t = j.text?.trimmingCharacters(in: .whitespaces), let was = old.components, s.kind != .color else { return nil }
         if s.id != "position", s.id == "scale" || s.range?.lowerBound ?? -1 >= 0, was.contains(where: { $0 != 0 }), let k = change(t) {
             let new = old.with(components: was.map { let v = $0 * k; return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }), v = s.coerce(new) ?? new
-            note("“\(name)”: \(quoted(j)) was read as \(((k * 100).rounded() / 100).short) times what it was, \(Show.value(old, s)) → \(Show.value(v, s)).")
+            note(v == old ? "“\(name)” stays at \(Show.value(old, s)): that is the \(k > 1 ? "most" : "least")." : "“\(name)”: \(quoted(j)) was read as \(((k * 100).rounded() / 100).short) times what it was, \(Show.value(old, s)) → \(Show.value(v, s)).")
             return v
         }
         if was.count == 1, let d = step(t, s) {
@@ -320,7 +320,7 @@ enum Read {
     /// The same with small words around it: "just a little", "a lot", "quite strong".
     static func degree(_ text: String) -> (times: Double, part: Double)? {
         if let d = degrees[Easing.key(text)] { return d }
-        let w = Op.words(text).filter { !["a", "an", "of", "it", "just", "only", "quite", "rather", "pretty", "really", "be", "should"].contains($0) }.joined()
+        let w = Op.words(text).filter { !["a", "an", "of", "it", "just", "only", "quite", "rather", "pretty", "really", "super", "be", "should"].contains($0) }.joined()
         let also = ["little": "low", "verylittle": "verylow", "bit": "low", "littlebit": "low", "touch": "low", "hint": "verylow", "slightly": "low", "faint": "verylow", "subtly": "low", "gently": "low", "lot": "strong", "lots": "strong", "strongly": "strong", "heavily": "heavy", "veryheavy": "extreme", "veryintense": "heavy"]
         return degrees[also[w] ?? w]
     }
@@ -375,10 +375,10 @@ enum Read {
         if share, less > 0, let v = (s.slider ?? s.range).map({ $0.lowerBound * less }) { return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }
         // Low is quiet, not a little less than full.
         if s.id == "volume" { return min(100, 125 * d.part).rounded() }
-        // The letters of a text count in the frame's own pixels.
+        // The letters of a text count in the frame's own pixels. (An effect is as large in every frame.)
         // (Half as much again of a quarter isn't strong yet: a share of the whole is one at 70 %.)
         if s.unit == .percent, top == 100, s.range?.lowerBound == 0, d.times > 1 { return max(min(top, s.def.number * d.times), top * d.part).rounded() }
-        let usual = s.def.number, v = usual == 0 ? top * d.part : min(top, usual * d.times) * (s.id == "size" && s.unit == .px && scene.frame != .zero ? min(scene.frame.x, scene.frame.y) / 1080 : 1)
+        let usual = s.def.number, v = usual == 0 ? top * d.part : min(top, usual * d.times) * (s.id == "size" && s.group == "Text" && scene.frame != .zero ? min(scene.frame.x, scene.frame.y) / 1080 : 1)
         return s.integer || abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100
     }
 
