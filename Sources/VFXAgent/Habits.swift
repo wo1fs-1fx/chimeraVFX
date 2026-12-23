@@ -366,6 +366,11 @@ enum Habits {
                 if let d = call.handed(to: o.name, without: x.name, ["clip": x.value], "“\(x.name)” was taken as “clip”.") { throw Detour(op: taking(word, o), args: d.args, note: d.note) }
             }
             if open, sort.isEmpty { throw CommandError(all ? "To take everything off the timeline: \(Show.call(o.name, ["clip": "all"])). The files stay in the project." : "delete_clips needs “clip”: which one is to go. \(f.roster())") }
+            // ("reset_all" with a clip: what is reset is still there, and what is cleared can be the clip or what is on it.)
+            if !open, sort.isEmpty, all, let clip = call["clip"], w.contains("reset") || !w.isDisjoint(with: ["clear", "empty", "wipe"]) && !Editing.isAll(clip) {
+                let k = try f.clips(clip), has = [("effects", k.contains { !$0.effects.isEmpty }), ("movement", k.contains { $0.props.values.contains(where: \.isAnimated) }), ("masks", k.contains { !$0.masks.isEmpty })], ways = has.compactMap { $0.1 ? Editing.only($0.0, nil, clip, f) : nil }
+                throw CommandError("Nothing was deleted: “\(word)” can mean \(names(k, f.comp)) or only what was put on \(k.count == 1 ? "it" : "them").\(ways.map { " " + $0 }.joined()) To delete \(k.count == 1 ? "the clip" : "the clips"): \(Show.call(o.name, ["clip": clip])).")
+            }
             if sort.isEmpty || !open && call["clip"]?.text.flatMap(f.none) != nil { return try o.run(call) }
             let named = open ? [] : try f.clips(call["clip"] ?? "?").filter { !stay.contains($0.id) }, c = f.comp, odd = named.filter { !fits($0, c) }
             if !open, odd.isEmpty { return try o.run(call) }

@@ -296,8 +296,8 @@ final class Finder {
     private func behind(_ word: String, _ c: Clip) throws {
         guard let r = word.range(of: #"^\s*[cC]\d+(?=[\s:(“"])"#, options: .regularExpression), case let rest = String(word[r.upperBound...]), case let k = Easing.key(rest), !k.isEmpty, Easing.key(word) != Easing.key(c.name) else { return }
         let own = [c.name, c.says].map(Easing.key).filter { !$0.isEmpty }, w = Op.words(rest), bare = Easing.key(rest.replacingOccurrences(of: #"^[\s:(]*(and|or|the)\s"#, with: "", options: [.regularExpression, .caseInsensitive]))
-        // (“c5, not c6” is c5, and so is a line of an outline that tells in brackets where it comes from.)
-        let plain = rest.replacingOccurrences(of: #"\[[^\]]*\]|\{[^}]*\}|<[^>]*>|“[^”]*”|"[^"]*""#, with: " ", options: .regularExpression), ids = Op.words(plain)
+        // (“c5, not c6” and “c5 over c2” are c5, and so is a line of an outline that tells in brackets where it comes from.)
+        let plain = rest.replacingOccurrences(of: #"\[[^\]]*\]|\{[^}]*\}|<[^>]*>|“[^”]*”|"[^"]*"|\b(on|over|above|under|below|behind|before|after|beside|next to|on top of|in front of|from) (the )?(clip )?[cC]\d+\b"#, with: " ", options: [.regularExpression, .caseInsensitive]), ids = Op.words(plain)
         let isNot = plain.range(of: #"^[\s:(,]*(but not|not|without|except|instead of|rather than)\s"#, options: [.regularExpression, .caseInsensitive]) != nil
         if let other = own.contains(bare) ? nil : comp.clips.first(where: { $0.id != c.id && Easing.key($0.name) == bare }) ?? (isNot ? nil : comp.clips.first { $0.id != c.id && ids.contains($0.id) }) {
             guard call.op.takesAway else { return call.warn("“\(word)” was read as \(c.label).") }
@@ -320,10 +320,10 @@ final class Finder {
     /// "c2 audio, c4 audio": the texts in one that begin with the id of a clip each.
     func each(_ s: String) -> [String] { let l = Finder.apart(s); return l.allSatisfy { headed($0) != nil } ? l : [s] }
 
-    /// The times and numbers in a text: "0:01.00–0:04.00", "1 to 3".
+    /// The times and numbers in a text: "0:01.00–0:04.00", "1 to 3". (The number of an id is none.)
     static func times(_ s: String) -> [String] {
         var out: [String] = [], from = s.startIndex
-        while let r = s.range(of: #"\d+:\d\d(\.\d+)?|\d+(\.\d+)?"#, options: .regularExpression, range: from..<s.endIndex) { out.append(String(s[r])); from = r.upperBound }
+        while let r = s.range(of: #"(?<![\w.])(\d+:\d\d(\.\d+)?|\d+(\.\d+)?)"#, options: .regularExpression, range: from..<s.endIndex) { out.append(String(s[r])); from = r.upperBound }
         return out
     }
 

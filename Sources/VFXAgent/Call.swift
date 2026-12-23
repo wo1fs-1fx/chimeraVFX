@@ -101,7 +101,7 @@ final class Call {
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
-        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.quoted(but)).") }
+        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.list((but.array ?? [but]).map(Read.quoted))).") }
         // ("from": "end-2" are its last two seconds.)
         if op.name == "delete_range", given["to"] == nil, given["from"]?.text?.lowercased().hasPrefix("end-") ?? false { given["to"] = "end"; warn("No “to” was given, so it was read as the end of the video.") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
