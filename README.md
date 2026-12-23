@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Keyframes and curves, on a timeline that stays out of your way.</b><br>
-  A video editor with layers, a magnetic main lane, a real curve editor and 277 effects.<br>
+  A video editor with layers, a magnetic main lane, a real curve editor and 280 effects.<br>
   For people, and for the local AI agents that work for them.
 </p>
 
@@ -28,17 +28,25 @@ Final Cut's timeline with After Effects' animation inside it.
 
 - **A timeline that behaves.** Clips on the main lane close up by themselves; everything else hangs over them on layers. Edges snap to
   cuts, the playhead, markers and beats. Blade, trim, ripple, roll, slip, speed, all with the picture following along.
-- **Everything moves.** Every setting of every clip and effect takes keyframes, right under the clip they belong to. Easy ease is one key.
+- **Slow motion that glides.** One click makes new frames between those of a video, in which everything has moved on (optical flow), instead of
+  showing each one several times. New speed ramps have them already.
+- **Everything moves.** Nearly every setting of a clip or an effect takes keyframes, right under the clip they belong to. Easy ease is one key.
   The curve editor shows value and speed the way After Effects does, and a small pad with ready-made eases does the same without a graph.
-- **277 effects, live.** Tape, tubes and film, dither and grunge, oil paint and pencil, 2000s cameras and chrome titles, kaleidoscopes and
+  Expressions know the words you bring from there, from `wiggle` and `loopOut` to `effect("Controls")("Slider")`, and Rove Across Time lets a
+  movement run evenly through its keyframes.
+- **Things stick to what moves.** Choose Clip > Follow Something in the Video… and put a box around it: a title, a sticker, an effect or a mask
+  goes along. What comes out are ordinary keyframes that you can ease, correct and delete.
+- **280 effects, live.** Tape, tubes and film, dither and grunge, oil paint and pencil, 2000s cameras and chrome titles, kaleidoscopes and
   liquid light, next to blurs, keys, color and 63 transitions. Point at one and see it on your own clip before you click.
+- **Steady hands.** The effect Steady (Effects > Framing) takes the trembling and the steps out of video filmed by hand. Pans stay, and it zooms
+  in only as much as it takes to hide the edges.
 - **Sound and words.** Find the beats of a song and move your cuts onto them. Cut the pauses out of speech, turn music down under a voice,
   write captions from what is said, and pick from 37 animated titles.
 - **ChimeraFX inside.** Grade clips with ChimeraFX looks, or open ChimeraFX Studio on the frame you're on and bring the grade back.
-- **Built for agents.** Whatever a person can do, an agent can do through MCP, the `chimeravfx` command or a local web API. With the app
-  open you watch it happen, and one undo takes a whole change back. With it closed, agents edit the project files directly.
+- **Built for agents.** Nearly everything a person can do to a video, an agent can do through MCP, the `chimeravfx` command or a local web API.
+  With the app open you watch it happen, and one undo takes a whole change back. With it closed, agents edit the project files directly.
 
-It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 24 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
+It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 40 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
 and opens in a window when you ask for it.) Nothing leaves your Mac.
 
 ## Build it
@@ -50,11 +58,13 @@ scripts/build-app.sh
 ```
 
 That makes `dist/chimeraVFX.app` with the `chimeravfx` command inside it. To install it, run `scripts/install.sh`: it copies the app into
-Applications (quitting an older copy first) and links the command into `~/.local/bin`. Run both again to update.
+Applications and links the command into `~/.local/bin` (and says so if your shell doesn't look there). An older copy that is open is quit first;
+while it exports, the script stops and changes nothing. Run both again to update.
 
 | Command | What it does |
 |---|---|
 | `scripts/test.sh` | Builds and runs all tests, side by side; checks every effect's settings, presets and shader |
+| `node scripts/tool-calls/run.mjs --model qwen3.5:2b` | Lets a local model edit videos and checks what it did (see [docs/TOOL-CALLS.md](docs/TOOL-CALLS.md)) |
 | `swift scripts/make-icons.swift` | Redraws the icon from code |
 | `swift run fxlab sheet y2k --out y2k.png` | Draws a contact sheet of a category of effects (see [docs/EFFECTS.md](docs/EFFECTS.md)) |
 
@@ -63,12 +73,14 @@ Applications (quitting an older copy first) and links the command into `~/.local
 1. **Drop your clips on the start screen.** The project takes its size and frame rate from the first video.
 2. **Cut.** Press Space to play and ⌘B to cut at the playhead. Drag clips to change their order, drag their edges to trim.
 3. **Add an effect.** Open Effects on the left and point at one: the picture shows it on the selected clip. Double-click to keep it, or drag it
-   onto any clip. Its settings are on the right.
-4. **Make it move.** Click the diamond next to a setting, move the playhead, change the value. Press F9 for easy ease, G for the curves.
-5. **Export** with ⌘E.
+   onto any clip. Its settings are on the right; double-click its name there to call it what you like.
+4. **Make it move.** Click the diamond next to a setting, move the playhead, change the value. F9 (fn F9 on a MacBook) gives the keyframe
+   you're on, or those you selected, an easy ease. G shows the curves.
+5. **Export** with ⌘E. The video goes to `Movies/chimeraVFX` unless you choose another place.
 
 Projects save themselves as you work, one JSON file each, in `~/Library/Application Support/chimeraVFX/Projects/`. Your videos, pictures and
-sound stay where they are. Set `CHIMERAVFX_HOME` to keep projects somewhere else.
+sound stay where they are; only what comes from a folder for temporary things is copied beside the project. Scripts and tests can work
+elsewhere: `CHIMERAVFX_HOME=~/Trial chimeravfx …`. An app opened from the Finder or the Dock doesn't see that setting.
 
 ## Effects
 
@@ -82,15 +94,15 @@ sound stay where they are. Set `CHIMERAVFX_HOME` to keep projects somewhere else
 | **Trippy** (29) | Kaleidoscope · Infinite Zoom · Melt · Acid Warp · Liquid Light Show · Video Feedback · Mandala · Third Eye · Tunnel · Black Hole |
 | **Light & Glow** (21) | Glow · Light Leak · Lens Flare · Halation · Light Rays · Golden Hour · Star Glints · Strobe |
 | **Color** (32) | Color Adjust · Curves · Color Wheels · Teal & Orange · Auto Enhance · Color Match · Duotone · Infrared · LUT |
-| **Blur & Sharpen** (16) | Gaussian Blur · Real Motion Blur · Zoom Blur · Lens Blur · Tilt Shift · Censor · Smooth Skin · Sharpen |
+| **Blur & Sharpen** (17) | Gaussian Blur · Real Motion Blur · Zoom Blur · Lens Blur · Tilt Shift · Censor · Hide Faces · Smooth Skin · Sharpen |
 | **Distort** (26) | Ripple · Fisheye · Liquid Swirls · Ribbed Glass · Rain on Glass · Underwater · Camera Shake · Heat Haze · 3D Shape |
 | **Stylize** (19) | Cartoon · Comic Book · Pixelate · Low Poly · Stained Glass · Toy Bricks · Knitted · LED Wall |
 | **Time** (11) | Trails · Long Exposure · Velocity · Stop Motion · Double Exposure · Slit Scan |
-| **Framing** (20) | Cinema Bars · Instant Photo · Film Strip · Torn Paper · Viewfinder · Phone and Screens · Drop Shadow |
+| **Framing** (22) | Steady · Cinema Bars · Instant Photo · Film Strip · Torn Paper · Viewfinder · Phone and Screens · Drop Shadow |
 | **Key & Cutout** (9) | Green Screen · Cut Out Subject · Sticker · Blur Background · Subject in Color · Luma Key |
 
-Each one has settings you can keyframe, starting points to pick from, and a mix. Effects stack, take masks, and work on adjustment clips. New ones are a few lines
-of Metal: [docs/EFFECTS.md](docs/EFFECTS.md). Agents can write their own, too.
+Each one has settings you can keyframe and a mix, and nearly all have starting points to pick from. Effects stack, take masks, and work on
+adjustment clips. New ones are a few lines of Metal: [docs/EFFECTS.md](docs/EFFECTS.md). Agents can write their own, too.
 
 ## Agents
 
@@ -101,8 +113,11 @@ of Metal: [docs/EFFECTS.md](docs/EFFECTS.md). Agents can write their own, too.
 | `chimeravfx` command | agents that run shell commands | `chimeravfx help` |
 | Web API | scripts and agent frameworks | `POST http://127.0.0.1:47830/v1/command` with the token from `agent.json` |
 
-They all run the same commands as the app. **[AGENTS.md](AGENTS.md)** has them all, with examples. The web API only listens on this Mac, needs a
-token only you can read, and refuses requests from web pages.
+They all run the same commands as the app. **[AGENTS.md](AGENTS.md)** has them all, with examples. The web API is there while the app is open (or
+`chimeravfx serve` runs). It only listens on this Mac, needs a token only you can read, and refuses requests from web pages. The token, and the port
+in case that one was taken, are in `~/Library/Application Support/chimeraVFX/agent.json`.
+
+How tool calls of small local models are understood here, and a harness that tests them with a model of yours: [docs/TOOL-CALLS.md](docs/TOOL-CALLS.md).
 
 ### In Chimera
 
@@ -113,8 +128,9 @@ token only you can read, and refuses requests from web pages.
 - from words alone: "an intro that says CHIMERA in chrome letters over something 2000s"
 - and then: "now in black and white", "make the video faster", "put the title at the end"
 
-It looks for clips and songs in your Movies, Music and Pictures folders; add others to its `media-folders.txt`. It runs in Chimera's sandbox,
-without internet, never changes your files, and nobody else in your network can use it until you allow that in Chimera under Settings → Heads.
+It looks for clips and songs in your Movies, Music and Pictures folders; **Media Folders…** in the Agents panel opens the list, to add others. It
+runs in Chimera's sandbox, without internet, never changes your files, and nobody else in your network can use it until you allow that in Chimera
+under Settings → Heads.
 A video from a chat opens in the editor, too: the Agents panel has the last ones.
 
 ## Keyboard
@@ -128,15 +144,15 @@ A video from a chat opens in the editor, too: the Agents panel has the last ones
 | ⌥[ · ⌥] | trim the start or end to the playhead |
 | ⌫ · ⇧⌫ | delete · delete and close the gap |
 | , · . | nudge a frame (⇧ for ten) |
-| P S R T · U | position, scale, rotation, opacity · everything animated |
-| F9 · ⇧F9 · ⇧⌘F9 | easy ease · in · out |
+| P S R T · U · E | position, scale, rotation, opacity · everything animated · the effects, one after the other |
+| F9 · ⇧F9 · ⇧⌘F9 | easy ease · in · out (with fn on a MacBook) |
 | K · ⇧K · ⌥K | next, previous keyframe (while it plays, K stops) · add one |
+| ⌥P · ⌥R · ⌥T · ⌥A | set or take away a keyframe of position, rotation, opacity, anchor |
 | G | curve editor |
-| ⌥click | on the diamond of a setting: write an expression |
 | M · ⌥M | marker · beat |
 | I O · ⌥X | start and end of the range · clear it |
 | N · ⌥N | snapping · magnetic main lane |
-| ⌘T · ⌥⌘T | crossfade · time remap |
+| ⌘T · ⌥⌘T | Cross Dissolve · time remap |
 | ⌥F · ⌥G | freeze frame · nest the selected clips |
 | E · W · Q · D | on a file in the library: append, insert, connect, overwrite |
 | ⌥drag · ⌘ held | copy a clip · drag without snapping |
@@ -146,14 +162,18 @@ A video from a chat opens in the editor, too: the Agents panel has the last ones
 ## Good to know
 
 - Captions from speech use the Mac's own speech recognition. macOS asks for your permission the first time.
+- What sticks to something in a video holds best to things with clear edges. When it loses one (it turned round, left the picture or was covered
+  for long), the app says where, and you can go on from there.
 - HDR video from phones comes in with the right colors and goes out as normal (SDR) video.
+- Files macOS can't open, like MKV and WebM, can be converted if you have ffmpeg: the app asks first and keeps the copy with the project.
+- Hide Faces finds the faces in a clip by itself and stays on them, but it can miss one for a moment. Watch the clip once before you publish it.
 - Your own looks, effects and stacks are kept in `~/Library/Application Support/chimeraVFX/`, next to the projects.
 
 ## How it's built
 
 ```
 Sources/
-  VFXCore/         the project model, keyframes, timeline edits, expressions (Foundation only)
+  VFXCore/         the project model, keyframes, timeline edits, expressions (Foundation and JavaScriptCore only)
   VFXEffects/      the library: effects, transitions, motions, titles, as data and Metal shader text
   VFXRender/       decoding, compositing, text, sound, analysis, export, ChimeraFX looks
   VFXAgent/        the commands, project files and the local web API
@@ -161,8 +181,9 @@ Sources/
   VFXCLI/          chimeravfx: the command line and the MCP server
   FXLab/           fxlab: draws and measures effects while they are being written
 Tests/             the test suites, and ChimeraFX's own renderer (C++) that our looks are checked against
-Resources/         Info.plist, the icon, Archivo (SIL OFL 1.1), ChimeraFX's engine and Studio
-docs/              EFFECTS.md, UI.md
+Resources/         Info.plist, the icon, Archivo (SIL OFL 1.1), ChimeraFX's engine and Studio, the Head for Chimera
+scripts/           build, install, test, let local models try the tools, draw the icon
+docs/              EFFECTS.md, UI.md, TOOL-CALLS.md, and the tools' definitions as JSON
 ```
 
 The look is Chimera's: machined graphite, the Archivo typeface and the LED dot-matrix mark, with purple for this one.

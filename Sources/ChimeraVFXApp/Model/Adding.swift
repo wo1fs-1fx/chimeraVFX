@@ -312,7 +312,7 @@ extension AppModel {
     nonisolated static func item(from u: URL, for project: ID) throws -> MediaItem {
         var m = try MediaProbe.inspect(u)
         let own = try Places.kept(u, project: project)
-        if own != u { m = try MediaProbe.inspect(own) }
+        if own != u { m = try MediaProbe.copy(own, of: m) }
         m.path = Places.path(own, project: project)
         return m
     }

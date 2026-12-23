@@ -119,5 +119,7 @@ extension Guide {
     `Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects, `ChimeraFX`
     saved looks. Finished videos go to `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline
     in order, lock the file against others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
+
+    Working on the source code? `docs/TOOL-CALLS.md` there says how calls are read, what small models really send, and how that is tested.
     """
 }

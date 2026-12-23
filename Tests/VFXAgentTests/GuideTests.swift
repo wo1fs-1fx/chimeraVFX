@@ -140,5 +140,9 @@ import VFXCore
         let text = try String(contentsOf: file, encoding: .utf8)
         #expect(text == Guide.document + "\n", "AGENTS.md is older than the commands. Write it again: chimeravfx docs > AGENTS.md")
         for o in Op.all { #expect(text.contains("| `\(o.name)` |")) }
+        for (name, choice) in [("basic", MCPServer.Choice.basic), ("full", .full)] {
+            let there = try? String(contentsOf: file.deletingLastPathComponent().appendingPathComponent("docs/tools/\(name).json"), encoding: .utf8)
+            #expect(there == MCPServer.definitions(choice) + "\n", "docs/tools/\(name).json is older than the commands. Write it again: chimeravfx ops \(name) --json > docs/tools/\(name).json")
+        }
     }
 }

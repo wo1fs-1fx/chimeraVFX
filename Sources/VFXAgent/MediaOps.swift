@@ -74,7 +74,7 @@ enum Media {
         var copied = false
         let out = try list.map { m -> MediaItem in
             guard m.path.hasPrefix("/"), case let u = URL(fileURLWithPath: m.path), case let own = try call.copies.kept(u, project: p.id), own != u else { return m }
-            var n = try call.engine.tools.probe(own.path)
+            var n = try MediaProbe.copy(own, of: m)
             n.path = Places.path(own, project: p.id)
             n.bookmark = nil
             copied = copied || stock[n.path] == nil

@@ -28,6 +28,17 @@ public enum MediaProbe {
         do { return try look(at: url) } catch let e as Foreign { throw CommandError(e.message) }
     }
 
+    /// What was found out about a file, for a copy of it. Nothing has to be found out twice: while the video hardware is stuck that takes seconds.
+    public static func copy(_ url: URL, of item: MediaItem) throws -> MediaItem {
+        let url = URL(fileURLWithPath: url.path).standardized
+        // (Something may still have been writing it.)
+        guard let bytes = item.bytes, try checkAccess(url) == bytes else { return try inspect(url) }
+        var m = MediaItem(id: "", name: url.deletingPathExtension().lastPathComponent, kind: item.kind, path: url.path, duration: item.duration,
+                          width: item.width, height: item.height, fps: item.fps, hasAudio: item.hasAudio)
+        (m.hdr, m.codec, m.bytes, m.bookmark) = (item.hdr, item.codec, bytes, try? url.bookmarkData())
+        return m
+    }
+
     /// True when macOS can't open a file that ffmpeg can turn into one it can: the moment to offer `convert`, if there is a `converter`.
     public static func needsConversion(_ url: URL) -> Bool {
         do { _ = try look(at: url); return false } catch { return error is Foreign }
@@ -61,7 +72,8 @@ public enum MediaProbe {
             if file.isProtected { throw CommandError("\(quoted(url)) is copy-protected, so it can't be edited.") }
             let codec = videoName(file)
             // Some files say they can be decoded and can't: only a try tells. When it just takes long, or the file changes meanwhile, it isn't to blame.
-            guard footage.frame(at: 0, viewer: "import", patience: 3) != nil || !footage.isHopeless || footage.isClosed else { throw foreign(url, "macOS can't decode the \(codec) in \(quoted(url))") }
+            // (Longer than `silence`: with stuck video hardware the next ones, and whoever wants to see this one, then do without it at once.)
+            guard footage.frame(at: 0, viewer: "import", patience: 6) != nil || !footage.isHopeless || footage.isClosed else { throw foreign(url, "macOS can't decode the \(codec) in \(quoted(url))") }
             let sounds = playable(file.asset)
             let soundEnd = sounds.compactMap { ($0.now("timeRange") as NSValue?)?.timeRangeValue.end.seconds }.filter(\.isFinite).max() ?? 0
             // Sound often ends a little after the last picture; only a real difference counts.
