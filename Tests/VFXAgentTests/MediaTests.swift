@@ -110,6 +110,8 @@ import VFXRender
         let r = b.ok(["op": "export_video", "file": .string(srt.path), "from": 1, "to": 1.5])
         #expect(r.warnings.contains { $0.contains("trip 2.srt") })
         #expect(try String(contentsOf: b.folder.appendingPathComponent("trip 2.srt"), encoding: .utf8).contains("00:00:00,000 --> 00:00:00,500"))
+        let same = b.ok(["op": "export_video", "file": .string(srt.path), "from": 1, "duration": 0.5, "overwrite": true])
+        #expect(try String(contentsOf: srt, encoding: .utf8).contains("00:00:00,000 --> 00:00:00,500") && same.warnings.allSatisfy { !$0.contains("duration") })
         #expect(b.ok(["op": "export_video", "file": .string(srt.path), "format": "vtt"]).message.contains("trip.vtt"))
         // Texts that somebody put there one by one are captions when they are named.
         let own = b.folder.appendingPathComponent("own.srt")
@@ -118,6 +120,68 @@ import VFXRender
         // An address is a place like a path.
         let more = b.folder.appendingPathComponent("a trip.srt")
         #expect(b.ok(["op": "export_video", "file": .string(more.absoluteString)]).message.contains(more.path) && FileManager.default.fileExists(atPath: more.path))
+    }
+
+    /// A film that was brought in is never written over: not with another ending or in capitals, not from another project, and not where the project has a copy of it.
+    @Test func whatWasGivenIsNeverWrittenOver() throws {
+        let b = try Bench.trip(width: 64, height: 36), fm = FileManager.default, passing = fm.temporaryDirectory.appendingPathComponent("given-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: passing) }
+        try b.store.create(Project(id: "other", name: "Other", width: 64, height: 36, fps: 30))
+        for p in ["trip", "other"] { b.ok(["op": "add_solid", "project": .string(p), "color": "teal", "duration": 0.2]) }
+        for folder in [passing, b.folder] {
+            func place(_ name: String) -> JSON { .string(folder.appendingPathComponent(name).path) }
+            for (op, name) in [("export_video", "film.mp4"), ("render_frame", "still.png")] { b.ok(["op": .string(op), "file": place(name)]); b.ok(["op": "add_clip", "media": place(name), "duration": 0.2]) }
+            let film = try Data(contentsOf: folder.appendingPathComponent("film.mp4")), still = try Data(contentsOf: folder.appendingPathComponent("still.png"))
+            for name in ["film.mp4", "film.avi", "FILM.MP4", "film"] {
+                b.no(["op": "export_video", "file": place(name), "overwrite": true], "is used in this project, so nothing is written over it. Take another name: export_video {\"project\": \"trip\", \"file\": \"\(folder.path)/")
+                b.no(["op": "export_video", "project": "other", "file": place(name), "overwrite": true], "is used in the project “Trip”")
+            }
+            #expect(throws: CommandError.self) { try Exporter.export(b.project, to: folder.appendingPathComponent("Film.mp4"), ExportSettings(), media: MediaPool(), sound: Mixer(), subjects: nil) }
+            let r = b.ok(["op": "export_video", "file": place("film.mp4")])
+            #expect(r.warnings == ["“film.mp4” is used in this project, so this one is “film 2.mp4”."], "\(r.all)")
+            // What nobody brought in is replaced when that is asked for.
+            #expect(b.ok(["op": "export_video", "file": place("film 2.mp4"), "overwrite": true]).message.contains("/film 2.mp4 ("))
+            for p in ["trip", "other"] { #expect(!b.ok(["op": "render_frame", "project": .string(p), "file": place("Still.png")]).message.contains("Still.png")) }
+            #expect(try Data(contentsOf: folder.appendingPathComponent("film.mp4")) == film && Data(contentsOf: folder.appendingPathComponent("still.png")) == still)
+        }
+    }
+
+    /// Undo after analyze_media took back what had been found, and the change before it was still there.
+    @Test func whatWasFoundIsNoChange() throws {
+        let b = try Bench.trip()
+        let k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        b.ok(["op": "set", "clip": .string(k), "set": ["opacity": 50]])
+        b.ok(["op": "analyze_media", "media": "m1", "find": "scenes"])
+        #expect(try !b.ok(["op": "undo"]).message.contains("Analyze") && b.clip(k).prop("opacity").value.number == 100)
+        #expect(try !b.ok(["op": "redo"]).message.contains("Analyze") && b.clip(k).prop("opacity").value.number == 50)
+        // A file that came in for it is one.
+        b.ok(["op": "analyze_media", "media": .string(Material.song.path), "find": "beats"])
+        #expect(try b.project.media.count == 2 && b.ok(["op": "undo"]).message.contains("Import “song”") && b.project.media.count == 1)
+    }
+
+    /// The file was gone, and nothing was said when it was put on the timeline.
+    @Test func filesThatAreGoneAreTold() throws {
+        let b = try Bench.trip(), u = b.folder.appendingPathComponent("gone.png")
+        try Material.picture(u, 320, 180, hue: 0.2)
+        b.ok(["op": "import_media", "files": .string(u.path), "describe": false])
+        #expect(b.ok(["op": "add_clip", "media": "m1"]).warnings.allSatisfy { !$0.contains("missing") })
+        try FileManager.default.removeItem(at: u)
+        #expect(b.ok(["op": "add_clip", "media": "m1", "duration": 1]).warnings.contains { $0.hasPrefix("The file of m1 “gone” is missing") })
+    }
+
+    /// "overwrite" was said of film.avi, and the film.mp4 beside it, which nobody had named, was gone.
+    @Test func overwriteIsForTheFileThatWasNamed() throws {
+        let b = try Bench.trip(width: 64, height: 36), mine = ["film.mp4", "film.srt"].map(b.folder.appendingPathComponent)
+        func place(_ name: String) -> String { b.folder.appendingPathComponent(name).path }
+        b.ok(["op": "add_solid", "color": "teal", "duration": 0.2]); b.ok(["op": "add_captions", "captions": [["start": 0, "end": 0.2, "text": "Hi"]]])
+        for u in mine { try Data("Mine".utf8).write(to: u) }
+        for (more, end) in [([:], "mp4"), (["format": "srt"], "srt")] as [([String: JSON], String)] {
+            let r = b.ok(.object(["op": "export_video", "file": .string(place("film.avi")), "overwrite": true].merging(more) { $1 }))
+            #expect(r.data["file"]?.text == place("film 2.\(end)") && r.warnings.contains { $0.contains("“film.\(end)”, which is not the file you named, so this one is “film 2.\(end)”. To replace it: export_video {") && $0.contains(#""file": "\#(place("film.\(end)"))""#) }, "\(r.all)")
+        }
+        #expect(try mine.allSatisfy { try String(contentsOf: $0, encoding: .utf8) == "Mine" })
+        // One that was made here by such a call is replaced by the next.
+        for _ in 0..<2 { #expect(b.ok(["op": "export_video", "file": .string(place("new.avi")), "overwrite": true]).data["file"]?.text == place("new.mp4")) }
     }
 }
 
@@ -159,6 +223,35 @@ import VFXRender
         // Two files in one call are one note, too.
         for u in [one, other] { try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try Material.picture(u, 240, 180, hue: 0.7) }
         #expect(told(b.ok(["op": "batch", "ops": [["op": "create_project", "name": "Two"], ["op": "add_clip", "media": .list([one.path, other.path])]]])) == 1)
+    }
+
+    /// A copy is known by the name of its file, in any capitals, and by where it came from, also when nothing is there any more.
+    @Test func copiesAreKnownByTheirFiles() throws {
+        let b = Bench(), fm = FileManager.default, there = fm.temporaryDirectory.appendingPathComponent("known-\(UUID().uuidString)"), empty = there.appendingPathComponent("empty")
+        defer { try? fm.removeItem(at: there) }
+        b.id = b.ok(["op": "create_project", "name": .string("Known \(UUID().uuidString.prefix(8))")]).project ?? ""
+        func place(_ s: String) -> JSON { .string(there.appendingPathComponent(s).path) }
+        try fm.createDirectory(at: empty, withIntermediateDirectories: true)
+        for (i, s) in ["talk.png", "a/shot.png", "b/shot.png"].enumerated() { try fm.createDirectory(at: there.appendingPathComponent(s).deletingLastPathComponent(), withIntermediateDirectories: true); try Material.picture(there.appendingPathComponent(s), 100 + 20 * i, 90, hue: 0.2) }
+        try fm.linkItem(at: Material.song, to: there.appendingPathComponent("talk.wav"))
+        // What is only true when it is done isn't told before.
+        #expect(!b.no(["op": "add_clip", "media": place("talk.png"), "at": "banana"], "“banana” isn't one").all.contains("is copied"))
+        let r = b.ok(["op": "import_media", "files": [place("talk.png"), place("empty"), place("talk.wav")], "describe": false])
+        #expect(r.warnings.count == 2 && r.warnings.contains { $0.contains("There is nothing in \(empty.path) that can be imported: it is empty") } && r.warnings.contains { $0.contains("is copied into the project") }, "\(r.all)")
+        for name in ["TALK.WAV", "talk.wav", "asset:talk.wav"] { let r = b.ok(["op": "add_clip", "media": .string(name), "at": 0]); #expect(try b.project.item(b.clip(r.clip).media)?.path == "asset:talk.wav" && r.warnings.isEmpty, "\(name): \(r.all)") }
+        for files: JSON in [["TALK.PNG"], [place("TALK.PNG")]] where fm.fileExists(atPath: there.appendingPathComponent("TALK.PNG").path) { #expect(b.ok(["op": "import_media", "files": files]).message.hasPrefix("Nothing ")) }
+        // Swapped for another file of its name it keeps its own, and doing it once is enough.
+        b.ok(["op": "import_media", "files": [place("a/shot.png")], "describe": false])
+        let shot = try #require(try b.project.media.last), swap: JSON = ["op": "relink_media", "media": .string(shot.id), "file": place("b/shot.png")]
+        #expect(b.ok(swap).all == "\(shot.label) now plays asset:shot 2.png.")
+        #expect(b.ok(swap).all == "Nothing to change: \(shot.label) plays asset:shot 2.png already.")
+        try fm.removeItem(at: #require(b.project.item(shot.id).flatMap { try Places.file($0, project: b.project.id) }))
+        #expect(b.ok(swap).all == "\(shot.label) plays asset:shot 2.png again.")
+        try fm.removeItem(at: there)
+        let gone = b.ok(["op": "add_clip", "media": place("talk.png")])
+        #expect(try gone.warnings.contains("There is no file at \(there.path)/talk.png, so m1 “talk” of this project was taken.") && b.clip(gone.clip).media == "m1", "\(gone.all)")
+        b.no(["op": "add_clip", "media": place("other.png")], "There is no file or folder at")
+        #expect(b.ok(["op": "remove_media", "media": place("b/shot.png")]).message.contains("Took \(shot.label) out"))
     }
 
     /// Folders in folders, a list of what stayed out, and copies of what macOS can't open.

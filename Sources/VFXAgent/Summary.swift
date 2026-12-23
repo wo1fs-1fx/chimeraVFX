@@ -54,7 +54,20 @@ enum Show {
     /// What it is called on this clip, and what it is, when that doesn't say so.
     private static func names(_ e: Effect, _ k: Clip) -> (name: String, kind: String?) {
         let own = k.called(e), plain = EffectRegistry.shared[e.type]?.name ?? e.type
-        return (own, own == plain || own.hasPrefix(plain + " ") && Int(own.dropFirst(plain.count + 1)) != nil ? nil : plain)
+        guard own == plain || own.hasPrefix(plain + " ") && Int(own.dropFirst(plain.count + 1)) != nil else { return (own, plain) }
+        return look(e).map { ($0, plain) } ?? (own, nil)
+    }
+
+    /// The name of a look. As effects they are all called “ChimeraFX Look”.
+    static func look(_ e: Effect) -> String? { e.type == ChimeraFX.effect ? e.params["look"].flatMap { look($0.value.text) } : nil }
+    private static func look(_ t: String) -> String? { t.isEmpty ? nil : (try? JSON.parse(t))?["name"]?.text ?? LookStore.shared.find(t)?.name }
+
+    /// The effects that are on in a clip, by the names people know: "VHS Tape", "the look “Hard Shadow”". One that the clip is called after goes without saying.
+    static func worn(_ k: Clip) -> [String] {
+        k.effects.filter(\.enabled).compactMap { e in
+            let look = look(e), n = look ?? EffectRegistry.shared[e.type]?.name ?? e.type
+            return n == k.name ? nil : look == nil ? n : "the look “\(n)”"
+        }
     }
 
     /// Names are quoted in answers, and strangers' files have some that are as long as a book: of those the beginning has to do.
@@ -126,22 +139,25 @@ enum Show {
         guard p.mainComp.clips.isEmpty else {
             let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), rest = p.media.filter { !used.contains($0.id) }
             guard idle, !rest.isEmpty else { return nil }
-            return "Not on the timeline yet: \(rest.prefix(8).map(\.label).joined(separator: ", "))\(rest.count > 8 ? "…" : ""). Next: \(call("add_clip", ["project": id, "media": .string(rest.prefix(12).map(\.id).joined(separator: ", "))]))."
+            return "Not on the timeline yet: \(rest.prefix(8).map(\.label).joined(separator: ", "))\(rest.count > 8 ? " and \(rest.count - 8) more" : ""). Next: \(call("add_clip", ["project": id, "media": .string(list(rest))]))."
         }
         if seen.isEmpty {
             // In plain words: small models copy the path of an example instead of the one they were given, and take a list of calls for a plan of
             // what is still to come, the project included.
             return "Put something on its timeline now: the files you were given, with add_clip. If there are none, add_generator makes a background (gradient, starfield, synthHorizon, neonTunnel…). add_title is for words."
         }
-        let song = p.media.first { $0.kind == .audio }
+        let sounds = p.media.filter { $0.kind == .audio }, song = sounds.first
         var montage: [String: JSON] = ["project": id]
         if let s = song { montage["music"] = .string(s.id) }
         // (Two offers side by side are both taken up, and everything is there twice. So it says that it is one or the other.)
-        let list = seen.prefix(12) + [song].compactMap { $0 }, one = seen.count == 1
+        let one = seen.count == 1
         // (Ten of ten that were asked for "four shots of three seconds" put the files on in full, because nothing said how long that gets.)
-        let films = seen.prefix(12).contains { $0.kind == .video }, long = seen.prefix(12).reduce(0) { $0 + ($1.kind == .image || $1.duration <= 0 ? 5 : $1.duration) }
-        return "Next: \(call("add_clip", ["project": id, "media": .string(list.map(\.id).joined(separator: ", "))])) puts \(one ? "it" : "them") on the timeline\(one ? "" : films ? ", one after the other, each as long as its file: \(Show.seconds(long)) together" : ", one after the other")\(song == nil ? "" : ", with the song under \(one ? "it" : "them")").\(one || !films ? "" : " For only some seconds of each add “duration” to it.")\(seen.count > 1 || song != nil ? " Or instead of that \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " with cuts on the beat")." : "")"
+        let films = seen.contains { $0.kind == .video }, long = seen.reduce(0) { $0 + ($1.kind == .image || $1.duration <= 0 ? 5 : $1.duration) }
+        return "Next: \(call("add_clip", ["project": id, "media": .string(list(seen) + (song.map { ", \($0.id)" } ?? ""))])) puts \(one ? "it" : "them") on the timeline\(one ? "" : films ? ", one after the other, each as long as its file: \(Show.seconds(long)) together" : ", one after the other")\(song.map { sounds.count > 1 ? ", with \($0.label) under \(one ? "it" : "them")" : ", with the song under \(one ? "it" : "them")" } ?? "").\(sounds.count > 1 ? " Not in it: \(Read.list(sounds.dropFirst().prefix(4).map(\.label) + (sounds.count > 5 ? ["\(sounds.count - 5) more"] : [])))." : "")\(one || !films ? "" : " For only some seconds of each add “duration” to it.")\(seen.count > 1 || song != nil ? " Or instead of that \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " with cuts on the beat")." : "")"
     }
+
+    /// The ids for a call, of many as "m1–m14".
+    private static func list(_ m: [MediaItem]) -> String { m.count > 12 ? ids(m.map(\.id)).replacingOccurrences(of: " and ", with: ", ") : m.map(\.id).joined(separator: ", ") }
 
     /// JSON with the spaces people put in.
     private static func spaced(_ j: JSON) -> String {
@@ -161,7 +177,7 @@ enum Show {
         guard s.kind == .look else { return s.describe(v) }
         let t = v.text
         if t.isEmpty { return "none" }
-        return "“\((try? JSON.parse(t))?["name"]?.text ?? LookStore.shared.find(t)?.name ?? "a grade")”"
+        return "“\(look(t) ?? "a grade")”"
     }
 
     /// An animated or fixed property: "100%", "0% → 100% in its first 0.5 s (2 keyframes)".

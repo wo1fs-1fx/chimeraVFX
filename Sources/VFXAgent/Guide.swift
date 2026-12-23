@@ -86,7 +86,7 @@ enum Guide {
     - Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or "shadow": 60.
     - Room at the edges. In vertical videos keep the lowest quarter and the right edge free: the apps put their buttons there.
     - Never on top of each other. A text or title without a "position" goes below what can be read there at that time, or above it.
-    - One font, two weights. add_title has finished designs (list_titles) that beat most of what can be built by hand.
+    - One font, two weights. add_title has finished designs (list_effects with "kind": "titles") that beat most of what can be built by hand.
     - "gradient": ["#FF5FA2", "#7B5CFF"] lets letters fade from one color to another, shapes too. With a direction: {"from": "#FF5FA2", "to": "#7B5CFF", "angle": 0}; 0 runs left to right, 90 top to bottom.
 
     ## Movement
@@ -242,7 +242,7 @@ enum Guide {
     - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
       A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
     - Titles and stickers stick to what moves in a video: {"op": "track", "project": "trip", "clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"}. The box: left, top, right, bottom in percent of the render_frame at that moment. Or "follow": "face".
-    - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
+    - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_effects with "kind": "easings"), or a bezier like "0.2, 0.9, 0.1, 1".
     - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
     - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
     - Groups: "comp" is the id of a group to work inside of.

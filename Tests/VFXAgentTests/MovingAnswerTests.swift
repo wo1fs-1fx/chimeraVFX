@@ -1,0 +1,183 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+
+/// What commands say about movements: advice that does what it says and takes nothing else away, times of a clip, of a group and of the video, and words
+/// that mean another movement than the one of that name.
+@Lane2 struct MovingAnswerTests {
+    private func film() throws -> (Bench, ID) {
+        let b = try Bench.trip()
+        return (b, b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip)
+    }
+    private func keys(_ b: Bench, _ id: ID, _ name: String) throws -> [Double] { try b.clip(id).prop(name).keys.map { ($0.v.components?.first ?? -1).rounded() } }
+    /// The calls that stand in a note, in their order.
+    private func calls(_ note: String) throws -> [JSON] {
+        let all = try NSRegularExpression(pattern: #"([a-z_]+) (\{.*?\})(?=[.,]|$)"#).matches(in: note, range: NSRange(note.startIndex..., in: note))
+        return all.compactMap { m in
+            guard let n = Range(m.range(at: 1), in: note), let a = Range(m.range(at: 2), in: note), var o = (try? JSON.parse(String(note[a])))?.object else { return nil }
+            o["op"] = .string(String(note[n]))
+            return .object(o)
+        }
+    }
+
+    // MARK: Advice
+
+    /// "Undo, then …" after add_title took the title away that had just been added.
+    @Test func adviceKeepsWhatWasAdded() throws {
+        let (b, _) = try film(), r = b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "motion": "zoom in"]), note = try #require(r.warnings.first { $0.contains("slow zoom") })
+        #expect(!note.contains("undo") && r.message.contains("arrives with Zoom In"), "\(note)")
+        let list = try calls(note)
+        #expect(list.map { $0["op"]?.text } == ["clear_animation", "animate"], "\(note)")
+        for c in list { b.ok(c) }
+        #expect(try keys(b, r.clip, "scale") == [100, 120])
+        // A fade can be meant for the end as well: that is added, and nothing is taken back.
+        let w = b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3, "motion": "fade"]), more = try #require(w.warnings.first { $0.contains("fade out") })
+        #expect(!more.contains("undo"), "\(more)")
+        for c in try calls(more) { b.ok(c) }
+        #expect(try b.clip(w.clip).says == "Hello" && keys(b, w.clip, "opacity") == [0, 100, 100, 0])
+
+        // The same for a title that is made of several clips: it is named by its words.
+        let t = b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Anna Lee", "Director"], "at": 0, "duration": 4, "motion": "zoom in"]), said = try #require(t.warnings.first { $0.contains("slow zoom") })
+        let words = try #require(try b.comp.clips.first { $0.says == "Anna Lee" }).id
+        #expect(said.contains("how \(words) arrives") && !said.contains("undo"), "\(said)")
+        for c in try calls(said) { b.ok(c) }
+        #expect(try b.comp.clips.contains { $0.says == "Anna Lee" })
+    }
+
+    /// For several new clips it is said once, with a call that is for all of them.
+    @Test func adviceForSeveral() throws {
+        let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)], "motion": "zoom in"]), notes = r.warnings.filter { $0.contains("slow zoom") }
+        #expect(notes.count == 1 && r.message.contains("Each arrives with Zoom In"), "\(r.message) \(r.warnings)")
+        for c in try calls(notes.first ?? "") { b.ok(c) }
+        #expect(try r.clips.allSatisfy { try keys(b, $0, "scale") == [100, 120] })
+    }
+
+    /// On a clip that was there one undo takes back just the movement. In a batch it would take back all of it.
+    @Test func adviceBeginsWithUndoOnlyWhereThatIsEnough() throws {
+        let (b, id) = try film(), r = b.ok(["op": "apply_motion", "clip": .string(id), "motion": "zoom in"]), note = try #require(r.warnings.first { $0.contains("slow zoom") })
+        #expect(note.contains("undo, then animate"), "\(note)")
+        let all = b.ok(["op": "batch", "commands": [["op": "add_text", "text": "Hi", "at": 0, "duration": 2], ["op": "apply_motion", "clip": .string(id), "motion": "zoom in"]]])
+        #expect(!all.warnings.contains { $0.contains("undo, then") }, "\(all.warnings)")
+        // The other movements of the call are in the call that is offered.
+        let two = b.ok(["op": "apply_motion", "clip": .string(id), "motion": "pop, fade"]), fade = two.warnings.first { $0.contains("fade") } ?? ""
+        #expect(!fade.contains("\"motion\": \"fade out\"") || fade.contains("pop"), "\(two.warnings)")
+    }
+
+    // MARK: Arriving
+
+    /// A fade that is asked for beside a movement took its place: there is one way to arrive.
+    @Test func arrivingAndFading() throws {
+        let (b, id) = try film(), clip = JSON.string(id)
+        let r = b.ok(["op": "apply_motion", "clip": clip, "motion": "zoom in, fade in"])
+        #expect(r.message.contains("Zoom In") && !r.message.contains("Fade In") && r.warnings.contains { $0.contains("needed nothing more") }, "\(r.message) \(r.warnings)")
+        #expect(try b.clip(id).prop("depth").isAnimated || b.clip(id).prop("scale").isAnimated)
+        for words in ["slide in from the left, fade in, fade out", "fade in, slide in from the left, fade out"] {
+            let s = b.ok(["op": "apply_motion", "clip": clip, "motion": .string(words)])
+            #expect(try keys(b, id, "opacity") == [0, 100, 100, 0] && b.clip(id).prop("position").keys.count == 2, "\(words): \(s.message)")
+        }
+        // Another way to arrive takes the place of the first, and says so.
+        #expect(b.ok(["op": "apply_motion", "clip": clip, "motion": "slide in from the right"]).message.contains("instead of Slide from Left"))
+    }
+
+    /// Only how it arrives is taken off; what somebody made stays.
+    @Test func theArrivalAloneGoes() throws {
+        let (b, id) = try film(), clip = JSON.string(id)
+        b.ok(["op": "apply_motion", "clip": clip, "motion": "zoom in, fade out"])
+        let r = b.ok(["op": "animate", "clip": clip, "property": "scale", "from": 100, "to": 120]), note = try #require(r.warnings.first { $0.contains("also arrives with Zoom In") })
+        for c in try calls(note) { b.ok(c) }
+        #expect(try keys(b, id, "scale") == [100, 120] && keys(b, id, "opacity") == [100, 0] && !b.clip(id).prop("depth").isAnimated)
+        b.no(["op": "clear_animation", "clip": clip, "property": "arrival"], "without a ready-made movement", "scale, opacity")
+        b.ok(["op": "clear_animation", "clip": clip, "property": "exit"])
+        #expect(try keys(b, id, "scale") == [100, 120] && keys(b, id, "opacity").isEmpty)
+    }
+
+    /// A slow pull out on a picture that grows by keyframes of its own still grows.
+    @Test func aCameraMoveOnOwnKeyframes() throws {
+        let (b, id) = try film(), clip = JSON.string(id)
+        b.ok(["op": "animate", "clip": clip, "property": "scale", "from": 100, "to": 120])
+        let r = b.ok(["op": "apply_motion", "clip": clip, "motion": "slow pull out"]), note = try #require(r.warnings.first { $0.contains("keyframes of its own") })
+        for c in try calls(note) { b.ok(c) }
+        let k = try keys(b, id, "scale")
+        #expect(k.count == 2 && k[0] > k[1] && k[1] == 100, "\(k)")
+        // One camera move after the other needs no word.
+        #expect(!b.ok(["op": "apply_motion", "clip": clip, "motion": "slow push in"]).warnings.contains { $0.contains("of its own") })
+    }
+
+    // MARK: Values
+
+    /// From -20 to 0 is from faint to as recorded. 0 was silence, in percent.
+    @Test func volumeInDecibels() throws {
+        let b = try Bench.trip(), id = b.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip, clip = JSON.string(id)
+        for (from, to) in [(JSON(-20), JSON(0)), ("-20 dB", 0), ("-20dB", "0dB")] {
+            b.ok(["op": "animate", "clip": clip, "property": "volume", "from": from, "to": to, "duration": 2])
+            #expect(try keys(b, id, "volume") == [10, 100], "\(from.string()) \(to.string())")
+        }
+        b.ok(["op": "animate", "clip": clip, "property": "volume", "from": 0, "to": 100, "duration": 2])
+        #expect(try keys(b, id, "volume") == [0, 100])
+    }
+
+    /// 130 % opaque is nothing; from 0 to 255 is a fade in another unit, and no picture that grows.
+    @Test func whatIsMoreThanVisible() throws {
+        let (b, id) = try film(), clip = JSON.string(id)
+        b.no(["op": "animate", "clip": clip, "property": "opacity", "from": 100, "to": 130, "duration": 1], "“scale”", #""duration": 1"#)
+        #expect(!b.ok(["op": "animate", "clip": clip, "property": "opacity", "from": 0, "to": 255, "duration": 1]).warnings.contains { $0.contains("“scale”") })
+        #expect(try keys(b, id, "opacity") == [0, 100])
+    }
+
+    /// Words that appear one letter after the other are no keyframes for the words.
+    @Test func wordsThatAppear() throws {
+        let (b, _) = try film(), id = b.ok(["op": "add_text", "text": "Hello world", "at": 1, "duration": 3]).clip, clip = JSON.string(id)
+        #expect(b.ok(["op": "animate", "clip": clip, "property": "text", "from": "", "to": "Hello world", "duration": 1]).warnings.contains { $0.contains("“reveal”") })
+        #expect(try keys(b, id, "reveal") == [0, 100] && b.clip(id).says == "Hello world" && !b.clip(id).prop("text").isAnimated)
+        b.ok(["op": "animate", "clip": clip, "property": "text", "from": "Hello world", "to": "", "duration": 1])
+        #expect(try keys(b, id, "reveal") == [0, 100, 100, 0] && b.clip(id).prop("reveal").keys.map(\.t) == [0, 1, 2, 3])
+        // From 0 to 100 is meant for something else than what it says.
+        b.no(["op": "animate", "clip": clip, "property": "text", "from": 0, "to": 100], "the words themselves", #""property": "reveal""#)
+        b.no(["op": "animate", "clip": clip, "property": "text", "from": 100, "to": 120], "the words themselves", #""property": "scale""#)
+        b.no(["op": "animate", "clip": clip, "property": "text"], "Say the values", #""property": "reveal""#)
+        #expect(try b.clip(id).says == "Hello world")
+        // A text that is a number can count.
+        let n = b.ok(["op": "add_text", "text": "0", "at": 1, "duration": 3]).clip
+        b.ok(["op": "animate", "clip": .string(n), "property": "text", "from": 0, "to": 100])
+        #expect(try b.clip(n).prop("text").isAnimated)
+    }
+
+    // MARK: Times
+
+    /// In a group clips have times of their own. One that only the video can have is one of the video.
+    @Test func timesInAGroup() throws {
+        let b = try Bench.trip()
+        for m in [Material.beach, Material.street] { b.ok(["op": "add_clip", "media": .string(m.path)]) }
+        let id = b.ok(["op": "add_text", "text": "Hello", "at": 7, "duration": 2]).clip, street = try #require(try Timeline.lane(0, of: b.comp).last).id
+        b.ok(["op": "group_clips", "clip": [.string(street), .string(id)], "name": "End"])
+        let group = try #require(try b.project.comps.first { $0.name == "End" }), k = try #require(group.clip(id))
+        #expect(k.start == 1)
+        let r = b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": 0, "to": 100, "start": 7, "end": 8])
+        let now = try #require(try b.project.comp(group.id)?.clip(id)).prop("opacity").keys.map(\.t)
+        #expect(now == [0, 1] && r.warnings.contains { $0.contains("times on the timeline") } && r.message.contains("0:07.00–0:08.00 of the video"), "\(now) \(r.message) \(r.warnings)")
+        // What the clip can have is a time of the clip.
+        b.ok(["op": "clear_animation", "clip": .string(id)])
+        b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": 0, "to": 100, "start": 1, "end": 2])
+        #expect(try b.project.comp(group.id)?.clip(id)?.prop("opacity").keys.map(\.t) == [1, 2])
+    }
+
+    /// The end is read by the same clock as the start.
+    @Test func anEndAfterTheClip() throws {
+        let (b, _) = try film(), id = b.ok(["op": "add_text", "text": "Hello", "at": 3, "duration": 2]).clip
+        b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": 0, "to": 100, "start": 4, "end": 6])
+        #expect(try b.clip(id).prop("opacity").keys.map(\.t) == [1, 2])
+    }
+
+    // MARK: Anchors
+
+    /// 0 % is the top left corner and 50 % the middle, as in other programs.
+    @Test func anchorsInPercent() throws {
+        let (b, id) = try film(), clip = JSON.string(id), size = try Sizing.natural(b.clip(id), b.project, b.comp)
+        for (said, at) in [("50%, 50%", Vec2.zero), ("0%, 0%", Vec2(-size.x / 2, -size.y / 2)), ("100%, 50%", Vec2(size.x / 2, 0)), ("center", .zero), ("top left", Vec2(-size.x / 2, -size.y / 2)), ("bottom", Vec2(0, size.y / 2))] {
+            b.ok(["op": "set", "clip": clip, "anchor": .string(said)])
+            let a = try b.clip(id).prop("anchor").value.point
+            #expect(abs(a.x - at.x) < 0.01 && abs(a.y - at.y) < 0.01, "\(said): \(a)")
+        }
+    }
+}

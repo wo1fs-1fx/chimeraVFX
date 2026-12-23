@@ -193,6 +193,38 @@ import VFXCore
         }
     }
 
+    /// A property sent as an effect takes everything along: values as values, times as times, and what isn't said is what the clip has now.
+    @Test func propertiesSentAsEffects() throws {
+        let b = try Bench.colors()
+        func keys(_ effect: String, _ settings: JSON, _ prop: String = "scale", on clip: ID = "c1") throws -> [[Double]] {
+            let r = b.ok(["op": "add_effect", "clip": .string(clip), "effect": .string(effect), "settings": settings]), q = try b.clip(clip).prop(prop)
+            #expect(r.warnings.first?.contains("“\(effect)” is no effect") == true, "\(r.all)")
+            b.ok(["op": "undo"])
+            func n(_ v: Value) -> Double { prop == "scale" || prop == "position" ? v.point.x : v.number }
+            return q.keys.isEmpty ? [[n(q.value)]] : q.keys.map { [$0.t, n($0.v)] }
+        }
+        // (In a new order in each process: a duration was the goal of every other one.)
+        #expect(try keys("zoom", ["scale": 1.5, "duration": 1, "ease": "easeInOut"]) == [[0, 100], [1, 150]] && keys("zoom", ["to": 120, "duration": 1, "ease": "linear"]) == [[0, 100], [1, 120]])
+        #expect(try keys("rotate", ["angle": 90, "duration": 1, "ease": "linear"], "rotation") == [[0, 0], [1, 90]] && keys("position", ["x": 100, "y": 50, "duration": 1], "position") == [[0, 0], [1, 100]])
+        #expect(try keys("zoom", ["scale": 120, "start": 0, "end": 1]) == [[0, 100], [1, 120]] && keys("zoom", ["from": 100, "to": 120, "start": 0.5, "duration": 1]) == [[0.5, 100], [1.5, 120]])
+        #expect(try keys("zoom", ["scale": 120, "from": 1, "to": 2]) == [[1, 100], [2, 120]] && keys("zoom", ["start_scale": 1, "end_scale": 1.2]) == [[0, 100], [2, 120]] && keys("zoom", ["scale": 120, "direction": "out"]) == [[0, 120], [2, 100]])
+        #expect(try keys("zoom", ["amount": 20]) == [[120]] && keys("zoom", ["amount": 20, "ease": "easeInOut"]) == [[0, 100], [2, 120]] && keys("transparency", ["transparency": 100, "start": 0, "duration": 1], "opacity") == [[0, 100], [1, 0]])
+        b.ok(["op": "set", "clip": "c2", "scale": 40])
+        #expect(try keys("scale", ["scale": 50, "ease": "linear"], on: "c2") == [[0, 40], [2, 50]] && keys("zoom", ["amount": 20], on: "c2") == [[48]])
+        // Without a value it is asked for, and the times stay in the call.
+        b.no(["op": "add_effect", "clip": "c1", "effect": "zoom", "settings": ["duration": 1, "ease": "linear"]], "\"property\": \"scale\", \"to\": 120, \"duration\": 1, \"ease\": \"linear\"}")
+        b.no(["op": "add_effect", "clip": "c1", "effect": "opacity", "settings": ["start": 0.5, "end": 1.5]], "\"to\": 50, \"start\": 0.5, \"end\": 1.5}")
+        // What else was given goes along, for the clips that were named.
+        b.ok(["op": "add_effect", "clip": "all", "except": "c2", "effect": "opacity", "settings": ["opacity": 30, "blend": "screen"]])
+        let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "zoom", "settings": ["scale": 120, "duration": 1, "blend": "add", "sparkle": 3]])
+        #expect(try b.comp.clips.filter { $0.prop("opacity").value.number == 30 }.count == 5 && b.clip("c2").blend == .normal && b.clip("c1").blend == .screen && b.clip("c3").blend == .add && b.clip("c3").prop("scale").keys.count == 2 && r.warnings[0].contains("“sparkle” was ignored"), "\(r.all)")
+        let t = try Bench.trip(), k = t.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        t.ok(["op": "add_effect", "clip": .string(k), "effect": "speed", "settings": ["factor": 2, "ease": "linear"]])
+        #expect(try t.clip(k).speed == 2)
+        t.ok(["op": "set", "clip": .string(k), "muted": true]); t.ok(["op": "set_effect", "clip": .string(k), "effect": "mute", "enabled": false])
+        #expect(try !t.clip(k).muted)
+    }
+
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
     @Test func settingsBringTheirEffect() throws {
         let b = try Bench.colors(), r = b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs", "settings": ["tracking": 80]])
@@ -381,10 +413,13 @@ import VFXCore
     @Test func oneSoundAtATime() throws {
         let b = try Bench.trip(), song = JSON.string(Material.song.path)
         b.ok(["op": "add_solid", "color": "teal", "duration": 8])
-        b.ok(["op": "add_clip", "media": song, "end": "end"])
-        let r = b.ok(["op": "add_clip", "media": song, "end": "end"]), fix = "delete_clips {\"clip\": \"c2\"}"
+        let one = b.ok(["op": "add_clip", "media": song, "end": "end"]).clip
+        // The same once more is there already. With other settings it is a second one.
+        #expect(try b.ok(["op": "add_clip", "media": song, "end": "end"]).message.hasPrefix("Nothing was added: \(one) “song” is there already") && b.comp.clips.count == 2)
+        let r = b.ok(["op": "add_clip", "media": song, "end": "end", "fadeOut": 2]), fix = "delete_clips {\"clip\": \"c2\"}"
         #expect(r.warnings.contains { $0.contains("heard twice") } && b.ok(["op": "check"]).message.contains("are the same sound at the same time"), "\(r.all)")
         #expect(r.warnings.contains { $0.contains(fix) } || r.warnings.contains { $0.contains("delete_clips {") })
+        #expect(try b.ok(["op": "add_clip", "media": song, "end": "end", "fadeOut": 2]).message.hasPrefix("Nothing was added: \(r.clip) ") && b.comp.clips.count == 3)
         // A piece laid over the end of the first makes a song longer.
         let c = try Bench.trip()
         c.ok(["op": "add_solid", "color": "teal", "duration": 30])
@@ -401,6 +436,8 @@ import VFXCore
         b.ok(["op": "add_clip", "media": "song", "end": "end"])
         let k = b.ok(["op": "add_text", "text": "Hey", "at": "beat 5", "duration": 1]).clip
         #expect(try abs(b.clip(k).start - 2) < 0.05 && b.comp.markers.isEmpty)
+        // Who only looks hears it as well.
+        #expect(b.ok(["op": "read_project", "from": "beat 5", "to": "beat 6"]).message.contains("“Hey”"))
         b.ok(["op": "analyze_media", "media": "song", "find": "markers"])
         #expect(try b.comp.markers.count > 15)
     }
@@ -416,7 +453,7 @@ import VFXCore
         #expect(try Data(contentsOf: film) == Data("a video".utf8))
         b.ok(["op": "add_clip", "media": .string(own.path)])
         let was = try Data(contentsOf: own)
-        b.no(["op": "render_frame", "file": .string(own.path)], "is used in this project")
+        #expect(b.ok(["op": "render_frame", "file": .string(own.path)]).all.contains("There already is a “own.png”, so this one is “own 2.png”."))
         #expect(try Data(contentsOf: own) == was)
     }
 
@@ -703,7 +740,7 @@ import VFXCore
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.sunset.path)]])
         b.ok(["op": "import_media", "files": .string(Material.tower.path)])
-        #expect(b.ok(["op": "check"]).message.contains("“tower” is in the project, but not in the video. → add_clip {"))
+        #expect(b.ok(["op": "check"]).message.contains("“tower” isn't in the video: add_clip {"))
         // Words over black, and none of the pictures: that is told with the export, too.
         b.ok(["op": "delete_clips", "clip": "all"])
         b.ok(["op": "add_text", "text": "Trip", "duration": 1])
@@ -714,7 +751,7 @@ import VFXCore
 
     /// Descriptions say what comes without an argument, and small models send just these words.
     @Test func theWordsOfADescriptionAreNoValue() throws {
-        let style = Arg("style", .text, "A caption design (list_titles with captions); a plain box without it"), clip = Arg("clip", .clip, "The video; without it the one that lies there at that moment")
+        let style = Arg("style", .text, "A caption design: Word Pop, Boxed Captions, Karaoke or Plain Subtitle; a plain box without it"), clip = Arg("clip", .clip, "The video; without it the one that lies there at that moment")
         #expect(style.isUsual("plain box") && style.isUsual("A plain box.") == false && style.isUsual("a plain box") && clip.isUsual("the one that lies there at that moment"))
         #expect(!style.isUsual("box") && !style.isUsual("neon box") && !style.isUsual("") && !clip.isUsual("c2") && !Arg("title", .text, "Which design; Clean Title without it").isUsual("Clean Title"))
         #expect(!Arg.need("text", .text, "What it says; a plain box without it").isUsual("plain box"))

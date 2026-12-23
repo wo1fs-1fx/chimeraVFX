@@ -38,6 +38,8 @@ extension Op {
                 rest[k] = nil
                 given["at"] = .array((1..<Int(n)).map { i -> JSON in .string("\(100 * Double(i) / Double(Int(n)))%") })
             }
+            // "start": 2, "end": 3.5, and "at": 2, "end": 3.5
+            if let s = Stretch(given["at"].map { at in rest.merging(["from": at]) { a, _ in a } } ?? rest), given["at"] == nil || s.from != nil && s.to != nil, let e = Editing.either(s, given["clip"]) { throw e }
         }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range", [
             Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
@@ -115,7 +117,7 @@ extension Op {
         Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes; what comes after closes up. Whole clips: delete_clips", [
             .need("from", .time, "Start of the stretch; \"end-2\" is two seconds before the end", aliases: ["start", "a"]), .need("to", .time, "End of the stretch", aliases: ["end", "b", "until"]),
             Arg("keep", .clips, "Clips that aren't cut, like the music; without it all goes", aliases: ["except"]), .comp,
-        ], aliases: ["cut_out", "remove_range", "extract"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
+        ], aliases: ["cut_out", "remove_range"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
         Op("duplicate", .clips, .changes, "Copies clips with everything on them", [
             .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it on another lane", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
         ], aliases: ["duplicate_clip", "duplicate_clips", "copy_clip", "copy_clips", "clone"], order: ["clip", "to"], example: ["clip": "c4", "to": 12], run: Editing.duplicate),
@@ -190,6 +192,19 @@ enum Editing {
         return "To keep only \(a.text ?? "that") to \(b.text ?? "that") of the video: \(tail)\(Show.call("delete_range", ["from": 0, "to": a, "keep": stay]))."
     }
 
+    /// A cut with a start and an end: what is between them goes, or it is all that stays. One of the two destroys most of a clip.
+    static func either(_ s: Stretch, _ clip: JSON?) -> CommandError? {
+        let one: JSON? = clip.map(isAll) ?? true ? Optional<JSON>.none : clip
+        // (A 0 is filled in by some for what they don't mean.)
+        if let a = s.from.flatMap(Read.number)?.value, let b = s.to.flatMap(Read.number)?.value, b <= a { return nil }
+        guard let a = s.from, let b = s.to else {
+            guard let t = s.from ?? s.to, let name = s.names.first else { return nil }
+            let way = one.map { Show.call("trim", ["clip": $0, s.to == nil ? "start" : "end": t]) } ?? (s.to == nil ? Show.call("delete_range", ["from": 0, "to": t]) : Show.call("trim", ["end": t]))
+            return CommandError("“\(name)” can mean two things here. To cut in two at that time: \(Show.call("split", one.map { ["clip": $0, "at": t] } ?? ["at": t])). To let \(one?.text ?? "the video") \(s.to == nil ? "begin" : "end") there: \(way).")
+        }
+        return CommandError("A cut from \(a.text ?? "") to \(b.text ?? "") can mean two things. To take that part out: \(Show.call("delete_range", one.map { ["clip": $0, "from": a, "to": b] } ?? ["from": a, "to": b])). \(one.map { "To keep only that part: \(Show.call("trim", ["clip": $0, "start": a, "end": b]))." } ?? keeping(a, b))")
+    }
+
     /// What says beside “clip”, or instead of it, which clips are meant. The most exact comes first.
     static let marks = ["name", "text", "content", "title", "label", "media", "file", "type", "kind", "cliptype", "mediatype", "lane", "layer", "track"]
     /// "type": "clip" and "lane": "all" say nothing.
@@ -224,10 +239,10 @@ enum Editing {
     /// What other commands do to a clip, named as if it were one of its properties: {"effect": "vhs", "preset": "Clean Playback"}, {"scale": 120, "look": "Noir"},
     /// {"scaleStart": 100, "scaleEnd": 120, "ease": "easyEase"}.
     static func others(_ given: [String: JSON], _ rest: [String: JSON]) -> Detour? {
-        let kinds = ["effect": ["effect", "effects", "filter", "filters", "fx"], "look": ["look", "colorlook", "grade", "colorgrade", "lut"], "transition": ["transition"], "motion": ["motion", "animation"], "stack": ["stack", "effectstack"]]
+        let kinds = ["effect": ["effect", "effects", "filter", "filters", "fx"], "look": ["look", "colorlook", "grade", "colorgrade", "lut"], "transition": ["transition"], "motion": ["motion", "animation"], "stack": ["stack", "effectstack"], "style": ["style", "vibe"]]
         var all = rest.merging(given["set"].map(Call.unpacked)?.object ?? [:]) { a, _ in a }, notes: [String] = [], steps: [[String: JSON]] = []
         guard let batch = Op.find("batch"), !(given["clip"]?.array?.contains { $0.object != nil } ?? false) else { return nil }
-        let found = kinds.compactMap { kind, names in all.keys.sorted().first { names.contains(Easing.key($0)) }.map { (kind: kind, name: $0) } }.sorted { $0.kind < $1.kind }
+        let found = kinds.compactMap { kind, names in all.keys.sorted().first { names.contains(Easing.key($0)) && (kind != "style" || isStyle(all[$0])) }.map { (kind: kind, name: $0) } }.sorted { $0.kind < $1.kind }
         // With a place in time the length is that of the clip, otherwise that of the movement or the transition.
         let isPlaced = all.keys.contains { ["start", "starttime", "end", "endtime", "in", "out", "speed"].contains(Easing.key($0)) }, alone = all.count == 1
         if var move = movement(&all) {
@@ -238,7 +253,7 @@ enum Editing {
         var used: [String] = [], names: [String] = []
         for x in found {
             guard var v = all.removeValue(forKey: x.name).map(Call.unpacked) else { continue }
-            var name = ["effect": "set_effect", "look": "apply_look", "transition": "add_transition", "motion": "apply_motion"][x.kind] ?? "apply_stack"
+            var name = ["effect": "set_effect", "look": "apply_look", "transition": "add_transition", "motion": "apply_motion", "style": "style"][x.kind] ?? "apply_stack"
             if v == .null || v == .bool(false) || ["none", "off", "no", ""].contains(v.text?.lowercased() ?? "-") {
                 // Beside other things it only says that nothing is to be added.
                 guard alone else { continue }
@@ -257,7 +272,7 @@ enum Editing {
             for (k, w) in all where belongs(k, w) { step[k] = w; all[k] = nil }
             step["op"] = .string(op.name); step[x.kind] = v
             steps.append(step)
-            used.append(x.name); names.append(op.name)
+            used.append(x.name); names.append(op.name == "style" ? "the command style" : op.name)
         }
         guard !steps.isEmpty || !found.isEmpty else { return nil }
         if !used.isEmpty { notes.append("\(Read.list(used.map { "“\($0)”" })) \(used.count == 1 ? "isn't a property" : "aren't properties") of a clip, so \(Read.list(names)) \(names.count == 1 ? "was" : "were") used.") }
@@ -269,6 +284,9 @@ enum Editing {
         guard steps.count == 1, var one = steps.first, let op = one.removeValue(forKey: "op")?.text.flatMap(Op.find) else { return Detour(op: batch, args: ["ops": .array(steps.map { .object($0) })], note: note) }
         return Detour(op: op, args: one, note: note)
     }
+
+    /// "chrome" and "old camcorder", but not "bold", which is one of letters.
+    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && !Style.read($0).parts.isEmpty } ?? false }
 
     /// Properties that can move, in small letters.
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
@@ -695,7 +713,7 @@ enum Editing {
             b = a + to
             if !call.has("duration") { call.warn("\(k.id) has no file, so “out” was read as its length.") }
         }
-        if let d = try f.length("duration") {
+        if let d = try shifted("duration", k.duration) ?? f.length("duration") {
             // "end": 84, "duration": 2 of a clip that ends at 86: these are the two seconds that come off.
             if call.has("end"), b < k.end, abs(k.end - b - d) < f.comp.frame, abs(a + d - b) > f.comp.frame {
                 call.warn("The new end is \(Show.seconds(d)) before the old one, so “duration” was read as what comes off, not as the new length.")

@@ -43,6 +43,8 @@ enum Missing {
 
     /// Whether a project is named. An empty name is none.
     static func project(in args: [String: JSON]) -> Bool { args.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) && ![.null, "", "null"].contains($1) } }
+    /// What it is called there.
+    static func named(in args: [String: JSON]) -> String? { args.first { project(in: [$0.key: $0.value]) }?.value.text }
 
     // MARK: Missing
 
@@ -151,6 +153,8 @@ enum Missing {
             default: args[a.name] = v
             }
         }
+        // A picture, or a file that is over before that, is meant as a whole.
+        if given["in"] == nil, given["duration"] == nil, let a = args["in"]?.double, let d = args["duration"]?.double, let m = args["media"].flatMap({ try? f.media($0) })?.first, m.kind == .image || m.duration < a + d { args["in"] = nil; args["duration"] = nil }
         return op.written(.object(args), project: .string(p.id))
     }
 

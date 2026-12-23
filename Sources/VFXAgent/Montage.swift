@@ -424,7 +424,7 @@ enum Montage {
                 Timeline.pack(&c)
             }
             for id in ids {
-                for n in motions { if let k = p.comp(c.id)?.clip(id), try Motion.preset(n).kinds.contains(k.kind) { _ = try Motion.apply(n, to: id, c.id, call, in: &p) } }
+                for n in motions { if let k = p.comp(c.id)?.clip(id), try Motion.preset(n).kinds.contains(k.kind) { _ = try Motion.apply(n, to: id, c.id, new: [id], call, in: &p) } }
             }
             // Transitions where shots are long enough to see them, each as long as it usually is.
             var joins = 0

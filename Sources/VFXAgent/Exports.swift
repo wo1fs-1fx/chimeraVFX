@@ -22,7 +22,8 @@ final class Exports: @unchecked Sendable {
         let id: String
         let project: ID
         let title: String
-        let url: URL
+        /// Where it goes. (Pictures get a folder of their own where there are other files.)
+        var url: URL
         /// Others were on their way when it was asked for.
         let isBehind: Bool
         var state = State.waiting
@@ -88,7 +89,7 @@ final class Exports: @unchecked Sendable {
                     return !self.isStopped(id)
                 }
                 tell(.done(r))
-                change(id) { $0.state = .done; $0.progress = 1; $0.bytes = r.bytes; $0.seconds = r.seconds; $0.problems = Set(r.problems.values).sorted() + r.notes }
+                change(id) { $0.state = .done; $0.progress = 1; $0.url = r.url; $0.bytes = r.bytes; $0.seconds = r.seconds; $0.problems = Set(r.problems.values).sorted() + r.notes }
             } catch {
                 let why = Show.error(error)
                 tell(isStopped(id) ? .stopped : .failed(why))

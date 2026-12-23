@@ -16,6 +16,8 @@ final class Call {
     let progress: @Sendable (Double, String) -> Void
 
     private var given: [String: JSON] = [:]
+    /// What its arguments were called: "to" for “end”.
+    private(set) var written: [String: String] = [:]
     private var used: Set<String> = []
     /// What no argument is called: properties of the clip for some commands, mistakes for others.
     private(set) var rest: [String: JSON] = [:]
@@ -23,12 +25,16 @@ final class Call {
     /// The project as it was named, and the one that turned out to be.
     private var ref: String?
     private(set) var found: ID?
+    /// Whether a project is another way now than before it. (The words of an answer can be the same both times.)
+    var didChange = false
+    /// Takes back all notes but the first ones: what they are about didn't come to be.
+    func unsay(after n: Int) { warnings = Array(warnings.prefix(n)) }
 
     init(_ op: Op, _ command: [String: JSON], engine: CommandEngine, who: String, draft: Draft? = nil, copies: Copies? = nil, progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) throws {
         self.op = op; self.engine = engine; self.who = who; self.draft = draft; self.progress = progress
         self.copies = draft?.copies ?? copies ?? Copies()
         var flat: [String: JSON] = [:]
-        for (k, v) in command {
+        for (k, v) in command.mapValues(Read.letters) {
             // Some models put the arguments in a box of their own.
             if ["args", "arguments", "params", "parameters", "input", "kwargs", "actioninput", "toolinput"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
@@ -36,7 +42,7 @@ final class Call {
             let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
-            guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
+            guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { (given[a.name], written[a.name]) = (value, Easing.key(k)); return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
             let isName = Easing.key(k) == "name"
             if isName, op.arg("called") != nil { given["called"] = given["called"] ?? v } else if isName, op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
@@ -61,10 +67,11 @@ final class Call {
         // (An empty list leaves out nothing, and "skip": 2 doesn't say which.)
         for (k, v) in rest where op.spares(k) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) { (given["except"], rest[k]) = (v == .array([]) || v == [:] ? given["except"] : Call.unpacked(v), nil) }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
+        lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
             if ["range", "timerange", "interval", "span", "timing", "timeframe", "window"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
-                (given[from.name], given[to.name], rest[k]) = (s.from, s.to, nil)
+                (given[from.name], given[to.name], rest[k], written[to.name]) = (s.from, s.to, nil, "to")
                 continue
             }
             // "frame": 45 is a moment.
@@ -85,6 +92,18 @@ final class Call {
         }
     }
 
+    /// "from": 2, "duration": 3 is from 2 to 5, where a command only knows the two ends.
+    private func lengthOfPart() {
+        guard let from = op.arg("from"), let to = op.arg("to"), from.kind == .time, to.kind == .time, let k = rest.keys.first(where: { ["duration", "length", "seconds", "dur"].contains(Easing.key($0)) && op.arg($0) == nil }),
+              let v = rest[k], let long = TimeText.read(v, rate: FrameRate(30), length: 1), long > 0 else { return }
+        if given[from.name] == nil, let at = rest.keys.first(where: { ["at", "time", "starttime", "begin"].contains(Easing.key($0)) }) { given[from.name] = rest.removeValue(forKey: at) }
+        let isEnd = given[to.name] == nil
+        guard given[from.name] == nil ? !isEnd || !from.required : isEnd else { return }
+        let base = given[isEnd ? from.name : to.name] ?? 0
+        rest[k] = nil
+        given[isEnd ? to.name : from.name] = base.double.flatMap { b in v.double.map { .number((isEnd ? b + $0 : b - $0).tidy) } } ?? .string("\(base.text ?? "0")\(isEnd ? "+" : "-")\(v.text ?? "0")")
+    }
+
     /// A 0 that can't be meant counts as not given, unless it is all there is to go by.
     private func leaveOutZeros() {
         var none: [String] = []
@@ -103,10 +122,10 @@ final class Call {
     /// The beats of the music in each composition, for times like "beat 8" when nobody has marked them.
     private(set) var beats: [ID: [Marker]] = [:]
 
-    /// Finds them before the project is held for a change, because listening to a long song takes a while.
+    /// Finds them before the project is held for a change, and for a look at it as well, because listening to a long song takes a while.
     func listen() {
         func asks(_ j: JSON) -> Bool { j.text.map { Easing.key($0).range(of: #"^(every)?(beat|bar)s?(\d.*)?$"#, options: .regularExpression) != nil } ?? j.array?.contains(where: asks) ?? j.object?.values.contains(where: asks) ?? false }
-        guard op.use == .changes, given.values.contains(where: asks) || rest.values.contains(where: asks), var p = try? project(), !p.comps.contains(where: { $0.markers.contains { $0.kind == .beat } }) else { return }
+        guard op.use != .none, given.values.contains(where: asks) || rest.values.contains(where: asks), var p = try? project(), !p.comps.contains(where: { $0.markers.contains { $0.kind == .beat } }) else { return }
         guard let (m, b) = try? Analysis.music(p.music(for: p.mainComp), project: p.id) else { return }
         Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
         for c in p.comps { beats[c.id] = c.markers.filter { $0.kind == .beat } }
@@ -167,6 +186,8 @@ final class Call {
     func hush(to list: [String]) { warnings = list }
     /// Whether something couldn't become as long as it was to be. (Told by a note then, and never by “it is that long already”.)
     var limited = false
+    /// The effects and movements that a new clip got in the same call, for the answer.
+    var got: [String] = []
 
     /// A sentence for who meant it differently: “ If only c3 was meant: undo, then set {…}.” In a batch undo would take back all of its steps, so there
     /// the clips that were `made` go instead. Where nothing was made nothing is said.
@@ -253,6 +274,8 @@ final class Call {
 
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
+    /// One argument turned out to be another.
+    func take(_ name: String, as other: String) { given[other] = given.removeValue(forKey: name) }
     /// All that was given for its arguments, but not for which project.
     var asked: [String: JSON] { given.filter { $0.key != "project" } }
 
@@ -275,8 +298,13 @@ final class Call {
         }.keys.sorted()
     }
 
+    /// Notes that are only true when the command comes to its end.
+    private var later: [String] = []
+    func onceDone(_ s: String) { later.append(s) }
+
     /// Notes about what the command didn't do anything with. Called when it is done.
     func settle() {
+        later.forEach(warn)
         let odd = rest.keys.sorted()
         if !odd.isEmpty {
             let near = odd.count == 1 ? Words.meant(odd[0], op.args.map(\.name)) : ""
@@ -299,7 +327,7 @@ final class Call {
         if x.command == "apply_motion", op.name != "apply_motion", MotionWords.isBareFade(given[arg]?.text ?? x.said) {
             let said = ((given["settings"].map(Call.unpacked)?.object ?? [:]).merging(rest) { a, _ in a }).map { (Easing.key($0.key), $0.value.text.map(Easing.key) ?? "") }
             let ends = said.contains { k, w in ["out", "fadeout", "atend"].contains(k) && !["false", "0", "no"].contains(w) || ["direction", "type", "mode", "way", "side", "kind", "style"].contains(k) && ["out", "fadeout", "end", "toblack", "leave"].contains(w) }
-            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { note += Motion.fadesOut(given["clip"] ?? "all", self) }
+            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { more[x.arg] = "fade" }
         }
         return handed(to: x.command, without: arg, more, note)
     }
@@ -368,6 +396,8 @@ final class Call {
     /// It can run again when someone else changed the project at the same time, so it must work from what it is given.
     func edit<R>(_ change: (inout Project) throws -> (R, String)) throws -> R {
         let id = try projectID()
+        var isOther = false
+        defer { didChange = didChange || isOther }
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
             if case let l = limits, !l.isEmpty {
@@ -384,6 +414,7 @@ final class Call {
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
+            isOther = !p.isSaved(as: old)
             edited = p
             // (A batch looks at the end: what is missing may still come.)
             if draft == nil {
@@ -443,7 +474,8 @@ struct Detour: Error, CustomStringConvertible {
 
 /// The changes of a batch, made on copies of the projects and kept all at once.
 final class Draft {
-    private struct Entry { let base: Project?; var now: Project; var what: [String] = [] }
+    /// `empty` is a new one as it was made.
+    private struct Entry { let base: Project?; var now: Project; var what: [String] = []; var empty: Project? }
     private var entries: [ID: Entry] = [:]
     private var made: [ID] = []
     /// Things that can't be taken back (exports), for after the changes are safe. They say what went wrong with them.
@@ -501,7 +533,11 @@ final class Draft {
     var new: [Project] { made.compactMap { entries[$0]?.now } }
     func isNew(_ id: ID?) -> Bool { id.map(made.contains) ?? false }
 
-    func add(_ p: Project) { entries[p.id] = Entry(base: nil, now: p); made.append(p.id) }
+    func add(_ p: Project) { entries[p.id] = Entry(base: nil, now: p, empty: p); made.append(p.id) }
+
+    /// Whether it makes or changes a project, and whether undo finds something to take back then.
+    var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
+    var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
 
     func project(_ id: ID, _ host: CommandHost) throws -> Project {
         if let e = entries[id] { return e.now }
@@ -527,22 +563,26 @@ final class Draft {
         for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
-            guard let base = e.base else {
-                // (Someone else may have made one by that name in the meantime.)
-                do { try host.create(e.now, who: who) } catch is ProjectExists where kept.isEmpty { throw Stale() }
-                kept.append(id)
-                continue
-            }
             let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
-            do {
+            func save(over base: Project?) throws {
                 try host.edit(id, who: who) { p in
-                    guard p.same(as: base) else { throw Stale() }
+                    if let base, !p.same(as: base) { throw Stale() }
                     let old = p
                     p = e.now
                     (p.log, p.modified, p.counter) = (old.log, old.modified, max(old.counter, p.counter))
                     return ((), label)
                 }
-            } catch is Stale where !kept.isEmpty {
+            }
+            guard let base = e.base else {
+                // First as it was made: what the other steps did to it is a change, which undo takes back.
+                let empty = e.empty ?? e.now
+                // (Someone else may have made one by that name in the meantime.)
+                do { try host.create(empty, who: who) } catch is ProjectExists where kept.isEmpty { throw Stale() }
+                do { if !e.now.same(as: empty) { try save(over: nil) } } catch { _ = try? host.remove(id, who: who); throw error }
+                kept.append(id)
+                continue
+            }
+            do { try save(over: base) } catch is Stale where !kept.isEmpty {
                 throw CommandError("“\(id)” was changed by someone else at the same moment, so its part of the batch wasn't kept. The changes to \(Read.list(kept)) were.")
             }
             kept.append(id)

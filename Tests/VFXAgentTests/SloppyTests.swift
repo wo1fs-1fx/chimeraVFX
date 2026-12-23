@@ -63,7 +63,7 @@ import VFXCore
         for (name, value, want, note) in [
             ("opacity", 0.5, 50, true), ("opacity", "50%", 50, false), ("opacity", 40, 40, false), ("opacity", 1, 100, true), ("opacity", "1%", 1, false), ("opacity", "0.25x", 25, false),
             ("rotation", "0.5turn", 180, false), ("rotation", "45°", 45, false), ("rotation", "45%", 45, true), ("leading", 1.2, 120, true), ("leading", 130, 130, false),
-            ("size", 40, 40, false), ("size", "2x", 80, true),
+            ("size", 40, 40, false), ("size", "2x", 80, true), ("size", "150%", 120, true), ("size", "10%", 36, true),
         ] as [(String, JSON, Double, Bool)] {
             let r = b.ok(["op": "set", "clip": "c6", "set": [name: value]]), now = try number(b, "c6", name)
             #expect(abs(now - want) < 0.01, "\(name) \(value.string()) became \(now)")
@@ -77,6 +77,45 @@ import VFXCore
         #expect(try b.clip("c6").prop("case").value.text == "upper")
         b.ok(["op": "set", "clip": "c6", "uppercase": false])
         #expect(try b.clip("c6").prop("case").value.text == "asTyped")
+    }
+
+    /// "+20%" and "-10" are more and less than now, where nothing is ever below zero.
+    @Test func aSignMeansMoreOrLess() throws {
+        let b = try Bench.full()
+        for (clip, name, value, want, note) in [
+            ("c6", "volume", "80%", 80, false), ("c6", "volume", "+20%", 100, true), ("c6", "volume", "-30%", 70, true), ("c6", "volume", "+30", 100, true), ("c6", "volume", "-6", 50.1, true), ("c6", "volume", "+6 dB", 199.5, false),
+            ("c4", "opacity", "-20%", 80, true), ("c4", "opacity", "+50%", 100, true), ("c4", "opacity", "-=0.3", 70, false), ("c4", "size", 40, 40, false), ("c4", "size", "+10", 50, true), ("c4", "size", "-10%", 45, true), ("c4", "size", "+=10%", 49.5, false),
+            // What can be below zero is set.
+            ("c4", "rotation", "-20", -20, false), ("c4", "tracking", "+5", 5, false), ("c4", "x", "+400", 400, false), ("c4", "x", "-400", -400, false), ("c4", "x", "+=10%", -336, false),
+        ] as [(String, String, JSON, Double, Bool)] {
+            let r = b.ok(["op": "set", "clip": .string(clip), "set": [name: value]]), now = name == "x" ? try point(b, clip, "position").x : try number(b, clip, name)
+            #expect(abs(now - want) < 0.05, "\(name) \(value.string()) became \(now)")
+            #expect(r.warnings.contains { $0.contains("read as a") || $0.contains("read as -6 dB") } == note, "\(name) \(value.string()): \(r.warnings)")
+        }
+        // The call in the note sets it.
+        #expect(b.ok(["op": "set", "clip": "c6", "volume": "-50%"]).all.contains("- 50% = 149.5%. To set it to 50% write “50%”."))
+        for (value, want) in [("80%", Vec2(80, 80)), ("+20%", Vec2(100, 100)), ("-50%", Vec2(50, 50)), ("-100%", Vec2(-100, -100)), ("+=10", Vec2(-110, -110))] as [(JSON, Vec2)] {
+            b.ok(["op": "set", "clip": "c1", "scale": value])
+            #expect(try point(b, "c1", "scale") == want, "\(value.string())")
+        }
+        // Times and lengths, as trim has them.
+        for (value, start, end) in [(["duration": "+1"], 1, 5), (["length": "-50%"], 1, 3), (["start": "+0.5"], 1.5, 3.5), (["end": "-1"], 1.5, 2.5)] as [(JSON, Double, Double)] {
+            b.ok(["op": "set", "clip": "c4", "set": value])
+            let k = try b.clip("c4")
+            #expect(k.start == start && k.end == end, "\(value.string()): \(k.start)–\(k.end)")
+        }
+        b.ok(["op": "trim", "clip": "c4", "duration": "+1"])
+        #expect(try b.clip("c4").duration == 2)
+        for (value, want) in [("+20%", 1.2), ("-50%", 0.6), ("+=0.4", 1), ("+1", 2), ("50%", 0.5)] as [(JSON, Double)] {
+            b.ok(["op": "set", "clip": "c1", "speed": value])
+            #expect(try b.clip("c1").speed == want, "\(value.string())")
+        }
+        // Settings of effects, and the ends of a movement.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "set": ["amount": 40]])
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "set": ["amount": "+20%"]])
+        #expect(try b.clip("c1").effects.first { $0.type == "glow" }?.params["amount"]?.value == .number(60))
+        b.ok(["op": "animate", "clip": "c4", "property": "size", "from": "100%", "to": "+20%"])
+        #expect(try b.clip("c4").prop("size").keys.map(\.v.number) == [49.5, 59.4])
     }
 
     @Test func loudness() throws {
@@ -312,6 +351,34 @@ import VFXCore
         b.no(["op": "add_title", "title": "lower third"], "What should it say?")
     }
 
+    /// "style": "bold" beside a design took its place, and the name of the design was written on the picture.
+    @Test func aStyleBesideATitle() throws {
+        let b = try bench()
+        func made(_ j: [String: JSON]) throws -> (design: String, texts: [String], notes: [String]) {
+            let r = b.ok(.object(j.merging(["op": "add_title", "at": 1]) { a, _ in a }))
+            defer { b.ok(["op": "undo"]) }
+            return (r.message.components(separatedBy: "“")[1].components(separatedBy: "”")[0], try r.clips.map { try b.clip($0) }.filter { $0.kind == .text }.map { $0.prop("text").value.text }, r.warnings)
+        }
+        for (name, word) in [("style", "bold"), ("type", "modern"), ("preset", "elegant"), ("template", "simple")] {
+            let m = try made(["title": "Lower Third", "texts": ["Ada", "Mathematician"], name: .string(word)])
+            #expect(m.design == "Clean Line" && m.texts == ["Ada", "Mathematician"] && m.notes == ["“\(name)” means the same as “title”, which was given too, so it was ignored."], "\(m)")
+        }
+        let two = try made(["title": "Lower Third", "name": "Ada", "role": "Mathematician", "style": "Neon Sign"])
+        #expect(two.design == "Clean Line" && two.texts == ["Ada", "Mathematician"] && two.notes.count == 1 && two.notes[0].contains("If the design Neon Sign was meant: undo, then add_title {\"title\": \"Neon Sign\", \"texts\": [\"Ada\", \"Mathematician\"]"), "\(two)")
+        // What is no design is the first line, before those in “texts”.
+        for texts: JSON in [["Mathematician"], "Mathematician", [["text": "Mathematician"]], ["Role": "Mathematician"]] {
+            let m = try made(["title": "Ada Lovelace", "texts": texts, "style": "lower third"])
+            #expect(m.design == "Clean Line" && m.texts == ["Ada Lovelace", "Mathematician"] && m.notes.isEmpty, "\(texts) \(m)")
+        }
+        #expect(try made(["title": "Rome", "texts": ["Summer 2024"], "style": "modern"]).texts == ["Rome", "Summer 2024"])
+        #expect(try made(["title": "The End", "style": "cinematic"]).texts == ["The End"])
+        // Words with no place left are told by themselves, not by a name that nobody sent.
+        #expect(try made(["title": "Speaker intro", "texts": ["Name": "Ada", "Role": "Poet"], "style": "lower third"]).notes == ["Every field of “Clean Line” has its words already, so “Speaker intro” was left out."])
+        // The name of a design is nothing to show.
+        b.no(["op": "add_title", "title": "Neon Sign", "style": "bold"], "What should it say?", "\"title\": \"Neon Sign\"")
+        #expect(try made(["title": "Countdown", "style": "bold"]).design == "Countdown")
+    }
+
     @Test func captionsAsManyToolsWriteThem() throws {
         let b = try bench()
         let r = b.ok(["op": "add_captions", "captions": [["start": 0, "end": 1.5, "text": "One"], ["start_time": 1.5, "end_time": "0:03", "content": "Two"], ["timestamp": [3.2, 4], "text": " Three"], ["start_ms": 4500, "duration": 1, "text": "Four"], [6, 7, "Five"]]])
@@ -345,6 +412,74 @@ import VFXCore
         for w in ["mute", "unmute", "hide", "enable", "lock", "unlock", "flip", "flip_vertical", "slow_motion", "speed_up", "change_speed", "zoom_in", "zoom_out", "join", "concat", "overlay", "pip", "text_overlay", "set_resolution", "remove_background",
                   "get_clips", "bring_to_front", "send_backward", "z_index", "crossfade", "vhs", "neon_sign_title", "ken_burns", "gradient_generator"] { #expect(Habits.op(w) != nil, "\(w)") }
         #expect(Habits.op("blorp") == nil && Habits.op("") == nil)
+    }
+
+    /// An effect goes off and on as a clip does, and stays where it is.
+    @Test func effectsGoOffAndOn() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "glow, vhs"])
+        let steps: [([String: JSON], [Bool])] = [
+            (["op": "disable_effect", "effect": "glow"], [false, true]), (["op": "toggle_effect", "effect": "glow"], [true, true]), (["op": "bypass_effect", "effect": "vhs"], [true, false]), (["op": "disable_effects"], [false, false]),
+            (["op": "enable_filter", "filter": "vhs"], [false, true]), (["op": "set", "set": ["glow.enabled": true]], [true, true]), (["op": "set", "set": ["effects.vhs.on": "false"]], [true, false]), (["op": "set", "glow.disabled": true], [false, false])]
+        for (call, state) in steps {
+            let r = b.ok(.object(call.merging(["clip": "c2"]) { a, _ in a })), now = try b.clip("c2").effects.map(\.enabled)
+            #expect(now == state, "\(call): \(r.all)")
+        }
+        b.no(["op": "set", "clip": "c1", "set": ["glow.enabled": false]], "c1 “Solid” has no effects")
+        b.no(["op": "disable_effect", "clip": "c2", "effect": "vignette"], "has no effect “vignette”", "Glow")
+    }
+
+    /// The name says what is to go. What is something else stays, and which one it is isn't guessed.
+    @Test func onlyWhatTheNameSaysIsDeleted() throws {
+        let b = try Bench.full(), was = try b.project
+        let text = #"To take out c4 “Hello”: delete_clips {"clip": "c4"}."#, video = #"To take out c1 “beach”: delete_clips {"clip": "c1"}."#, song = #"To take out c6 “song”: delete_clips {"clip": "c6"}."#
+        for w in ["remove_text", "remove_title", "delete_title", "remove_caption", "remove_overlay", "delete_overlay"] { b.no(["op": .string(w), "clip": "beach, c4"], "so nothing was deleted", text); b.no(["op": .string(w), "clip": "c1"], "so nothing was deleted", text, video) }
+        b.no(["op": "batch", "ops": [["op": "remove_text", "clip": "c1"]]], text, video)
+        b.no(["op": "remove_music", "clip": "c1"], song, #"To silence c1 “beach”: set {"clip": "c1", "set": {"muted": true}}."#)
+        // (Neither picture lies over it, so none of them is offered.)
+        b.no(["op": "delete_image", "clip": "c1"], "The images are c3 “sunset” and c5 “tower”.", video)
+        for w in ["delete_music", "remove_song", "remove_background_music", "delete_audio"] { b.no(["op": .string(w)], song) }
+        b.no(["op": "delete_text"], text)
+        b.no(["op": "remove_layer", "layer": 1], #"On lane 1 is c4 “Hello”"#, #"delete_clips {"clip": "lane 1"}"#)
+        for w in ["delete_all", "clear_timeline", "delete_all_clips"] { b.no(["op": .string(w)], #"delete_clips {"clip": "all"}"#) }
+        #expect(try b.project == was)
+        // Named by its words it is certain. (“Delete Text” is a motion, too.)
+        for j: JSON in [["op": "delete_text", "text": "Hello"], ["op": "delete_text", "clip": "c4"], ["op": "clear_text", "clip": "c4"], ["op": "delete", "text": "Hello"], ["op": "erase", "clip": "c4"]] {
+            #expect(b.ok(j).message.hasPrefix("Deleted c4 “Hello”"), "\(j.string())")
+            b.ok(["op": "undo"])
+        }
+        // The sound of a video is muted. Without a clip it can be both, and so it can when both are named.
+        for w in ["remove_audio", "removeAudio", "stripaudio", "delete_sound"] {
+            #expect(b.ok(["op": .string(w), "clip": "c1"]).message == "c1 “beach”: muted off → on.")
+            b.ok(["op": "undo"])
+            #expect(b.ok(["op": .string(w), "clip": "c6"]).message.hasPrefix("Deleted c6 “song”"))
+            b.ok(["op": "undo"])
+            for j: JSON in [["op": .string(w)], ["op": .string(w), "clip": "c1, c2, c6"]] { b.no(j, song, #"set {"clip": "c1, c2", "set": {"muted": true}}"#) }
+        }
+        #expect(b.ok(["op": "delete_lane", "lane": 1]).message.hasPrefix("Deleted c4 “Hello”"))
+        b.ok(["op": "undo"])
+        b.ok(["op": "delete_all_except", "clip": "c1, c6"])
+        #expect(try b.comp.clips.map(\.id).sorted() == ["c1", "c6"])
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_song", "clip": "c6"]).message.hasPrefix("Deleted c6 “song”"))
+        b.no(["op": "delete_song"], #"set {"clip": "c1, c2", "set": {"muted": true}}"#)
+        for n in 1...3 { b.ok(["op": "add_text", "text": .string("Text \(n)"), "at": .num(n * 5), "duration": 1]) }
+        b.no(["op": "delete_text"], "There are 4 texts", "To take out all of them")
+        b.no(["op": "remove_text", "clip": "c2", "text": "Text 3"], "To take out c9 “Text 3”")
+        b.ok(["op": "remove_glow", "clip": "c1"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["vignette"])
+    }
+
+    /// Whoever asks for a word like delete_scene doesn't mean the whole project.
+    @Test func aProjectGoesOnlyByItsName() {
+        _ = CommandEngine.library
+        for w in ["delete", "remove", "clear", "erase"] {
+            for n in ["music", "video", "song", "shot", "scene", "file", "background", "all", "track", "object", "sequence", "keyframe", "zoom", "stuff"] {
+                let word = "\(w)_\(n)", op = Habits.op(word)?.name ?? ""
+                #expect(op.isEmpty ? !CommandEngine.unknown(word).contains("delete_project") && !CommandEngine.unknown(word).contains("add_") : op != "delete_project", "\(word): \(op) \(CommandEngine.unknown(word))")
+            }
+        }
+        #expect(CommandEngine.unknown("delete_projects").contains("delete_project") && CommandEngine.unknown("delete_keyframe").contains("clear_animation") && CommandEngine.unknown("delete_clps").contains("Did you mean delete_clips"))
     }
 
     @Test func adviceForWhatIsDifferentHere() throws {
@@ -442,8 +577,16 @@ import VFXCore
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "settings": ["amount": 37]])
         let on = try b.clip("c2").effects, e = try #require(on.first?.id)
         // What it is called with, and what it is set to.
-        #expect(b.ok(["op": "describe_effect", "project": "trip", "effect": .string(e)]).message.hasPrefix("\(e) Glow on c2"))
-        #expect(b.ok(["op": "describe_effect", "project": "trip", "effect": .string(e)]).message.contains("amount 37%"))
+        #expect(b.ok(["op": "create_project", "name": "Newer"]).ok)
+        for j in [["effect": .string(e)], ["effect": "glow", "clip": "c2"], ["effect": "Glow", "on": "c1, c2"], ["effect_id": .string(e), "clip": "c2"]] as [[String: JSON]] {
+            let r = b.ok(.object(j.merging(["op": "get_effect", "project": "trip"]) { a, _ in a }))
+            #expect(r.message.hasPrefix("\(e) Glow on c2") && r.message.contains("amount 37%") && r.warnings.allSatisfy { $0.contains("taken as “effect”") }, "\(r.warnings)")
+        }
+        #expect(b.ok(["op": "get_effect", "project": "trip", "clip": "c2", "effect": "vignette"]).warnings.contains { $0.contains("has no “vignette”, so this is what the library says") && $0.contains("It has: \(e) Glow.") })
+        b.no(["op": "get_effect", "project": "trip", "clip": "c99", "effect": "glow"], "no clip “c99”")
+        // With a clip and nothing to look for it is about what is on that one.
+        for w in ["get_effect", "get_effects", "list_effects"] { #expect(b.ok(["op": .string(w), "project": "trip", "clip": "c2"]).message.contains("effect \(e) Glow (glow): amount 37%"), "\(w)") }
+        #expect(b.ok(["op": "list_effects", "project": "trip", "clip": "c2", "query": "vhs"]).message.contains("vhs: VHS Tape"))
         let r = b.ok(["op": "apply_look", "clip": .string(e), "look": "Silver"])
         #expect(try b.clip("c2").effects.contains { $0.type == "chimeraFX" } && r.warnings.contains { $0.contains("is no clip but the effect") }, "\(r.warnings)")
         b.no(["op": "delete_clips", "clip": .string(e)], "is no clip but the effect", "remove_effect")

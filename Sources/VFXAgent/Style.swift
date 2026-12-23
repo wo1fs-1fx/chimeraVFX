@@ -514,7 +514,7 @@ enum Style {
 
     static func run(_ call: Call) throws -> CommandResult {
         let text = try call.text("style") ?? "", (parts, without, unknown, spare) = read(text, exact: try call.flag("exact") ?? false), replace = try call.flag("replace") ?? false
-        if !unknown.isEmpty { call.warn("Nothing in the library fits \(Read.list(unknown.map { "“\($0)”" }, "or")). list_effects without a query shows all names.") }
+        if !unknown.isEmpty, !(parts.isEmpty && call.has("clip")) { call.warn("Nothing in the library fits \(Read.list(unknown.map { "“\($0)”" }, "or")). list_effects without a query shows all names.") }
         if !spare.isEmpty { call.warn("\(Read.list(spare.map { "“\($0)”" })) \(spare.count == 1 ? "was" : "were") left out: nothing here can be set by \(spare.count == 1 ? "that word" : "these words").") }
         let data: [String: JSON] = ["parts": .array(parts.map(\.json)), "without": .array(without.map(\.json)), "unknown": .list(unknown + spare)]
         func what(_ p: Part) -> String {
@@ -534,6 +534,8 @@ enum Style {
         var ops: [JSON] = replace && clips.contains(where: { !$0.effects.isEmpty }) ? [["op": "remove_effect", "clip": ids, "effect": "all"]] : []
         for part in parts {
             for var o in part.ops {
+                // “a bit warmer” is meant from how it looks now.
+                if part.kind == .grade { for (n, v) in o { if let d = v.double { o[n] = .string("+=\(d.tidy)") } } }
                 if part.kind == .overlay { o["at"] = .number(start); o["duration"] = .number(end - start); o["how"] = "connect" } else { o["clip"] = ids }
                 ops.append(.object(o))
                 // The bars of the cinema leave a strip of a picture that isn't wide.

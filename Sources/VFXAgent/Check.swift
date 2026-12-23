@@ -54,6 +54,22 @@ enum Check {
         return Item(level: .hint, text: "\(Read.list(idle.map(\.label))) \(idle.count == 1 ? "is" : "are") in the project, but not in the video.", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(idle.map(\.id).joined(separator: ", "))])
     }
 
+    /// One plain cut among others that all have the same transition was forgotten: as a line with the call that puts it there. Many of them, or every
+    /// third one, somebody chose.
+    static func plainCut(_ p: Project, _ c: Comp) -> String? {
+        let row = Timeline.lane(0, of: c).filter { !Timeline.isGap($0) }, joints = zip(row, row.dropFirst()).filter { abs($0.end - $1.start) < c.frame / 2 }.map(\.1)
+        let on = Dictionary(Timeline.transitions(c).compactMap { w in w.from == nil ? nil : w.to.map { ($0, w.transition) } }) { a, _ in a }
+        let others = joints.compactMap { on[$0.id] }, bare = joints.indices.filter { on[joints[$0].id] == nil }
+        guard others.count > 1, let t = others.first, others.allSatisfy({ $0.type == t.type }), !bare.isEmpty, bare.count * 3 <= joints.count else { return nil }
+        let steps = Set(zip(bare, bare.dropFirst()).map { $1 - $0 })
+        if steps.count == 1, let s = steps.first, bare[0] < s { return nil }
+        let at = bare.map { joints[$0] }, usual = Timeline.newTransition(t.type, on: at[0], atStart: true, in: c).duration
+        var call: [String: JSON] = ["project": .string(p.id), "clip": .string(at.map(\.id).joined(separator: ", ")), "transition": .string(t.type)]
+        if others.allSatisfy({ abs($0.duration - t.duration) < 0.01 }), abs(usual - t.duration) > 0.01 { call["duration"] = .number(t.duration.tidy) }
+        if !t.params.isEmpty, others.allSatisfy({ $0.params == t.params }) { call["settings"] = .object(t.params.mapValues { JSON.from($0.value) }) }
+        return "The \(at.count == 1 ? "cut" : "cuts") at \(Read.list(at.prefix(8).map { Show.time($0.start) })) \(at.count == 1 ? "is" : "are") plain, and the others have \(EffectRegistry.shared[t.type]?.name ?? t.type): \(Show.call("add_transition", .object(call))) puts it there."
+    }
+
     /// Clips that play the same sound as this one at the same time.
     static func doubles(of k: Clip, _ c: Comp) -> [Clip] {
         func sounds(_ x: Clip) -> Bool { x.kind == .audio && x.enabled && !x.muted && !c.lane(x.lane).muted && x.media != nil }
@@ -175,7 +191,7 @@ enum Check {
                 let s = Sizing.shown(k, p, c, at: k.duration / 2), by = min(s.x / Double(m.width), s.y / Double(m.height))
                 if by > 2.6 { out.append(Item(level: .hint, text: "\(k.label) is only \(m.width)×\(m.height) px and is shown \(((by * 10).rounded() / 10).short) times as large, so it looks soft. Show it smaller, or use a larger file.", clips: [k.id], time: k.start)) }
             }
-            if k.kind == .audio, k.duration > 5, k.end > c.duration - 0.3, let m = p.item(k.media), m.duration - k.sourceIn - k.sourceDuration > 0.4, k.prop("fadeOut").value.number < 0.2, k.props["volume"]?.keys.isEmpty ?? true {
+            if k.kind == .audio, p.isHeard(k, in: c), k.duration > 5, k.end > c.duration - 0.3, let m = p.item(k.media), m.duration - k.sourceIn - k.sourceDuration > 0.4, k.prop("fadeOut").value.number < 0.2, k.props["volume"]?.keys.isEmpty ?? true {
                 out.append(Item(level: .hint, text: "\(k.label) breaks off at the end of the video instead of fading away.", clips: [k.id], time: k.end, fix: ["op": "set", "project": .string(p.id), "clip": .string(k.id), "set": ["fadeOut": 2]]))
             }
             if let m = p.item(k.media), m.kind != .image, m.duration > 0, k.props["timeRemap"]?.keys.isEmpty ?? true, k.sourceIn + k.sourceDuration > m.duration + max(0.05, c.frame * 1.5) {

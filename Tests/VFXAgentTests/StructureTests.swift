@@ -64,6 +64,25 @@ import VFXRender
         #expect(b.ok(["op": "add_captions", "captions": [["start": 6, "end": 7, "text": "More"]]]).warnings.contains { $0.contains("still there") })
     }
 
+    /// The same captions sent again lay over the first ones.
+    @Test func captionsAreThereOnce() throws {
+        let b = try Bench.colors(), one: JSON = ["start": 0, "end": 2, "text": "One"], two: JSON = ["start": 2, "end": 4, "text": "Two"]
+        let first = b.ok(["op": "add_captions", "captions": [one, two]]).clips
+        let again = b.ok(["op": "add_captions", "captions": [one, two]])
+        #expect(again.message == "Nothing was added: these captions are there already, \(Show.ids(first))." && again.clips == first && again.warnings.isEmpty, "\(again.all)")
+        #expect(b.ok(["op": "add_captions", "captions": [one, two], "color": "yellow"]).message.hasSuffix(#"To change how they look, send this call again with "replace": true."#))
+        // With one more, only that one is new.
+        let more = b.ok(["op": "add_captions", "captions": [one, two, ["start": 4, "end": 5, "text": "Three"]]])
+        #expect(more.clips.count == 1 && more.warnings.contains { $0.hasPrefix("\(Show.ids(first)) are there already") } && !more.all.contains("still there"), "\(more.all)")
+        // In a design each has several clips.
+        #expect(b.ok(["op": "add_captions", "captions": [one, two], "style": "Karaoke", "replace": true]).message.contains("Took 3 earlier captions out"))
+        let n = try b.comp.clips.count
+        b.ok(["op": "add_captions", "captions": [one, two], "style": "Karaoke"])
+        #expect(try b.comp.clips.count == n)
+        // At another time the same words are another caption.
+        #expect(b.ok(["op": "add_captions", "captions": [one], "offset": 5]).clips.count == 1)
+    }
+
     @Test func captionsAreOneGroup() throws {
         let b = try Bench.colors()
         // Spoken words are read faster than titles, and a design that colors one word after the other is no mistake.

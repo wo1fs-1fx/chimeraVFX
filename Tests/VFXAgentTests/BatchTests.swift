@@ -37,6 +37,51 @@ import VFXRender
         #expect(try b.comp.clips.count == 2)
     }
 
+    /// "Saved as one change" was said when nothing was, and undo took back the batch before.
+    @Test func aBatchThatChangesNothing() throws {
+        let b = try Bench.colors(), steps: JSON = ["op": "batch", "ops": [["op": "set", "clip": "c1", "opacity": 50], ["op": "trim", "clip": "c5", "duration": 1]]]
+        let one = b.ok(steps), two = b.ok(steps)
+        #expect(one.message.hasPrefix("2 steps done, saved as one change:") && one.changed == true, "\(one.message)")
+        #expect(two.message.hasPrefix("Nothing was changed by these 2 steps:") && two.changed == false, "\(two.message)")
+        b.ok(["op": "undo"])
+        #expect(try b.clip("c1").prop("opacity").value.number == 100 && b.clip("c5").duration == 2)
+        // Looking is no change, and nobody expected one.
+        #expect(b.ok(["op": "batch", "ops": [["op": "read_project"]]]).message.hasPrefix("1 step done:"))
+    }
+
+    /// What a batch puts into a project of its own is one change, which undo takes back. Sent once more it makes another project, and says so.
+    @Test func aProjectMadeInABatch() throws {
+        let b = Bench(), t = Talk(b), make: JSON = ["ops": [["op": "create_project", "name": "Two"], ["op": "add_solid", "color": "red"], ["op": "add_text", "text": "Hi"]]]
+        func clips() throws -> Int { try b.store.load("two").mainComp.clips.count }
+        #expect(try t.call("batch", make).text.hasPrefix("3 steps done, saved as one change:") && clips() == 2)
+        for id in ["two-2", "two-3"] { let r = t.call("batch", make).text; #expect(r.contains("You sent exactly this just before, so there is one project more now. One is enough: go on with \(id)."), "\(r)") }
+        #expect(try t.call("undo", ["project": "two"]).text.hasPrefix("Undid: 2 changes: ") && clips() == 0)
+        #expect(try !t.call("redo", ["project": "two"]).bad && clips() == 2)
+    }
+
+    /// Undo takes back all steps at once. What one of them could be put right with leaves the others alone, and what comes next was in the batch.
+    @Test func adviceInABatch() throws {
+        let b = try Bench.colors(), beach = JSON.string(Material.beach.path)
+        let r = b.ok(["op": "batch", "ops": [["op": "import_media", "files": [beach]], ["op": "add_clip", "media": beach], ["op": "add_text", "text": "New", "at": 0, "duration": 2]]])
+        let new = r.data["steps"]?.array?.last?["clip"]?.text ?? "?", old = #"set {"clip": "c6", "set": {"text": "New"}}"#
+        #expect(r.message.contains("Imported 1 file") && !r.all.contains("Next:") && !r.all.contains("undo") && r.all.contains(#"delete_clips {"clip": "\#(new)"}, then \#(old)"#), "\(r.all)")
+        #expect(b.run(.string(#"delete_clips {"clip": "\#(new)"}"#)).ok && b.run(.string(old)).ok)
+        #expect(try b.clip("c6").prop("text").value.text == "New" && b.comp.clips.contains { $0.kind == .video })
+        // The last step says what comes next, as it does alone.
+        #expect(b.ok(["op": "batch", "ops": [["op": "set", "clip": "c1", "opacity": 50], ["op": "import_media", "files": [.string(Material.street.path)]]]]).message.contains("Next: add_clip {"))
+    }
+
+    /// What was asked for is told whole, and the rest up to the end of a sentence. Cut anywhere, the last call in it was half a call.
+    @Test func longAnswersInABatch() throws {
+        let b = try Bench.colors()
+        for i in 0..<9 { b.ok(["op": "add_text", "text": .string("Word \(i)"), "at": .number(Double(i)), "duration": 0.5]) }
+        let alone = b.ok(["op": "read_project"]).message
+        #expect(alone.count > 420 && b.ok(["op": "batch", "ops": [["op": "read_project"], ["op": "set", "clip": "c1", "opacity": 50]]]).message.contains(CommandEngine.withoutNext(alone)))
+        let one = #"Do this: set {"clip": "c1", "set": {"text": "No. 1 “a"}}. "#, cut = CommandEngine.short(String(repeating: one, count: 12))
+        #expect(cut == String(repeating: one, count: cut.components(separatedBy: "Do this").count - 1) + "…" && cut.count > 350 && cut.count <= 420, "\(cut)")
+        #expect(CommandEngine.withoutNext("Added “Next: a”. It is there.\nNext: add_clip {\"media\": \"m1\"} puts it there. Or not.") == "Added “Next: a”. It is there.")
+    }
+
     /// The numbers of ids that were taken back stay taken. That isn't a change by someone else, which would keep the batch from being saved.
     @Test func aBatchAfterAnUndoIsSavedWithNewIDs() throws {
         let b = try Bench.colors(), steps: JSON = [["op": "add_text", "text": "Rome"], ["op": "set", "clip": "$1.clip", "set": ["opacity": 50]]]
@@ -182,8 +227,10 @@ import VFXRender
         #expect(b.engine.run(["op": "add_markers", "project": "current", "at": 1], who: "x").message.contains("No project is open"))
         #expect(Bench().engine.run(["op": "read_project"], who: "x").message.contains("no projects yet"))
         // A file can be looked at all the same.
-        let seen = Bench().engine.run(["op": "look_at_media", "media": .string(Material.beach.path)], who: "x")
-        #expect(seen.ok && seen.picture != nil, "\(seen.message)")
+        for media: JSON in [.string(Material.beach.path), [.string(Material.beach.path)]] {
+            let seen = Bench().engine.run(["op": "look_at_media", "media": media], who: "x")
+            #expect(seen.ok && seen.picture != nil, "\(seen.message)")
+        }
         #expect(Bench().engine.run(["op": "look_at_media", "media": "beach.mov"], who: "x").message.contains("no projects yet"))
     }
 

@@ -23,7 +23,7 @@ enum Words {
         hueSaturation.hue: hue, hue shift, hue rotate, hue rotation, rotate hue
         hueSaturation.colorize=true: tint, color tint, colorize, colourize, color overlay, colour overlay, monotone
         whiteBalance: wb, auto white balance, color cast
-        blackWhite: black and white, black white, b&w, bw, grayscale, greyscale, gray, grey, monochrome, desaturate, noir
+        blackWhite: black and white, black white, b&w, bw, grayscale, greyscale, gray, grey, monochrome, desaturate, noir, schwarz weiß, schwarz weiss, noir et blanc, blanco y negro, bianco e nero, preto e branco
         oldPhoto: sepia, western, wild west
         dayForNight: night, horror, scary, spooky
         liquidChrome: chrome, metallic, metal, liquid metal
@@ -55,7 +55,7 @@ enum Words {
         bulge: pinch, spherize, sphere
         fisheye: fish eye, gopro, wide angle
         lensDistortion: barrel distortion, barrel
-        turbulence: turbulent displace, turbulent displacement, distort, distortion
+        turbulence: turbulent displace, turbulent displacement, distort, distortion, distorted
         cornerPin: perspective
         shake: camera shake, earthquake, handheld, shaky, shaky cam, shaky camera
         steady: stabilize, stabilise, stabilizer, stabiliser, stabilization, stabilisation, warp stabilizer, warp stabiliser, video stabilization, deshake, anti shake, remove shake
@@ -130,12 +130,13 @@ enum Words {
         telephone Radio: radio, old radio, am radio
         telephone Laptop Speaker: small speaker, tiny speaker
         reverb: room
-        reverb Slowed + Reverb: slowed reverb, slowed and reverb
+        reverb Slowed + Reverb: slowed reverb, slowed and reverb, slowed
         reverb Hall: hall, stadium, arena, concert hall
         reverb Cathedral: church
         echo: echo sound, delay
         pan8D: 8d, 8d audio
         pitch: pitch shift
+        pitch.semitones=4: nightcore
         pitch Deep: deep voice, deeper, low voice
         pitch Chipmunk: high voice, squeaky
         tapeWobble: wow and flutter, tape
@@ -199,7 +200,7 @@ enum Words {
         clouds: fractal noise, perlin noise, sky
         starfield: stars, space, galaxy, night sky
         confetti: party
-        sparks: embers, particles, particle, sparkles, sparkle
+        sparks: embers, particles, particle
         bokehLights: bokeh, lights
         dust: dust particles
         snow: snowfall, snowflakes
@@ -344,8 +345,19 @@ enum Words {
     static func known(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
         let pool = EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true }
         for k in forms(name) { if let d = pool.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return d } }
+        if let s = styled(name), let d = pool.first(where: { $0.kind == .filter && isCalled($0, s) }) { return d }
         return effect(name, kinds)
     }
+
+    /// The words before the last one of “night vision look” and “comic book style”: an effect that is really called that is meant, and no color grade.
+    static func styled(_ s: String) -> String? {
+        let w = Op.words(s)
+        guard w.count > 1, ["look", "looks", "style", "vibe", "aesthetic"].contains(w[w.count - 1]) else { return nil }
+        let name = w.dropLast().joined(separator: " "), keys = [Easing.key(s), Easing.key(name)]
+        return LookStore.shared.all.contains { keys.contains(Easing.key($0.name)) } ? nil : name
+    }
+
+    private static func isCalled(_ d: EffectDef, _ name: String) -> Bool { let k = forms(name); return k.contains(Easing.key(d.id)) || k.contains(Easing.key(d.name)) }
 
     static let colors: Set<String> = ["black", "white", "gray", "grey", "red", "orange", "yellow", "gold", "green", "teal", "cyan", "blue", "navy", "purple", "violet", "pink", "magenta", "brown", "silver"]
     private static let fillers: Set<String> = ["to", "through", "from", "into", "via", "the", "a", "with", "in"]
@@ -427,7 +439,7 @@ enum Words {
         func other(_ n: String?, _ what: String, _ c: String) -> Place? { c == command ? nil : n.map { Place(name: $0, what: what, command: c, said: $0) } }
         if let p = entry(others.subtracting(cuts)) ?? other(r.motions.first { same($0.id, $0.name) }?.name, "a motion", "apply_motion") ?? (onto ? nil : other(r.titles.first { same($0.id, $0.name) }?.name, "a title", "add_title")) { return p }
         if let p = other(r.stacks.first { same($0.id, $0.name) }?.name, "a stack of effects", "apply_stack") ?? other(LookStore.shared.all.first { same($0.id, $0.name) }?.name, "a look", "apply_look") ?? entry(others.intersection(cuts)) { return p }
-        if let p = found(effect(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key], "a stack of effects", "apply_stack") { return p }
+        if let p = found(known(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key], "a stack of effects", "apply_stack") { return p }
         let head = parts(name).rest.joined(separator: " ")
         var meant = other(MotionWords.meant(name).first, "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? other(look(name)?.name, "a look", "apply_look") ?? found(effect(name, others) ?? known(head, others))
         meant?.sure = false
@@ -442,8 +454,10 @@ enum Words {
 
     /// With what its line says after the id: ".temperature=30" or " Cathedral".
     private static func entry(_ word: String, _ kinds: Set<EffectDef.Kind>?) -> (def: EffectDef, more: Substring)? {
+        // (A “cinematic look” is one: only what is no word for a look can be an effect's.)
+        let plain = styled(word).flatMap { looksByWord[Easing.key($0)] == nil ? forms($0) : nil } ?? []
         for kind in [EffectDef.Kind.filter, .audio, .transition, .generator] where kinds?.contains(kind) ?? true {
-            for w in forms(word) { if let l = tables[kind]?[w], case let id = l.prefix(while: { $0 != "." && $0 != " " }), let d = EffectRegistry.shared[String(id)] { return (d, l.dropFirst(id.count)) } }
+            for w in forms(word) + (kind == .filter ? plain : []) { if let l = tables[kind]?[w], case let id = l.prefix(while: { $0 != "." && $0 != " " }), let d = EffectRegistry.shared[String(id)] { return (d, l.dropFirst(id.count)) } }
         }
         return nil
     }
@@ -475,16 +489,19 @@ enum Words {
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
             if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? looksByWord[w].flatMap({ n in all.first { $0.name == n } }) { return l }
         }
-        // "dark and moody", "warm vintage": the first word that says something.
-        let parts = Op.words(word)
-        return parts.count > 1 && parts.count < 5 ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
+        // "dark and moody", "warm vintage": the first word that says something. (Not in the name of an effect: “Night Vision” is one.)
+        let parts = Op.words(word), said = styled(word) ?? word
+        return parts.count > 1 && parts.count < 5 && !EffectRegistry.shared.all.contains(where: { $0.kind == .filter && isCalled($0, said) }) ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
     }
 
     private static let titlesByWord = read(titles), stacksByWord = read(stacks)
 
     /// The title design that is usually meant by a word like "lower third".
     static func title(_ word: String) -> TitlePreset? {
-        pick(word, PresetRegistry.shared.titles, titlesByWord, \.id, \.name, \.tags, ["title", "text", "caption", "captions", "design", "style", "template"]) ?? PresetRegistry.shared.title(word)
+        pick(word, PresetRegistry.shared.titles, titlesByWord, \.id, \.name, \.tags, ["title", "text", "caption", "captions", "design", "style", "template"]) ?? PresetRegistry.shared.title(word).flatMap { t in
+            // “Rome” stands in “Chrome Y2K”, and isn't meant by it.
+            Op.words(t.name).contains { w in Op.words(word).first.map(w.hasPrefix) ?? false } ? t : nil
+        }
     }
 
     /// The same for captions: their own designs go first.

@@ -48,6 +48,25 @@ import VFXCore
         #expect(lines.contains { $0.contains("c2") && $0.contains("from 0:01.00 of its file") } && !lines.contains { $0.contains("c3 ") && $0.contains("of its file") }, "\(lines)")
     }
 
+    /// “end” is on the timeline, as its description says. Where that can't be it is a second of the file, as "to" is beside "from".
+    @Test func anEndBesideAFirstSecond() throws {
+        let b = try Bench.trip(), beach = JSON.string(Material.beach.path)
+        b.ok(["op": "add_clip", "media": beach]); b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"])
+        for (more, media, start, end, second, note) in [
+            (["in": 8, "end": 5], "song", 0, 5, 8, "“end” is a time on the timeline"), (["in": 14, "end": 3], "song", 0, 3, 14, "“end” is a time on the timeline"), (["in": 14, "end": 20], "song", 0, 6, 14, "read as “out”"),
+            (["from": 8, "to": 11], "song", 0, 3, 8, nil), (["in": 1, "end": 3], "beach", 6, 8, 1, "read as “out”"), (["from": 1, "to": 3], "beach", 6, 8, 1, nil), (["range": [1, 3]], "beach", 6, 8, 1, nil),
+            (["in": 1, "end": 8], "beach", 6, 8, 1, "“end” is a time on the timeline"), (["in": 1, "end": 3, "lane": 1], "beach", 0, 2.99, 1, "“end” is a time on the timeline"),
+        ] as [([String: JSON], JSON, Double, Double, Double, String?)] {
+            let r = b.ok(.object(more.merging(["op": "add_clip", "media": media]) { a, _ in a })), k = try b.clip(r.clip), said = r.warnings.filter { $0.contains("“end”") }
+            #expect(k.start == start && abs(k.end - end) < 0.02 && k.sourceIn == second, "\(more): \(k.start)–\(k.end) from \(k.sourceIn)")
+            #expect(note.map { n in said.count == 1 && said[0].contains(n) } ?? said.isEmpty, "\(more): \(r.warnings)")
+            b.ok(["op": "undo"])
+        }
+        // The call for the other reading keeps the rest.
+        let r = b.ok(["op": "add_clip", "media": "song", "in": 8, "end": 11, "volume": 30, "fadeOut": 1])
+        #expect(r.all.contains(#"undo, then add_clip {"project": "trip", "media": "song", "in": 8, "out": 11, "volume": 30, "fadeOut": 1}."#), "\(r.all)")
+    }
+
     @Test func addingSaysWhatIsWrong() throws {
         let b = try Bench.trip(), file = Material.beach.path
         b.no(["op": "add_clip"], "media")
@@ -65,6 +84,14 @@ import VFXCore
         #expect(long.warnings.contains { $0.contains("has only 2 s from there") })
         let odd = b.ok(["op": "add_clip", "media": "beach", "colour": "red", "sparkle": 3])
         #expect(odd.warnings.contains { $0.contains("sparkle") })
+    }
+
+    /// The song takes all the time the picture has. What the answer offers for the other sound works as it stands.
+    @Test func aSoundThatIsLeftOut() throws {
+        let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": .list([Material.sunset.path, Material.song.path, Material.voice.path])])
+        let m = try #require(try b.project.media.last)
+        #expect(r.clips.count == 2 && r.warnings.contains { $0.contains("was left out") && $0.hasSuffix(#"To hear both together: add_clip {"media": "\#(m.id)", "at": 0}."#) }, "\(r.warnings)")
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(m.id), "at": 0]).clip).name == "voice")
     }
 
     @Test func picturesAndSound() throws {
@@ -153,6 +180,26 @@ import VFXCore
         b.no(["op": "split"], "at")
     }
 
+    /// What is between the two goes, or it is all that stays: one of the two destroys most of the clip.
+    @Test func aCutWithAStartAndAnEnd() throws {
+        let b = try Bench.colors(), before = try b.row()
+        for name in ["cut", "split_clip", "cut_video", "slice_clip", "cut_segment", "extract", "extract_clip"] {
+            b.no(["op": .string(name), "clip": "c2", "start": 2.5, "end": 3], #"take that part out: delete_range {"from": 2.5, "to": 3, "clip": "c2"}"#, #"keep only that part: trim {"clip": "c2", "start": 2.5, "end": 3}"#)
+        }
+        b.no(["op": "cut", "clip": "all", "from": 2.5, "duration": 0.5], #"take that part out: delete_range {"from": 2.5, "to": 3}"#, #"delete_range {"from": 3, "to": "end"}, then delete_range {"from": 0, "to": 2.5}"#)
+        b.no(["op": "cut", "clip": "c2", "start": 3], #"split {"at": 3, "clip": "c2"}"#, #"trim {"clip": "c2", "start": 3}"#)
+        #expect(try b.row() == before)
+        b.ok(["op": "delete_range", "from": 2.5, "to": 3, "clip": "c2"])
+        #expect(try b.comp.duration == 9.5 && b.clip("c2").duration == 0.5)
+        b.ok(["op": "undo"])
+        b.ok(["op": "trim", "clip": "c2", "start": 2.5, "end": 3])
+        #expect(try b.comp.duration == 8.5 && b.clip("c2").duration == 0.5)
+        // “Cut out” and “remove” say what is meant, and a 0 is only filled in.
+        for name in ["cut_out", "remove_segment"] { b.ok(["op": .string(name), "from": 1, "to": 1.5]) }
+        b.ok(["op": "split", "clip": "c1", "at": 0.5, "end": 0])
+        #expect(try b.comp.duration == 7.5 && b.clip("c1").duration == 0.5)
+    }
+
     @Test func trims() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 1, "out": 5])
@@ -226,6 +273,14 @@ import VFXCore
         #expect(try b.comp.duration == 6)
         #expect(try b.row() == "c1 0-1, c3 1-2, \(r.clip) 2-4, c5 4-6")
         b.no(["op": "delete_range", "from": 3, "to": 1])
+        // How long it is says where it ends, or where it begins.
+        for (more, row) in [(["from": 1, "duration": 0.5], "c1 0-1, c3 1-1.5"), (["at": "0:01", "length": "0.5s"], "c1 0-1, c3 1-1.5"), (["to": 1, "seconds": 0.5], "c1 0-0.5, c3 0.5-1.5"), (["start": "end-0.5", "duration": 0.5], "c5 4-5.5")] as [([String: JSON], String)] {
+            b.ok(.object(more.merging(["op": "delete_range"]) { a, _ in a }))
+            let now = try b.row()
+            #expect(now.contains(row), "\(more): \(now)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "delete_range", "duration": 1], "“from”", "“to”")
         b.ok(["op": "delete_clips", "clip": "texts"])
         #expect(try b.comp.clips.allSatisfy { $0.kind != .text })
         b.ok(["op": "delete", "clip": "all"])
@@ -559,6 +614,25 @@ import VFXCore
 
     // MARK: Properties
 
+    /// Both were answered with “Did you mean “scale”?”
+    @Test func aStyleAndATitleForSet() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "title": "Good evening"])
+        #expect(try b.clip("c6").says == "Good evening")
+        let r = b.ok(["op": "set", "clip": "c6", "style": "chrome", "size": 90])
+        #expect(try b.clip("c6").effects.map(\.type) == ["liquidChrome"] && b.clip("c6").prop("size").value.number == 90 && r.warnings.contains { $0.contains("so the command style was used") }, "\(r.all)")
+        b.ok(["op": "set", "clip": "c6", "style": "italic"])
+        #expect(try b.clip("c6").prop("italic").value == .bool(true) && b.clip("c6").effects.count == 1)
+        #expect(!b.no(["op": "set", "clip": "c6", "style": "zzgrmpf"], "has no “style”").message.contains("Did you mean"))
+        // A new text is made in any case, and the call for the rest is there.
+        let new = b.ok(["op": "add_text", "text": "Y2K", "at": 4, "duration": 1, "style": "chrome"])
+        #expect(new.warnings.contains { $0.contains(#"style {"style": "chrome", "clip": "\#(new.clip)"}"#) }, "\(new.warnings)")
+        // The line of a title has no words; they are beside it.
+        b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ann", "Editor"], "at": 5])
+        let line = try #require(try b.comp.clips.first { $0.link != nil && $0.kind == .shape }).id, ann = try #require(try b.comp.clips.first { $0.says == "Ann" }).id
+        for word in ["text", "title"] { b.no(["op": "set", "clip": .string(line), .init(word): "Anna"], #"set {"clip": "\#(ann)", "text": "Anna"}"#) }
+    }
+
     @Test func setUnderstandsManyWays() throws {
         let b = try Bench.colors()
         let r = b.ok(["op": "set", "clip": "c6", "set": ["font_size": "40 px", "xPosition": 20, "y": "-10", "opacity": "50%", "color": "#ff8800", "letterSpacing": 5, "blend": "screen", "name": "Hi"]])
@@ -597,6 +671,25 @@ import VFXCore
         #expect(try b.clip("c3").props["opacity"]?.keys.count == 2)
         let g = b.ok(["op": "get_clip", "clip": "c3"])
         #expect(g.message.contains("opacity: 0:00.00 100%") && g.message.contains("0:02.00 0%"))
+    }
+
+    /// Mirrored, a clip with a zoom lost it, and was wider than high.
+    @Test func aMirroredClipKeepsItsZoom() throws {
+        let b = try Bench.colors()
+        func scale() throws -> [[Double]] { try b.clip("c1").prop("scale").keys.map { $0.v.components ?? [] } }
+        b.ok(["op": "animate", "clip": "c1", "property": "scale", "keyframes": [["time": 0, "value": 100], ["time": 1, "value": 130], ["time": 2, "value": 120]], "ease": "smooth"])
+        let old = try b.clip("c1").prop("scale")
+        let r = b.ok(["op": "flip", "clip": "c1"])
+        #expect(try scale() == [[-100, 100], [-130, 130], [-120, 120]] && r.message.contains("mirrored left to right, and the 3 keyframes of its scale stay"), "\(r.all)")
+        // On the way it is as large as it was, too.
+        let new = try b.clip("c1").prop("scale")
+        for t in [0.3, 0.8, 1.2, 1.7] { #expect(abs(new.keyed(at: t, path: false).point.x + old.keyed(at: t, path: false).point.x) < 1e-6) }
+        b.ok(["op": "set", "clip": "c1", "set": ["flip": "vertical"]])
+        #expect(try scale()[1] == [-130, -130])
+        #expect(b.ok(["op": "set", "clip": "c1", "set": ["flip": false]]).message.contains("no longer mirrored left to right and top to bottom"))
+        #expect(try b.clip("c1").prop("scale") == old && b.ok(["op": "set", "clip": "c1", "set": ["flip": false]]).message.contains("like that already"))
+        // One side alone takes the movement of both, and that is said.
+        #expect(b.ok(["op": "set", "clip": "c1", "set": ["scale.x": 50]]).warnings.contains { $0.contains("scale of c1 had 3 keyframes; they were removed so that 50, 100% holds") })
     }
 
     @Test func fadesAreForPicturesToo() throws {

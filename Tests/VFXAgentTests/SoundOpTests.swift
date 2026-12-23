@@ -124,6 +124,72 @@ import VFXRender
         }
     }
 
+    /// "louder" and "slower" are said of a clip. Of a song "slowed" is a sound of its own, and "nightcore" is higher, not deeper.
+    @Test func whatIsSaidOfAClip() throws {
+        let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), film = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clips[0]
+        b.ok(["op": "set", "clip": .string(song), "volume": 40])
+        for (clip, word, name, value) in [(song, "louder", "volume", 60.0), (song, "quieter", "volume", 20), (film, "slowed", "speed", 0.5), (film, "faster", "speed", 2), (song, "sped up", "speed", 1.25), (film, "bigger", "scale", 120)] {
+            b.no(["op": "add_effect", "clip": .string(clip), "effect": .string(word)], "no effect", "\"\(name)\": \(JSON.number(value).string())")
+        }
+        #expect(try b.clip(song).effects.isEmpty && b.clip(film).effects.isEmpty)
+        b.ok(["op": "add_effect", "clip": .string(song), "effect": "slowed"])
+        #expect(try b.clip(song).effects.last?.params["drop"]?.value.number == 3)
+        let r = b.ok(["op": "add_effect", "clip": .string(song), "effect": "nightcore"])
+        #expect(try b.clip(song).effects.last?.params["semitones"]?.value.number == 4 && r.warnings.contains { $0.contains(#""speed": 1.25"#) }, "\(r.warnings)")
+        // A voice is lifted.
+        let voice = try add(b, Self.tone("voice", -30, 300), at: 0, lane: -2, spoken: true)
+        b.ok(["op": "add_effect", "clip": .string(voice), "effect": "louder"])
+        #expect(try b.clip(voice).effects.map(\.type) == ["voiceBoost"])
+    }
+
+    // MARK: How much, and for whom
+
+    /// “volume” is percent, here as everywhere: 50 was read as -50 LUFS, and the music was gone.
+    @Test func volumeIsNoLoudness() throws {
+        let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), clip = JSON.string(song)
+        let r = b.ok(["op": "match_loudness", "clip": clip, "volume": 50])
+        #expect(try b.clip(song).prop("volume").value.number == 50 && r.warnings.contains { $0.contains("how loud a clip is") })
+        b.no(["op": "match_loudness", "volume": 50], #""set": {"volume": 50}"#)
+        #expect(b.ok(["op": "match_loudness", "clip": clip, "volume": -20]).message.contains("-20 LUFS"))
+    }
+
+    /// 30 % is not 30 decibels, which is silence. It can mean two things, and neither is guessed.
+    @Test func decibelsAreNoPercent() throws {
+        let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), clip = JSON.string(song)
+        for amount: JSON in ["30%", 0.3] { b.no(["op": "duck_music", "clip": clip, "amount": amount], "Down to 30%", #""amount": 10}"#, #""amount": 3}"#) }
+        #expect(try b.clip(song).effects.isEmpty)
+        for amount: JSON in [12, -12, "12 dB", "-12dB"] {
+            b.ok(["op": "duck_music", "clip": clip, "amount": amount])
+            #expect(try b.clip(song).effects.last?.params["amount"]?.value.number == 12, "\(amount.string())")
+        }
+        // Quieter than it is, not half as loud as in its file.
+        b.ok(["op": "set", "clip": clip, "volume": 20])
+        #expect(b.ok(["op": "duck_music", "clip": clip]).warnings.contains { $0.contains(#""volume": 10}"#) })
+    }
+
+    /// Who the others make room for doesn't make room itself, and whoever they made room for before is named.
+    @Test func whoMakesRoomForWhom() throws {
+        let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false)
+        b.no(["op": "duck_music", "clip": "c99"], "no clip “c99”")
+        let voice = try add(b, Self.tone("voice", -20, 300), at: 0, lane: -2, spoken: true), r = b.ok(["op": "duck_music", "clip": "all"])
+        #expect(try b.clip(voice).effects.isEmpty && b.clip(song).effects.map(\.type) == ["ducking"] && r.warnings.contains { $0.contains("stayed as loud as before") }, "\(r.message) \(r.warnings)")
+        let other = try add(b, Self.tone("wind", -20, 500), at: 0, lane: -3, spoken: false), s = b.ok(["op": "duck_music", "clip": .string(song), "under": .string(other)])
+        #expect(s.warnings.contains { $0.contains("no longer makes room for a voice") && $0.contains("\"under\": \"voice, \(other)\"") }, "\(s.warnings)")
+        let both = b.ok(["op": "duck_music", "clip": .string(song), "under": .string("voice, \(other)")])
+        #expect(!both.warnings.contains { $0.contains("no longer") } && both.message.contains(voice) && both.message.contains(other), "\(both.message) \(both.warnings)")
+        // The voice alone is meant when it is named alone.
+        b.ok(["op": "duck_music", "clip": .string(voice), "under": .string(other)])
+        #expect(try b.clip(voice).effects.map(\.type) == ["ducking"])
+    }
+
+    /// Two videos are no voices.
+    @Test func thereIsNoMusic() throws {
+        let b = try Bench.trip()
+        b.no(["op": "duck_music"], "nothing can be heard")
+        let film = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clips[0]
+        b.no(["op": "duck_music"], "no music on the timeline yet", film)
+    }
+
     /// Bars are counted like beats, whether they are marked yet or not.
     @Test func cutsOnBars() throws {
         let b = try Bench.colors()
