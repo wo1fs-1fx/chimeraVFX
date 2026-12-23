@@ -185,6 +185,8 @@ import simd
         #expect(title(b).flatMap(\.effects).allSatisfy { $0.params["radius"]?.keys.map(\.v.number) == [0, 60] }, "\(title(b))")
         b.ok(["op": "clear_animation", "clip": "c3", "property": "exit"])
         #expect(title(b).flatMap(\.effects).isEmpty, "\(title(b))")
+        let c = try bench(), t = Talk(c), blur: JSON = ["project": "trip", "clip": "title", "motion": "blur in"], said = [t.call("apply_motion", blur).text, t.call("apply_motion", blur).text]
+        #expect(said[0].hasPrefix("The title c1–c4") && said[1].hasPrefix("The same again changed nothing more. The title c1–c4"), "\(said)")
         // What somebody gave one of its clips stays there, and there alone.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "glow"])
         b.ok(["op": "animate", "clip": "c3", "property": "glow.amount", "from": 0, "to": 80])
