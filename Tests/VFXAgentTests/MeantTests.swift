@@ -289,6 +289,15 @@ import VFXCore
         #expect(try b.clip(t.clip).transitionOut == nil)
     }
 
+    /// “None” for a fade is 0 with each kind of clip. Of a video it is the sound, and its picture can still fade.
+    @Test func noFadeIsNoneForSoundToo() throws {
+        let b = try film(), beach = try id("beach", b), song = try id("song", b)
+        b.ok(["op": "set", "clip": .string(song), "set": ["fadeOut": 2]])
+        b.ok(["op": "apply_motion", "clip": .string(beach), "motion": "fade out"])
+        let r = b.ok(["op": "set", "clip": "all", "set": ["fadeOut": "none"]])
+        #expect(try b.clip(song).prop("fadeOut").value.number == 0 && r.warnings == [#"“fadeOut” is about the sound of \#(beach), and its picture still fades out. To take that off: clear_animation {"clip": "\#(beach)", "property": "opacity"}."#], "\(r.all)")
+    }
+
     /// “Each clip 3 seconds” with "all" made 3 seconds of the song as well.
     @Test func theSongLastsAsLongAsThePictures() throws {
         let b = try film(words: false)
@@ -629,6 +638,10 @@ import VFXCore
         let c = try Bench.colors()
         c.ok(["op": "split", "clip": "c2 at 3"])
         #expect(try c.clip("c2").end == 3 && c.comp.clips.contains { $0.start == 3 && $0.end == 4 })
+        c.ok(["op": "move", "clip": "c6 to 3", "lane": 2])
+        #expect(try c.clip("c6").start == 3 && c.clip("c6").lane == 2)
+        c.ok(["op": "move", "clip": "c5 before c1"])
+        #expect(try c.clip("c5").start == 0 && c.clip("c1").start == 2)
         let b = try film(), beach = try id("beach", b), street = try id("street", b)
         let all = b.ok(["op": "split", "clip": "all", "at": 3])
         #expect(all.message.hasPrefix("Cut 3 times: ") && !all.message.contains("street") && !all.message.contains("World") && all.warnings.isEmpty, "\(all.all)")
@@ -714,6 +727,9 @@ import VFXCore
             #expect(try Set(left(b)) == ["song", "street", "Hello", "World"] && b.comp.clip(own) == nil, "\(said)")
             b.ok(["op": "undo"])
         }
+        // (What was named beside a kind stays in the call for all of that kind.)
+        let sounds = try b.comp.clips.filter { $0.kind == .audio }.map(\.id)
+        #expect(sounds.contains { b.no(["op": "delete_clips", "clip": .string("\(hello), audio")]).message.contains(#""clip": "\#(hello), \#($0), "#) })
         // For what doesn't delete that sound is the clip.
         b.ok(["op": "set", "clip": .string("the sound of \(beach)"), "set": ["volume": 50]])
         b.ok(["op": "set", "clip": .string("\(beach) audio"), "set": ["pan": 20]])

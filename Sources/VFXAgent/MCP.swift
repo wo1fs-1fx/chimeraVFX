@@ -155,7 +155,11 @@ public final class MCPServer: @unchecked Sendable {
         if Op.find(tool) == nil, ["command", "run", "runcommand", "chimeravfx"].contains(Easing.key(tool)), let inner = args["op"] ?? args["command"] ?? args["name"] {
             command["command"] = nil; command["name"] = nil
             command["op"] = inner
-        } else { command["op"] = .string(tool) }
+        } else {
+            // (Which command `help` is to be about.)
+            if Easing.key(tool) == "help", command["command"] == nil, let about = args["op"] ?? args["tool"] { command["command"] = about; command["tool"] = nil }
+            command["op"] = .string(tool)
+        }
         lock.lock(); let who = name ?? (client.isEmpty ? "agent" : client); lock.unlock()
         // (Also by the name another program has for it: “ripple_delete” is delete_range here, and is remembered as that.)
         let read = try? CommandEngine.understand(.object(command)), op = read?.op, said = read?.args ?? args

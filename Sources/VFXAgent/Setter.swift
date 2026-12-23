@@ -540,12 +540,19 @@ struct Setter {
         case "fadein", "fadeout":
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
-                let into = key == "fadein"
-                if k.kind == .video || k.kind == .comp {
+                let into = key == "fadein", isNo = v == .bool(false) || ["none", "no", "off", "false"].contains(Easing.key(v.text ?? "")), o = k.prop("opacity").keys
+                // (Longer than the clip it would never be as loud as it is.)
+                if let d = TimeText.read(v, rate: f.comp.rate, length: k.duration), d > k.duration + f.comp.frame / 2, p.item(k.media)?.hasAudio ?? true {
+                    call.warn("\(k.id) is only \(Show.seconds(k.duration)) long, so its sound fades \(into ? "in" : "out") over all of it.")
+                    return try set(k.id, into ? "fadeIn" : "fadeOut", .number(k.duration.tidy), in: &p) ?? ""
+                }
+                if isNo || Read.number(v)?.value == 0 {
+                    if o.count > 1, let end = into ? o.first : o.last, end.v.number < 0.5 { call.warn("“\(into ? "fadeIn" : "fadeOut")” is about the sound of \(k.id), and its picture still fades \(into ? "in" : "out"). To take that off: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "opacity"])).") }
+                } else if k.kind == .video || k.kind == .comp {
                     let silent = p.item(k.media).map { !$0.hasAudio } ?? false
                     call.warn("“\(into ? "fadeIn" : "fadeOut")” \(silent ? "is for sound, and \(k.label) is a video without any" : "fades the sound of \(k.id)"). For its picture: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(into ? "fade in" : "fade out")])).")
                 }
-                return nil
+                return isNo ? try set(k.id, into ? "fadeIn" : "fadeOut", 0, in: &p) ?? "" : nil
             }
             guard let d = v == .bool(false) || ["none", "no", "off", "false"].contains(Easing.key(v.text ?? "")) ? 0 : TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
             let long = min(d, k.duration / 2), full = Value.number(k.prop("opacity").keys.map(\.v.number).max() ?? k.prop("opacity").value.number), ease = Easing.named("easyEase") ?? Easing.all[2]
@@ -575,8 +582,14 @@ struct Setter {
             guard k.spec("pan") != nil, let side = ["left": -100.0, "l": -100, "right": 100, "r": 100, "center": 0, "centre": 0, "middle": 0, "c": 0][Easing.key(v.text ?? "")] else { return nil }
             return try set(k.id, "pan", .number(side), in: &p) ?? ""
         case "transparency", "transparent":
+            // (“True” doesn't say how much.)
+            if v == .bool(true) || ["true", "yes", "on"].contains(Easing.key(v.text ?? "")) {
+                guard let clip = call["clip"] else { call.warn("“\(key)” is in percent, so “true” was left out."); return "" }
+                throw CommandError("“\(key)” is in percent. To make \(own.count > 1 ? "them" : "it") half transparent: \(Show.call("set", ["clip": clip, "set": ["transparency": 50]])). To hide \(own.count > 1 ? "them" : "it"): \(Show.call("set", ["clip": clip, "set": ["enabled": false]])).")
+            }
             guard k.spec("opacity") != nil, let n = Read.number(v), n.value >= 0, n.value <= 100 else { return nil }
-            let part = n.unit.isEmpty && n.value > 0 && n.value < 1 ? n.value * 100 : n.value
+            let isPart = n.unit.isEmpty && n.value > 0 && n.value <= 1, part = isPart ? n.value * 100 : n.value
+            if isPart { call.warn("“\(key)” is in percent: \(n.value.short) was read as \(part.tidy.short)%. For \(n.value.short)% write \"\(n.value.short)%\".") }
             return try set(k.id, "opacity", .string("\(100 - part)%"), in: &p) ?? ""
         case "center", "centered", "centre":
             guard k.spec("position") != nil, v.bool != false else { return nil }

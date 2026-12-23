@@ -75,7 +75,7 @@ enum Words {
         vhs: vcr, tape, old tape, video tape, old video tape, videotape, retro tape, retro, vaporwave, 90s, nineties
         broadcast80s: 80s, eighties
         bling: sparkle, sparkles, sparkling
-        crt: tv, old tv, retro tv, television, monitor, scan lines, scanlines, tv scanlines, tv lines
+        crt: tv, old tv, old television, retro tv, television, monitor, scan lines, scanlines, tv scanlines, tv lines
         securityCam: cctv, security camera, surveillance
         filmGrain: grain, grainy, noise, film noise
         dustScratches: dust, scratches, scratch
@@ -116,7 +116,7 @@ enum Words {
         voiceIsolation: remove noise, noise removal, noise reduction, reduce noise, denoise, denoiser, background noise, remove background noise, hiss, hum, noise, isolate voice, isolation, clean up, clean up voice, clean voice, clean audio
         voiceIsolation Without the Voice: karaoke, remove vocals, instrumental, remove voice, vocal remover
         voiceBoost: voice, voice enhance, enhance voice, speech, podcast, studio voice, louder, better voice
-        equalizer: eq
+        equalizer: eq, treble
         equalizer Bass Boost: bass, more bass, bass booster
         compressor: limiter, compression, compress
         robot: robot voice, vocoder
@@ -137,7 +137,8 @@ enum Words {
         echo: echo sound, delay
         pan8D: 8d, 8d audio
         pitch: pitch shift
-        pitch.semitones=4: nightcore
+        pitch.semitones=4: nightcore, higher pitch, pitch up, higher voice
+        pitch.semitones=-4: lower pitch, pitch down
         pitch Deep: deep voice, deeper, low voice
         pitch Chipmunk: high voice, squeaky
         tapeWobble: wow and flutter, tape
@@ -374,11 +375,12 @@ enum Words {
     static func portion(_ name: String, _ kinds: Set<EffectDef.Kind>) -> (how: String, of: String)? {
         // (“Strong colors” are a lot of color. What soft ones are is another question.)
         func thing(_ how: String, _ of: String) -> String { hue.contains(of) && Set(Op.words(how)).isDisjoint(with: ["soft", "light", "subtle", "gentle", "mild", "small"]) ? "saturation" : of }
+        // (“Soft Vignette” is also a preset of the tool that takes a background away, which nobody means by it.)
         return portion(name) { how, of in
             let of = thing(how, of)
             guard !["edge", "edges", "key"].contains(of), let d = known(of, kinds), case let a = about(of, d), a?.value == nil, a != nil || !Effects.idle.contains(d.id), d.kind != .generator || Settings.main(d)?.id != "mix" else { return false }
             return Read.degree(how) != nil || Read.change(how) ?? 0 > 1 || a.flatMap { d.param($0.setting) }.flatMap { Read.step(how, $0) } != nil
-        }.flatMap { p in known(name, kinds) == nil && preset(name, kinds) == nil && !(place(name, except: "")?.sure ?? false) ? (p.how, thing(p.how, p.of)) : nil }
+        }.flatMap { p in known(name, kinds) == nil && preset(name, kinds).map({ $0.id != known(p.of, kinds)?.id }) ?? true && !(place(name, except: "")?.sure ?? false) ? (p.how, thing(p.how, p.of)) : nil }
     }
 
     static let hue: Set<String> = ["color", "colors", "colour", "colours"]
@@ -424,6 +426,12 @@ enum Words {
         guard w.count > 1, ["look", "looks", "style", "vibe", "aesthetic"].contains(w[w.count - 1]) else { return nil }
         let name = w.dropLast().joined(separator: " "), keys = [Easing.key(s), Easing.key(name)]
         return LookStore.shared.all.contains { keys.contains(Easing.key($0.name)) } ? nil : name
+    }
+
+    /// The look that is meant by the name of an effect: “cinematic”, and also “warm look”, where “warm” alone is a color.
+    static func lookCalled(_ s: String) -> Look? {
+        guard let n = styled(s), !EffectRegistry.shared.all.contains(where: { $0.kind == .filter && isCalled($0, n) }) else { return known(s, [.filter, .audio]) == nil ? look(s) : nil }
+        return anyLook(s)
     }
 
     private static func isCalled(_ d: EffectDef, _ name: String) -> Bool { let k = forms(name); return k.contains(Easing.key(d.id)) || k.contains(Easing.key(d.name)) }
@@ -565,7 +573,7 @@ enum Words {
         let k = Easing.key(word), list = LookStore.shared.all, all = list.filter { $0.origin == .mine } + list.filter { $0.origin == .builtIn }
         func by(_ w: String) -> String? { looksByWord[w] ?? (asked ? looksAskedFor[w] : nil) }
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
-            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? by(w).flatMap({ n in all.first { $0.name == n } }) { return l }
+            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? (by(w) ?? (w == k ? nil : looksAskedFor[w])).flatMap({ n in all.first { $0.name == n } }) { return l }
         }
         guard word.utf8.count < 400, !denies(word) else { return nil }
         // "the Golden Reel look, please"
