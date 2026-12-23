@@ -1767,17 +1767,17 @@ public enum Effects {
     private static func named(in look: String) -> EffectDef? { Words.ready(look, [.filter])?.def ?? Words.portion(look, [.filter]).flatMap { Words.known($0.of, [.filter]) } }
     static func isCalled(_ d: EffectDef, _ name: String) -> Bool { [d.id, d.name].contains { Easing.key($0) == Easing.key(name) } }
 
-    /// What lies over several clips by the name of a look, and what the clip with it is called: the look, as strong as was said, or the effect if it is one.
-    static func over(_ j: JSON, _ call: Call) throws -> (put: Wanted, name: String) {
+    /// What is put on a new clip by the name of a look, and what that is called: the look, as strong as was said, or the effect if it is one.
+    static func over(_ j: JSON, own: [String: JSON] = [:], _ call: Call) throws -> (put: Wanted, name: String) {
         if let n = j.text, let d = effect(for: n) {
             call.warn("“\(d.name)” is an effect and no look, so it was put on as an effect.")
-            return (Wanted(name: d.id, preset: parted(n, nil, [.filter], call).preset), d.name)
+            return (Wanted(name: d.id, settings: own, preset: parted(n, nil, [.filter], call).preset), d.name)
         }
         // (“Warmer” changes the look that is there, and here is none yet.)
-        let own = j.text.flatMap { n in Words.look(n) == nil ? values(in: n)?.of : nil }
-        if let own { call.warn("“\(j.text ?? "")” is no look, so \(Read.list(own.sorted { $0.key < $1.key }.map { "“\($0.key)” was set to \($0.value.string())" })).") }
-        let part = j.text.flatMap(dosed), l = try look(named: own.map { .object($0) } ?? part.map { .string($0.look) } ?? j, call)
-        return (Wanted(name: ChimeraFX.effect, settings: part.map { ["look": .string(l.json), "strength": .string($0.strength)] } ?? ["look": .string(l.json)]), l.name)
+        let wish = j.text.flatMap { n in Words.look(n) == nil ? values(in: n)?.of : nil }
+        if let wish { call.warn("“\(j.text ?? "")” is no look, so \(Read.list(wish.sorted { $0.key < $1.key }.map { "“\($0.key)” was set to \($0.value.string())" })).") }
+        let part = j.text.flatMap(dosed), l = try look(named: wish.map { .object($0) } ?? part.map { .string($0.look) } ?? j, call)
+        return (Wanted(name: ChimeraFX.effect, settings: (part.map { ["strength": .string($0.strength)] } ?? [:]).merging(own) { $1 }.merging(["look": .string(l.json)]) { $1 }), l.name)
     }
 
     /// A look by its name, as JSON (whole, or only its tools), or in a file, checked and as ChimeraFX writes it.
