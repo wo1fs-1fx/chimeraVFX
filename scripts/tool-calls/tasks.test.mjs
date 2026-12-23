@@ -1,14 +1,13 @@
 // Tries the checks of tasks.mjs on edits of which it is known whether they are right. No model takes part: an edit is a list of calls that are made
 // for real, and then the checks have to say the same as is written here.
 //
-//   node --test scripts/tool-calls/                                  (Node 18 or newer, about a minute)
-//   ONLY=trailer node --test scripts/tool-calls/                     only edits with this in their name
-//   TELL=1 node --test --test-reporter=spec scripts/tool-calls/      with what every check found
-//   CHIMERAVFX_TOOL=/path/to/chimeravfx node --test scripts/tool-calls/
+//   node --test scripts/tool-calls/tasks.test.mjs                                (Node 18 or newer, about a minute)
+//   ONLY=trailer node --test scripts/tool-calls/tasks.test.mjs                   only edits with this in their name
+//   TELL=1 node --test --test-reporter=spec scripts/tool-calls/tasks.test.mjs    with what every check found
+//   CHIMERAVFX_TOOL=/path/to/chimeravfx node --test scripts/tool-calls/tasks.test.mjs
 //
 // It needs a chimeravfx: that one, else the newest that was built here, else that of the installed app. Without one it is skipped. Everything
-// happens in a temporary folder that is deleted at the end, and a sandbox keeps chimeravfx out of all others. (package.json is only there because
-// newer versions of Node look into it for what to run in a folder.)
+// happens in a temporary folder that is deleted at the end, and a sandbox keeps chimeravfx out of all others.
 //
 // `fails` lists the checks that have to fail, counted from 1, and all others have to pass. Without it the edit is right.
 
