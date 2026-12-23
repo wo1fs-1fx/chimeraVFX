@@ -416,7 +416,8 @@ enum Words {
     /// The entry of this name, or the one people mean by it.
     static func known(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
         let pool = EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true }
-        for k in forms(name) { if let d = pool.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return d } }
+        // (An effect of the user's own can be called like one of ours. Its id is what it was promised under.)
+        for k in forms(name) { if let d = pool.first(where: { Easing.key($0.id) == k }) ?? pool.first(where: { Easing.key($0.name) == k }) { return d } }
         if let s = styled(name), let d = pool.first(where: { $0.kind == .filter && isCalled($0, s) }) { return d }
         return effect(name, kinds)
     }

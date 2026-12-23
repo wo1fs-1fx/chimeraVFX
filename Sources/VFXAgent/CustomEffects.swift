@@ -30,7 +30,11 @@ public enum CustomEffects {
     /// one it takes the place of is kept.
     static func save(_ j: JSON) throws -> (def: EffectDef, time: Double, before: URL?) {
         let def = try read(j)
-        if !isMine(def.id), let d = EffectRegistry.shared.all.first(where: { $0.id == def.id }) { throw CommandError("“\(d.id)” is the built-in effect \(d.name). Give yours another name.") }
+        // (By the name of a built-in one that one is found, whatever the id is.)
+        let names = [def.id, def.name].map(Easing.key)
+        if !isMine(def.id), let d = EffectRegistry.shared.all.first(where: { !isMine($0.id) && (names.contains(Easing.key($0.id)) || names.contains(Easing.key($0.name))) }) {
+            throw CommandError("“\(d.id)” is the built-in effect \(d.name). Give yours another \(j["id"] == nil ? "name" : "“name” and “id”").")
+        }
         try check(def)
         let time = try GPU.shared.trial(def), to = file(def.id), new = j.data(pretty: true)
         var before: URL?

@@ -106,6 +106,24 @@ import VFXRender
         for e in ["ownOne", "ownTwo"] as [JSON] { b.ok(["op": "delete_custom_effect", "effect": e]) }
     }
 
+    /// An own effect that is called like a built-in one was saved and promised, and every call for it took the built-in one.
+    @Test func ownEffectsHaveNamesOfTheirOwn() throws {
+        let b = try Bench.colors()
+        func make(_ d: [String: JSON]) -> JSON { ["op": "create_effect", "definition": .object(d.merging(["shader": "float4 effect(FX fx, P p) { return float4(1.0, 0.0, 0.0, 1.0); }", "kind": "generator"]) { $1 })] }
+        for (d, own, what) in [(["name": "Grid"], "gridLines", "name."), (["id": "grid", "name": "Red"], "gridLines", "“name” and “id”."), (["id": "red", "name": "VHS Tape"], "vhs", "“name” and “id”."), (["name": "vhs-tape"], "vhs", "name."), (["name": "Dots"], "dotGrid", "name."), (["id": "glow", "name": "Red"], "glow", "“name” and “id”.")] as [([String: JSON], String, String)] {
+            b.no(make(d), "“\(own)” is the built-in effect ", "Give yours another \(what)")
+        }
+        // One that was saved before is what its id was promised for.
+        let old = make(["id": "grid", "name": "Grid"])
+        try FileManager.default.createDirectory(at: CustomEffects.folder, withIntermediateDirectories: true)
+        try #require(old["definition"]).data(pretty: true).write(to: CustomEffects.file("grid"))
+        CustomEffects.load()
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "grid", "at": 0]).clip).effects.map(\.type) == ["grid"])
+        b.ok(old)
+        b.ok(["op": "delete_custom_effect", "effect": "grid"])
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "grid", "at": 0, "duration": 1]).clip).effects.map(\.type) == ["gridLines"])
+    }
+
     /// Shaders of strangers: no loop is without an end, no file is read, and what would keep the screen from moving isn't let in.
     @Test(.timeLimit(.minutes(2))) func ownEffectsAreOnALeash() throws {
         let b = try Bench.colors()

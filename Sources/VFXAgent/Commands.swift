@@ -478,12 +478,33 @@ struct References {
 
     /// Words that are shown to people are left as they are: "$5" in a title is a price.
     private static let plain: Set<String> = ["text", "texts", "name", "notes", "fields", "label", "srt", "shader", "expression", "about"]
+    /// What such words are sent as besides.
+    private static let said = Adding.first.union(Adding.second).union(["content", "words", "caption", "title", "titles", "subtitles", "message", "string", "quote", "line", "lines", "sentence", "word", "body", "newtext", "newname", "newtitle", "comment"])
+
+    /// - Parameter orClip: Nothing else says which clip is meant, and {"title": "$1"} does.
+    private func isShown(_ k: String, _ v: JSON, in o: [String: JSON], orClip: Bool = false) -> Bool {
+        let k = Easing.key(k)
+        if References.plain.contains(k) { return true }
+        // {"property": "text", "value": "$5"}
+        guard References.said.contains(k) || ["value", "to", "new", "newvalue"].contains(k) && o.contains(where: { ["property", "prop", "attribute", "setting", "key"].contains(Easing.key($0.key)) && References.said.union(References.plain).contains(Easing.key($0.value.text ?? "")) }) else { return false }
+        // (“$intro” and “$1.clip” are no prices.)
+        func isStep(_ s: String) -> Bool { made.keys.contains { n in s == "$\(n)" && (orClip || Int(n) == nil) || s.hasPrefix("$\(n).") && !s.contains(" ") && s.dropFirst(n.count + 2).first?.isLetter == true } }
+        return v.text.map { !isStep($0) } ?? v.array?.allSatisfy { $0.text != nil } ?? false
+    }
 
     func filled(_ args: [String: JSON], _ op: Op) throws -> [String: JSON] {
         var out: [String: JSON] = [:]
+        func isClip(_ a: Arg?) -> Bool { a?.kind == .clip || a?.kind == .clips }
+        let isOpen = !Echo.making.contains(op.name) && op.args.contains(where: isClip) && !args.keys.contains { isClip(op.arg($0)) || Finder.isClip($0) }
         for (k, v) in args where k != "as" {
             let a = op.arg(k)
-            if References.plain.contains(a?.name ?? k) { out[k] = v; continue }
+            // (The new words of “replace_text” come under names that stand for clips elsewhere.)
+            if isShown(op.name == "set" && ["with", "replace", "replacewith", "replacement"].contains(Easing.key(k)) ? "content" : a?.name ?? k, v, in: args, orClip: isOpen) { out[k] = v; continue }
+            // (The text of a file with captions, or a list. In [0, 1.8, "$5 off"] the words are the last.)
+            if a?.name == "captions" {
+                if let l = Call.unpacked(v).array { out[k] = .array(try l.map { c in try c.array.map { .array(try $0.dropLast().map(fill) + $0.suffix(1)) } ?? fill(c) }); continue }
+                if let s = v.text, k == "text" || s.contains(where: \.isWhitespace) { out[k] = v; continue }
+            }
             // (“last” is the clip that was made last, as it is outside of a batch. What the step before was about is "$last".)
             if let a, [.clip, .clips, .media].contains(a.kind), let s = v.text, let m = made[s], Int(s) == nil {
                 let its: JSON? = s != "last" ? main(m) : a.kind == .media ? m.first("media", "file") : Optional<JSON>.none
@@ -498,8 +519,10 @@ struct References {
     private func fill(_ v: JSON) throws -> JSON {
         switch v {
         case .array(let a): return .array(try a.map(fill))
-        case .object(let o): return .object(Dictionary(uniqueKeysWithValues: try o.map { ($0, References.plain.contains($0) ? $1 : try fill($1)) }))
-        case .string(let s) where s.contains("$"): return try fill(s)
+        case .object(let o): return .object(Dictionary(uniqueKeysWithValues: try o.map { ($0, isShown($0, $1, in: o) ? $1 : try fill($1)) }))
+        case .string(let s) where s.contains("$"):
+            let u = Call.unpacked(v)
+            return try u.text == nil ? fill(u) : fill(s)
         default: return v
         }
     }
@@ -512,7 +535,8 @@ struct References {
             out += rest[..<i]
             rest = rest[rest.index(after: i)...]
             let name = String(rest.prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" })
-            guard !name.isEmpty else { out += "$"; continue }
+            // (Nothing that a step made is called “$5.99” or “$1,000”.)
+            guard !name.isEmpty, rest.range(of: #"^\d+[.,]\d"#, options: .regularExpression) == nil else { out += "$"; continue }
             guard var at = made[name] else {
                 // “like $100 bills” are words. What should be a step stands at the beginning, alone or with a part of it.
                 guard out.isEmpty, rest.count == name.count || ".,".contains(rest.dropFirst(name.count).prefix(1)) else { out += "$"; continue }

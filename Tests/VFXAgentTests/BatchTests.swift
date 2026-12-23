@@ -43,6 +43,25 @@ import VFXRender
         #expect(b.ok(["op": "batch", "ops": [["op": "import_media", "path": .string(Material.sunset.path)], ["op": "add_clip", "media": "last"]]]).message.contains("“sunset"))
     }
 
+    /// Words with a price come out the same in a batch as alone, whatever they are sent as. “$1 off” had the id of a clip in it, and “$5.99” was no step.
+    @Test func aPriceIsNoStep() throws {
+        let first: JSON = ["op": "set", "clip": "c1", "opacity": 50], calls: [JSON] = [
+            ["op": "set", "clip": "c6", "set": ["content": "$1 off"]], ["op": "set", "clip": "c6", "set": ["newText": "$5.99"]], ["op": "set", "clip": "c6", "property": "text", "value": "$1"], ["op": "set", "clip": "c6", "set": #"{"text": "$1 off"}"#], ["op": "set_text", "clip": "c6", "to": "$1 off"],
+            ["op": "add_text", "message": "$1", "at": 3], ["op": "add_title", "title": "$5.99 Deals"], ["op": "add_title", "title": "Clean Line", "headline": "Only $1", "subtitle": "$9.99"], ["op": "add_markers", "markers": [["time": 1, "title": "$1 off"]]],
+            ["op": "add_captions", "captions": [["start": 0, "end": 1, "content": "$1 off"], [1, 2, "$1"]]], ["op": "add_captions", "captions": "1\n00:00:00,500 --> 00:00:01,900\nOnly $1\n"],
+        ]
+        for j in calls {
+            let one = try Bench.colors(), two = try Bench.colors()
+            one.ok(first); one.ok(j)
+            let r = two.ok(["op": "batch", "ops": [first, j]])
+            #expect(try one.comp == two.comp && one.comp != Bench.colors().comp, "\(j.string()) → \(r.message)")
+        }
+        // What a step made is still found, also where a clip is named under “title”.
+        let b = try Bench.colors()
+        b.ok(["op": "batch", "ops": [["op": "add_text", "text": "$2 off", "at": 1, "duration": 2, "as": "t"], ["op": "add_text", "text": "Next", "at": "end of $t.clip"], ["op": "set", "clip": "$1, $2", "set": ["parent": "c1", "content": "$1"]], ["op": "move", "title": "$t", "at": 0], ["op": "add_captions", "captions": [["start": "$1.start", "end": "$1.end", "text": "$t"]]]]])
+        #expect(try b.comp.clips.filter { $0.prop("text").value.text == "$1" && $0.parent == "c1" }.map(\.start).sorted() == [0, 3] && b.comp.clips.contains { $0.prop("text").value.text == "$t" && $0.start == 1 && $0.end == 3 })
+    }
+
     /// Whoever took back more than one step reads how to get them again.
     @Test func undoNamesTheWayForward() throws {
         let b = try Bench.trip()
