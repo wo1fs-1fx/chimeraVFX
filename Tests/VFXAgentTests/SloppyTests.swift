@@ -420,13 +420,17 @@ import VFXCore
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow, vhs"])
         let steps: [([String: JSON], [Bool])] = [
             (["op": "disable_effect", "effect": "glow"], [false, true]), (["op": "toggle_effect", "effect": "glow"], [true, true]), (["op": "bypass_effect", "effect": "vhs"], [true, false]), (["op": "disable_effects"], [false, false]),
-            (["op": "enable_filter", "filter": "vhs"], [false, true]), (["op": "set", "set": ["glow.enabled": true]], [true, true]), (["op": "set", "set": ["effects.vhs.on": "false"]], [true, false]), (["op": "set", "glow.disabled": true], [false, false])]
+            (["op": "enable_filter", "filter": "vhs"], [false, true]), (["op": "set", "set": ["glow.enabled": true]], [true, true]), (["op": "set", "set": ["effects.vhs.on": "false"]], [true, false]), (["op": "set", "glow.disabled": true], [false, false]),
+            (["op": "enable_effects", "effects": ["glow"]], [true, false]), (["op": "set_effect", "effect": "glow, vhs", "enabled": true], [true, true]), (["op": "turn_off_all_effects"], [false, false]), (["op": "turn_effect_on", "effect": "vhs"], [false, true]), (["op": "enable_glow"], [true, true])]
         for (call, state) in steps {
             let r = b.ok(.object(call.merging(["clip": "c2"]) { a, _ in a })), now = try b.clip("c2").effects.map(\.enabled)
             #expect(now == state, "\(call): \(r.all)")
         }
         b.no(["op": "set", "clip": "c1", "set": ["glow.enabled": false]], "c1 “Solid” has no effects")
         b.no(["op": "disable_effect", "clip": "c2", "effect": "vignette"], "has no effect “vignette”", "Glow")
+        b.no(["op": "disable_effects", "clip": "c2", "effects": "glow, vignette"], "has no effect “vignette”", "Glow")
+        #expect(try b.clip("c2").effects.map(\.enabled) == [true, true])
+        #expect(Habits.op("hide_layer")?.name != "set_effect" && Habits.op("turn_on_the_music")?.name != "set_effect")
     }
 
     /// The name says what is to go. What is something else stays, and which one it is isn't guessed.
