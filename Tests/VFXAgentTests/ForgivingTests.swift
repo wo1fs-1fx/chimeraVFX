@@ -427,6 +427,25 @@ import VFXCore
         #expect(try b.clip(k).name == "Beach" && b.clip(k).prop("rotation").keys.last?.t == 2 && b.clip(k).duration == 6)
     }
 
+    /// A fade beside an opacity fades from that, and beside a new length it is at the new end.
+    @Test func fadesComeLast() throws {
+        let b = try Bench.trip()
+        let k = b.ok(["op": "add_text", "text": "Hello", "duration": 4]).clip
+        let r = b.ok(["op": "set", "clip": .string(k), "set": ["fadeOut": 0.5, "opacity": 80, "duration": 2, "scale": 100]]), l = try b.clip(k).prop("opacity").keys
+        #expect(l.map { ($0.t * 10).rounded() / 10 } == [1.5, 2] && l.map(\.v.number) == [80, 0] && r.warnings.isEmpty, "\(l) \(r.warnings)")
+    }
+
+    /// The words of a title where its design is named.
+    @Test func aTitleNamedLikeItsWords() throws {
+        let b = try Bench.trip()
+        for texts: JSON in [[["text": "Y2K DREAMS", "size": 120]], ["Y2K Dreams"], "Y2K DREAMS"] {
+            let r = b.ok(["op": "add_title", "title": "Y2K DREAMS", "texts": texts, "at": 0, "duration": 5])
+            #expect(r.message.contains("Clean Title") && r.message.uppercased().contains("Y2K DREAMS"), "\(texts) \(r.message)")
+        }
+        // Another name is a design that isn't there.
+        #expect(b.no(["op": "add_title", "title": "Quarterly Synergy", "texts": ["Hello"]]).message.contains("no title"))
+    }
+
     /// Who begins all over again hears what is there. (Small local models do that with every project they are to change.)
     @Test func beginningOverAgain() throws {
         let b = try Bench.trip()

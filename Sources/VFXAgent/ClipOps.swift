@@ -610,11 +610,21 @@ public enum Adding {
     @Sendable static func design(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         func key(_ n: String) -> String? { rest.keys.first { Easing.key($0) == n } }
         let named = ["design", "preset", "template", "style", "type"].compactMap(key).first
+        // "title": "Y2K DREAMS" beside the same words in “texts” says once more what it reads.
+        if let t = given["title"]?.text, Words.title(t) == nil, let l = given["texts"], strings(l).contains(where: { Easing.key($0) == Easing.key(t) }) { given["title"] = nil }
         if named == nil, let t = given["title"]?.text, Words.title(t) != nil || (given["texts"] != nil && key("headline") == nil) { return }
         if let t = given["title"] { (rest["headline"], given["title"]) = (rest["headline"] ?? t, nil) }
         if let n = named { (given["title"], rest[n]) = (rest[n], nil) }
         // "name": "lower third" is the design as well when nothing else is.
         if given["title"] == nil, let n = key("name"), let t = rest[n]?.text, Words.title(t) != nil { (given["title"], rest[n]) = (rest[n], nil) }
+    }
+
+    /// Every piece of text in a list of lines, however they are written.
+    private static func strings(_ j: JSON) -> [String] {
+        let v = Call.unpacked(j)
+        if let l = v.array { return l.flatMap(strings) }
+        if let o = v.object { return o.values.flatMap(strings) }
+        return v.text.map { [$0] + $0.split(whereSeparator: \.isNewline).map(String.init) } ?? []
     }
 
     static func title(_ call: Call) throws -> CommandResult {
