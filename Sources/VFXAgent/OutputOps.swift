@@ -108,7 +108,7 @@ enum Output {
         let with = kinds.reduce(0) { $0 + $1.at.count }, list = kinds.prefix(5).map { k in
             k.at.count == joints.count ? "\(k.name) at \(joints.count == 1 ? "the only one" : "all \(joints.count)")" : "\(k.name) at \(k.at.count) of \(joints.count) (\(k.at.prefix(8).joined(separator: ", "))\(k.at.count > 8 ? "…" : ""))"
         }
-        return "On the cuts: \(list.joined(separator: ", ")).\(with < joints.count ? " The others are plain." : "")"
+        return "On the cuts: \(list.joined(separator: ", ")).\(with == joints.count ? "" : with == joints.count - 1 ? " The other one is plain." : " The others are plain.")"
     }
 
     /// The transition that is on screen at a moment, in words. A picture in the middle of one is torn, and was described as "screenshot, document".
@@ -234,12 +234,22 @@ enum Output {
         q.main = c.id
         var list = Check.structure(q, dropped: call.engine.dropped(of: q.id))
         if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
-        let bad = list.filter { $0.level == .problem }, hints = list.filter { $0.level == .hint }
+        // What may be missing is asked for at the end, where it is answered before anything else.
+        let bad = list.filter { $0.level == .problem }, idle = bad.isEmpty ? Check.unused(q, call.engine.dropped(of: q.id)) : nil, hints = list.filter { $0.level == .hint && $0.text != idle?.text }
         func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.line)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
         // (After "No problems found" five of nine went on to the export, with a song that stopped after two seconds and plain cuts for the crossfades they
         // had been asked for. What there is can be held against that.)
         let head = bad.isEmpty ? "Nothing is broken in “\(p.name)”\(quick ? ", as far as can be told without drawing it" : "")." : "\(Read.count(bad.count, "problem")) in “\(p.name)”:\n\(lines(bad))"
-        let tail = bad.isEmpty ? "\nThis is in it:\n\(Contents.lines(p, c))\nIf something that was asked for is missing, add it now. If not, the video is done: \(Show.call("export_video", ["project": .string(p.id)])) writes the file." : cuts(c).map { "\n\($0)" } ?? ""
+        let asked = [idle.map { i in
+            let ids = i.fix?["media"]?.text?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [], one = ids.count == 1
+            return "\(Read.list(ids.compactMap { p.item($0)?.label })) \(one ? "isn't" : "aren't") in the video: \(Show.call("add_clip", ["project": .string(p.id), "media": .string(ids.joined(separator: ", "))])) puts \(one ? "it" : "them") there."
+        }, Check.plainCut(p, c)].compactMap { $0 }.map { "- \($0.prefix(1).uppercased() + $0.dropFirst())" }
+        // (Small models that were asked put a forgotten crossfade in eight times out of eight, and those that were told “if something is missing, add it” twice.
+        // What was finished they exported as often as before.)
+        let file = "\(Show.call("export_video", ["project": .string(p.id)])) writes the file."
+        let end = asked.isEmpty ? "Is it as it was asked for: \(Show.long(c.duration)) long, with these pictures, cuts, words and sounds? Then it is done: \(file) If not, change that first."
+                                : "Is something missing that was asked for?\n\(asked.joined(separator: "\n"))\nWhen nothing is missing any more, the video is done: \(file)"
+        let tail = bad.isEmpty ? "\nThis is in it:\n\(Contents.lines(p, c))\n\(end)" : cuts(c).map { "\n\($0)" } ?? ""
         return CommandResult(head + (hints.isEmpty ? "" : "\nWorth a look:\n\(lines(hints))") + tail, project: p.id, data: ["problems": .num(bad.count), "items": .array(list.prefix(40).map(\.json))])
     }
 

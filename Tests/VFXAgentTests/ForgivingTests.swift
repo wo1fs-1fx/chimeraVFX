@@ -705,7 +705,7 @@ import VFXCore
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.sunset.path)]])
         b.ok(["op": "import_media", "files": .string(Material.tower.path)])
-        #expect(b.ok(["op": "check"]).message.contains("“tower” is in the project, but not in the video. → add_clip {"))
+        #expect(b.ok(["op": "check"]).message.contains("“tower” isn't in the video: add_clip {"))
         // Words over black, and none of the pictures: that is told with the export, too.
         b.ok(["op": "delete_clips", "clip": "all"])
         b.ok(["op": "add_text", "text": "Trip", "duration": 1])

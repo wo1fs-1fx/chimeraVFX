@@ -293,7 +293,17 @@ import VFXCore
         b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs"])
         let r = b.ok(["op": "check"]).message
         #expect(r.hasPrefix("Nothing is broken in “Trip”."), "\(r)")
-        for w in ["- 10 s long, 640×360.", "c2 “Solid” 2 s (VHS Tape)", "- On the cuts: Cross Dissolve at all 4.", "- It fades to black in its last 1 s.", "- Words: “Hello” (c6) 0:00.00–0:02.00.", "- Music and other sounds: none.", "If something that was asked for is missing, add it now.", #"export_video {"project": "trip"}"#] { #expect(r.contains(w), "“\(w)” is missing in: \(r)") }
+        for w in ["- 10 s long, 640×360.", "c2 “Solid” 2 s (VHS Tape)", "- On the cuts: Cross Dissolve at all 4.", "- It fades to black in its last 1 s.", "- Words: “Hello” (c6) 0:00.00–0:02.00.", "- Music and other sounds: none.", "Is it as it was asked for: 10 s long, with these pictures, cuts, words and sounds? Then it is done:", #"export_video {"project": "trip"}"#] { #expect(r.contains(w), "“\(w)” is missing in: \(r)") }
+        // One plain cut among others was forgotten. It is asked for with its call, and that call does it.
+        b.ok(["op": "remove_transition", "clip": "c3", "side": "start"])
+        let plain = b.ok(["op": "check"]).message, fix = #"add_transition {"project": "trip", "transition": "crossfade", "clip": "c3"}"#
+        #expect(plain.contains("Is something missing that was asked for?\n- The cut at 0:04.00 is plain, and the others have Cross Dissolve: \(fix) puts it there.\nWhen nothing is missing any more, the video is done:"), "\(plain)")
+        b.ok(["op": "add_transition", "clip": "c3", "transition": "crossfade"])
+        #expect(!b.ok(["op": "check"]).message.contains("is plain"))
+        // Every second one is a choice.
+        for k in ["c2", "c4"] { b.ok(["op": "remove_transition", "clip": .string(k), "side": "start"]) }
+        #expect(!b.ok(["op": "check"]).message.contains("Is something missing"))
+        b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"])
         // What is broken comes first, and then nobody is told to export.
         for (at, color) in [(4, "white"), (4.5, "yellow")] as [(Double, String)] { b.ok(["op": "add_text", "text": "Same", "at": .number(at), "duration": 2, "color": .string(color), "position": "0, 0"]) }
         let twice = b.ok(["op": "check"]).message
