@@ -160,7 +160,7 @@ enum Show {
     private static func list(_ m: [MediaItem]) -> String { m.count > 12 ? ids(m.map(\.id)).replacingOccurrences(of: " and ", with: ", ") : m.map(\.id).joined(separator: ", ") }
 
     /// JSON with the spaces people put in.
-    private static func spaced(_ j: JSON) -> String {
+    static func spaced(_ j: JSON) -> String {
         switch j {
         case .object(let o): return "{\(o.filter { $0.value != .null }.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \(spaced($0.value))" }.joined(separator: ", "))}"
         case .array(let a): return "[\(a.map(spaced).joined(separator: ", "))]"

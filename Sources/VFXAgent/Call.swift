@@ -27,7 +27,7 @@ final class Call {
     /// How long the movements of a new clip take, as far as that is said: "fade in 1s".
     var pace: [String: Double] = [:]
     /// The project as it was named, and the one that turned out to be.
-    private var ref: String?
+    private(set) var ref: String?
     private(set) var found: ID?
     /// Whether a project is another way now than before it. (The words of an answer can be the same both times.)
     var didChange = false

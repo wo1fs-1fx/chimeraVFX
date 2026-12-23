@@ -1115,7 +1115,7 @@ enum Editing {
         // What is gone already is no mistake.
         if try call.project().comps.allSatisfy(\.clips.isEmpty) { call.op.args.forEach { _ = call[$0.name] }; _ = call.takeRest(); return CommandResult("Nothing to delete: the timeline is empty.") }
         if let w = call["clip"]?.text, case let f = try call.finder(call.project()) {
-            if let none = f.none(w) { return CommandResult("Nothing to delete. \(none) \(f.roster())") }
+            if let none = f.none(w) { _ = call.takeRest(Stretch.isEnd); return CommandResult("Nothing to delete. \(none) \(f.roster())") }
             if let m = f.idle(w) { return CommandResult("Nothing to delete: \(m.label) is a file of the project, and no clip shows it. \(f.roster())") }
         }
         let behind = try part(call)
@@ -1142,7 +1142,7 @@ enum Editing {
             let all = try behind.map { try f.unlocked(f.clips(.string($0.clip))) } ?? f.editable(strict: marks.isEmpty && part == nil)
             (stayed, kept) = ([], f.spared)
             let named = try marks.reduce(all) { try fitting($0, $1, f, call, &stayed) }
-            if let part { try whole(named, part, f, but: call["except"] ?? .null) }
+            if let part { try whole(named, part, f, call) }
             if hears, f.omitted.isEmpty { try heard(named) }
             let c = f.comp, ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
             let users = c.clips.filter { k in !ids.contains(k.id) && (c.clip(k.parent).map { ids.contains($0.id) && !Carrier.isOne($0) } ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
@@ -1206,14 +1206,38 @@ enum Editing {
         return left
     }
 
-    /// Clips can only be deleted whole. Who names a stretch of time beside them wants less than that, unless they lie in it.
-    private static func whole(_ named: [Clip], _ part: Stretch, _ f: Finder, but stay: JSON) throws {
-        guard let start = named.map(\.start).min(), let end = named.map(\.end).max() else { return }
-        let e = f.comp.frame
-        var from = try part.from.map { try f.time($0, "from") } ?? start, to = try part.to.map { try f.time($0, "to") } ?? end
-        // (Counted from the start of the one clip there is.)
+    /// A stretch beside clips in seconds of the timeline. Of the one clip there is they can be counted from its start.
+    static func times(_ part: Stretch, _ start: Double, _ end: Double, isOne: Bool, _ f: Finder) throws -> (from: Double, to: Double) {
+        let e = f.comp.frame, from = try part.from.map { try f.time($0, "from") } ?? start, to = try part.to.map { try f.time($0, "to") } ?? end
         let isOwn = part.to == nil ? from > e && from < min(start, end - start) - e : (to <= start + e || part.from != nil && from >= end - e) && to <= end - start + e
-        if named.count == 1, isOwn { (from, to) = (part.from == nil ? from : from + start, part.to == nil ? to : to + start) }
+        return isOne && isOwn ? (part.from == nil ? from : from + start, part.to == nil ? to : to + start) : (from, to)
+    }
+
+    /// The call that does something to a part of some clips only: they are cut where it begins and ends, and then it is done to what lies between. What that is
+    /// called only the cut tells, so the steps have a name for it, which holds among those of another batch, too.
+    static func piece(_ clips: [Clip], _ from: Double, _ to: Double, _ step: [String: JSON], _ call: Call, _ e: Double) -> String {
+        var cuts: [(at: [String], clips: [ID])] = [], who: [String] = [], steps: [JSON] = []
+        for k in clips {
+            let at = [from, to].filter { $0 > k.start + e && $0 < k.end - e }.map(\.tidy.short)
+            if at.isEmpty { who.append(k.id) } else if let i = cuts.firstIndex(where: { $0.at == at }) { cuts[i].clips.append(k.id) } else { cuts.append((at, [k.id])) }
+        }
+        for (i, x) in cuts.enumerated() {
+            let name = cuts.count == 1 ? "part" : "part\(i + 1)", isLate = x.at[0] == from.tidy.short
+            steps.append(["op": "split", "clip": .string(x.clips.joined(separator: ", ")), "at": .string(x.at.joined(separator: ", ")), "as": .string(name)])
+            // (What comes first keeps the id.)
+            who += x.clips.indices.map { n in !isLate ? x.clips[n] : x.clips.count == 1 ? "$\(name).clip" : "$\(name).clips.\(n * (x.at.count + 1) + 1)" }
+        }
+        let last = step.merging(["clip": .string(who.joined(separator: ", "))]) { $1 }, whose: [String: JSON] = call.ref.map { ["project": .string($0)] } ?? [:]
+        if steps.isEmpty { return Show.call(step["op"]?.text ?? "set", .object(last.filter { $0.key != "op" }.merging(whose) { $1 })) }
+        steps.append(.object(last))
+        // (No batch goes into another one.)
+        return call.draft != nil ? "in place of this step \(steps.map(Show.spaced).joined(separator: ", "))" : Show.call("batch", .object(whose.merging(["ops": .array(steps)]) { $1 }))
+    }
+
+    /// Clips can only be deleted whole. Who names a stretch of time beside them wants less than that, unless they lie in it.
+    private static func whole(_ named: [Clip], _ part: Stretch, _ f: Finder, _ call: Call) throws {
+        guard let start = named.map(\.start).min(), let end = named.map(\.end).max() else { return }
+        let e = f.comp.frame, (from, to) = try times(part, start, end, isOne: named.count == 1, f)
         let inside = named.filter { $0.start > from - e && $0.end < to + e }
         if inside.count == named.count { return }
         guard to > from else {
@@ -1221,11 +1245,13 @@ enum Editing {
             let isBoth = part.from != nil && part.to != nil, it = named.count == 1 ? "it" : "them"
             throw CommandError("\(isBoth ? "“to” has to be after “from”." : "\(named.count == 1 ? "\(named[0].label) runs" : "These clips run") from \(Show.time(start)) to \(Show.time(end)), so nothing of \(it) is \(part.to == nil ? "after \(Show.time(from))" : "before \(Show.time(to))").") To delete all of \(it): \(Show.call("delete_clips", ["clip": .string(named.map(\.id).joined(separator: ", "))])).")
         }
-        let main = named.allSatisfy { $0.lane == 0 }, ids = named.map(\.id).joined(separator: ", "), cuts = [from, to].filter { $0 > start + e && $0 < end - e }.map(\.tidy.short)
-        let piece = main || named.count > 1 ? "To take only \(Show.span(from, to)) out of the video: \(Show.call("delete_range", ["from": .number(from.tidy), "to": .number(to.tidy), "keep": stay]))."
-            : cuts.isEmpty ? "Nothing of it is in \(Show.span(from, to))." : "To take only \(Show.span(from, to)) out of it: \(Show.call("split", ["clip": .string(ids), "at": .string(cuts.joined(separator: ", "))])), then delete_clips with that part."
+        let main = named.allSatisfy { $0.lane == 0 }, ids = named.map(\.id).joined(separator: ", "), cuts = [from, to].filter { $0 > start + e && $0 < end - e }.map(\.tidy.short), hit = named.filter { $0.start < to - e && $0.end > from + e }
+        // (For clips of the main lane all lanes are cut. With words or music the picture would go as well.)
+        let piece = !main && named.count > 1 ? hit.count == inside.count ? "" : " To take only \(Show.span(from, to)) out of them: \(Editing.piece(hit, from, to, ["op": "delete_clips"], call, e))."
+            : main ? " To take only \(Show.span(from, to)) out of the video: \(Show.call("delete_range", ["from": .number(from.tidy), "to": .number(to.tidy), "keep": call["except"] ?? .null]))."
+            : cuts.isEmpty ? " Nothing of it is in \(Show.span(from, to))." : " To take only \(Show.span(from, to)) out of it: \(Show.call("split", ["clip": .string(ids), "at": .string(cuts.joined(separator: ", "))])), then delete_clips with that part."
         let some = inside.isEmpty ? "" : " Only \(Finder.some(inside, 6)) \(inside.count == 1 ? "lies" : "lie") in that time: \(Show.call("delete_clips", ["clip": .string(inside.map(\.id).joined(separator: ", "))]))."
-        throw CommandError("delete_clips takes whole clips, and \(named.count == 1 ? "\(named[0].label) runs from \(Show.time(start)) to \(Show.time(end))" : "\(named.contains { $0.start < to - e && $0.end > from + e } ? "not all" : "none") of these \(named.contains { $0.start < to - e && $0.end > from + e } ? "are" : "is") in \(Show.span(from, to))"). \(piece)\(some) To delete all of \(named.count == 1 ? named[0].id : "them"): \(Show.call("delete_clips", ["clip": .string(ids)])).")
+        throw CommandError("delete_clips takes whole clips, and \(named.count == 1 ? "\(named[0].label) runs from \(Show.time(start)) to \(Show.time(end))" : "\(named.contains { $0.start < to - e && $0.end > from + e } ? "not all" : "none") of these \(named.contains { $0.start < to - e && $0.end > from + e } ? "are" : "is") in \(Show.span(from, to))").\(piece)\(some) To delete all of \(named.count == 1 ? named[0].id : "them"): \(Show.call("delete_clips", ["clip": .string(ids)])).")
     }
 
     /// A stretch with a clip beside it. Its seconds are meant where it doesn't run at that time of the video; and as all lanes are cut, a clip of

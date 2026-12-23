@@ -10,9 +10,10 @@ enum Habits {
         guard let (name, all) = known(Easing.key(word), &given) ?? switched(word, given) ?? several(word, &given) ?? gone(word, &given) ?? library(word, given) ?? built(word, &given), let op = Op.find(name) else { return nil }
         let more = all.filter { k, _ in !given.contains { op.arg(k)?.answers(to: Easing.key($0.key)) ?? (Easing.key($0.key) == Easing.key(k)) } }
         given.merge(more) { $1 }
-        let with = more.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \($0.value.string())" }.joined(separator: ", ")
+        // (How long a fade takes, the stretch beside it can say otherwise.)
+        let isTimed = given.keys.contains(where: Stretch.isEnd), with = more.filter { !isTimed || !["fadeIn", "fadeOut"].contains($0.key) }.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \($0.value.string())" }.joined(separator: ", ")
         if name == "delete_clips", hasSound(word) { return (taking(word, op), "“\(word)” is called set here, with \"muted\": true. For a clip that is only a sound it is delete_clips.") }
-        return (name == "delete_clips" ? taking(word, op) : about(word, op), "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
+        return (name == "delete_clips" ? taking(word, op) : name == "set" ? lasting(word, about(word, op)) : about(word, op), "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
     }
 
     /// "fade" joins two clips, or all of them, unless it says which end is meant: {"in": 1, "out": 2}, {"type": "out"}. Then the clip fades there, or the
@@ -116,8 +117,12 @@ enum Habits {
             if !has(what), let k = given.keys.sorted().first(where: { ["value", "to", "new", "newname", "ratio", "rate", "title", "target"].contains(Easing.key($0)) }) { given[what] = given.removeValue(forKey: k) }
             return ("update_project", [:])
         case "audiofadein", "fadeinaudio", "fadeinmusic", "musicfadein", "audiofadeout", "fadeoutaudio", "fadeoutmusic", "musicfadeout", "fadeaudio", "fademusic":
-            let time = given.keys.first { ["duration", "seconds", "length", "time", "value"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } ?? 1
-            return ("set", [key.contains("in") && !key.contains("out") ? "fadeIn" : "fadeOut": time])
+            // {"in": 1, "out": 2}, {"type": "in"}. (Beside a start or an end a length says how long after it: see `lasting`.)
+            let ends = Motion.fades(&given), own: Bool? = key.contains("fadein") ? false : key.contains("fadeout") ? true : nil, words = given.keys.contains(where: Stretch.isEnd) || has("at") ? ["seconds", "value"] : ["duration", "seconds", "length", "time", "value"]
+            let time = given.keys.first { words.contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } ?? 1
+            var fades = Dictionary(ends.map { ($0.out ? "fadeOut" : "fadeIn", $0.long ?? time) }) { a, _ in a }
+            if own != nil || fades.isEmpty, case let k = own ?? true ? "fadeOut" : "fadeIn" { fades[k] = fades[k] ?? time }
+            return ("set", fades)
         case "crop", "cropclip", "cropvideo":
             // {"left": 10, "right": 10}: how much goes at each side.
             let sides = given.filter { ["left", "right", "top", "bottom"].contains(Easing.key($0.key)) }
@@ -259,7 +264,9 @@ enum Habits {
         guard key(Easing.key(name)) == nil else { return ("set", [:]) }
         // "resize_video" {"width": 1280, "height": 720} without a clip is about all of it.
         if ["scale", "size"].contains(name), key("width") != nil, key("height") != nil, !given.contains(where: { Op.find("get_clip")?.arg($0.key)?.name == "clip" || Finder.isClip($0.key) || Finder.ids($0.value) != nil }) { return ("update_project", [:]) }
-        if !["name", "text"].contains(name), key("from") != nil, key("to") != nil { return ("animate", ["property": .string(name)]) }
+        // (Beside a value both are times.)
+        let value = key("value", "amount", "level", "percent", "percentage", "factor", "rate", "multiplier", "degrees", "degree", "deg", "new", "newvalue")
+        if !["name", "text"].contains(name), value == nil, key("from") != nil, key("to") != nil { return ("animate", ["property": .string(name)]) }
         if name == "crop", let r = known(name, &given) { return r }
         if name == "rotation", let k = key("by"), let v = given.removeValue(forKey: k)?.text { return ("set", [name: .string("+=" + v)]) }
         // (150 is no factor but percent. A text of 1.5 times its size is a scale as well.)
@@ -267,7 +274,7 @@ enum Habits {
         // "set_scale" {"x": 50, "y": 80}: no place in the picture.
         if ["scale", "anchor"].contains(name) { for (side, k) in [("x", key("x")), ("y", key("y"))] { if let k, let v = given.removeValue(forKey: k) { given["\(name).\(side)"] = v } } }
         if name == "volume", let k = key("db", "decibel", "decibels"), let v = given.removeValue(forKey: k)?.text { return ("set", [name: .string(v + " dB")]) }
-        guard let k = key("value", "amount", "level", "percent", "percentage", "factor", "rate", "multiplier", "degrees", "degree", "deg", "to", "new", "newvalue", "place", "location") else { return ("set", [:]) }
+        guard let k = value ?? key("to", "place", "location") else { return ("set", [:]) }
         return ("set", [name: given.removeValue(forKey: k) ?? .null])
     }
 
@@ -369,6 +376,129 @@ enum Habits {
         return out
     }
 
+    /// Words of a name that don't say what is changed, and what says when or where the clip itself is.
+    private static let plain: Set<String> = ["set", "change", "adjust", "update", "modify", "edit", "transform", "transformclip", "increase", "decrease", "make", "style", "styletext", "settextstyle", "clip", "clips", "item", "items", "element", "elements", "object", "objects", "the", "a", "of",
+                                             "property", "properties", "attribute", "attributes", "params", "parameters", "value", "values"],
+        places: Set<String> = ["start", "end", "in", "out", "point", "time", "times", "timing", "duration", "length", "content", "words", "label", "lane", "track"]
+
+    /// The kind of clip in a name, as “clip” takes it: "remove_text" is about the texts.
+    private static func kind(_ word: String) -> String? {
+        let w = Op.words(word)
+        if w.contains(where: { $0.hasPrefix("caption") || $0.hasPrefix("subtitle") }) { return "captions" }
+        if w.contains(where: ["music", "song", "songs", "soundtrack"].contains) { return "music" }
+        return sorts.first { !$0.words.isDisjoint(with: w) }.map { $0.many.hasPrefix("clips") ? "overlays" : $0.many }
+    }
+
+    /// When something is to be so: {"start": 1, "end": 3}, {"in": 1, "out": 3}, {"at": 1, "duration": 2}, or {"duration": 3} from the start of the clip on.
+    private static func when(_ rest: [String: JSON], _ at: JSON?) -> (part: Stretch?, long: Double?, names: [String]) {
+        let sides = ["in": "start", "inpoint": "start", "out": "end", "outpoint": "end"], long = rest.first { ["duration", "length"].contains(Easing.key($0.key)) }
+        // ("from": "c2" is a clip.)
+        let names = rest.keys.filter { !(rest[$0]?.text.map(Stretch.isID) ?? false) && (Stretch.isEnd($0) || sides[Easing.key($0)] != nil || long != nil && ["duration", "length", "at", "time"].contains(Easing.key($0))) }
+        var o: [String: JSON] = [:]
+        if long != nil, let at { o["at"] = at }
+        for k in names { o[sides[Easing.key(k)] ?? k] = rest[k] }
+        return (Stretch(o), long.flatMap { TimeText.read($0.value, rate: FrameRate(30), length: 1) }.flatMap { $0 > 0 ? $0 : nil }, names)
+    }
+
+    /// "mute", "set_volume", "slow_motion": a clip is so from its start to its end. A stretch of time beside such a word is no new place for the clip, as it is
+    /// beside `set`: then it was cut down to that, and the rest of it was gone. For a part of it there are other calls.
+    private static func lasting(_ word: String, _ o: Op) -> Op {
+        let w = Op.words(word), last = w.last { !plain.contains($0) && !things.contains($0) && !sounds.contains($0) }, isFade = Easing.key(word).contains("fade")
+        guard let last, isFade || !places.contains(last) else { return o }
+        let kind = hasSound(word) ? nil : kind(word), isMany = w.contains { k in k.hasSuffix("s") && sorts.contains { $0.words.contains(k) } }
+        var out = Op(o.name, o.group, o.use, o.about, o.args, aliases: o.aliases, order: o.order, example: o.example, reading: { given, rest in
+            try o.reading?(&given, &rest)
+            // (What is there at that time only the project knows.)
+            if given["clip"] == nil, case let t = when(rest, given["at"]).names, !t.isEmpty, !rest.keys.contains(where: { !t.contains($0) && o.meant($0, given: given)?.name == "clip" }) { given["clip"] = "?" }
+        }, run: { call in
+            let t = when(call.rest, call.asked["at"]), isOpen = call["clip"]?.text == "?"
+            var what = call.rest.filter { !t.names.contains($0.key) && Missing.says($0.value, $0.key) }.merging(try call.settings("set")) { $1 }
+            // ("set_position" {"start": 3} is about the timeline.)
+            if t.names.isEmpty || what.isEmpty && last == "position" { return try o.run(call) }
+            // {"text": "Hello"}: which one it is.
+            if isOpen, kind != nil, w[0] != "rename", call.rest.keys.contains(where: { k in let n = Set(Op.words(k)); return !n.isEmpty && n.isSubset(of: sorts.reduce(["name", "content", "label", "words"]) { $0.union($1.words) }) }) {
+                do { return try o.run(call) } catch let d as Detour where d.op.name == o.name { throw Detour(op: lasting(word, d.op), args: d.args, note: d.note) }
+            }
+            _ = call.takeRest()
+            if t.long != nil { call.forget("at") }
+            // ("track": 2 is what is on it.)
+            let row = isOpen ? what.first { rows.contains(Easing.key($0.key)) && Read.number($0.value) != nil } : nil, whose = row.flatMap { Read.number($0.value) }.map { "lane \(Int($0.value))" } ?? kind
+            if let row { what[row.key] = nil }
+            call.put(.object(what), as: "set")
+            if what.isEmpty { return try Editing.set(call) }
+            let p = try call.project(), f = try call.finder(p), isLock = what.keys.contains { ["locked", "lock"].contains(Easing.key($0)) }
+            let all = try isOpen ? whose.map { try f.clips(.string($0)) } ?? f.comp.clips.filter { !Carrier.isOne($0) } : f.clips(), named = isLock ? all : try f.unlocked(all), c = f.comp, e = c.frame
+            let start = named.map(\.start).min() ?? 0, end = named.map(\.end).max() ?? 0
+            var (from, to) = try t.part.map { try Editing.times($0, start, end, isOne: !isOpen && named.count == 1, f) } ?? (start, end)
+            func long(_ s: String) -> Double? { what.first { Easing.key($0.key) == s }.flatMap { Read.number($0.value)?.value } }
+            // (A fade that is told only one end of is as long as it is said.)
+            let before = t.long ?? (isFade ? long("fadeout") : nil), after = t.long ?? (isFade && long("fadeout") == nil ? long("fadein") : nil)
+            if t.part?.to == nil { to = after.map { from + $0 } ?? to } else if t.part?.from == nil { from = before.map { to - $0 } ?? from }
+            func ids(_ k: [Clip]) -> JSON { .string(k.map(\.id).joined(separator: ", ")) }
+            func span(_ k: [Clip]) -> String { Show.span(max(from, k.map(\.start).min() ?? from), min(to, k.map(\.end).max() ?? to)) }
+            func whole(_ k: [Clip], _ what: [String: JSON]) -> String { Show.call("set", .object((call.ref.map { ["project": .string($0)] } ?? [:]).merging(["clip": k.count > 1 && !isOpen ? call["clip"] ?? ids(k) : ids(k), "set": .object(what)]) { $1 })) }
+            let there = named.filter { $0.start < to - e && $0.end > from + e }
+            guard to > from + e / 2 else { throw CommandError("“\(word)” got a stretch of time that ends before it begins, so nothing was changed.") }
+            /// The project with that done to all of these. nil when they are like that already.
+            func tried(_ k: [Clip]) throws -> Project? {
+                let told = call.warnings
+                defer { call.hush(to: told); call.limited = false }
+                var q = p
+                return try Setter(call: call, comp: c.id).apply(what.map { ($0.key, $0.value) }, to: k.map(\.id), in: &q).isEmpty ? nil : q
+            }
+            if there.isEmpty {
+                let it = named.count == 1 ? "it" : "them", can = named.count == 1 ? try tried(named) != nil : ((try? tried(named)) ?? nil) != nil
+                throw CommandError("Nothing was changed: \(named.count == 1 ? "\(named[0].label) runs from \(Show.time(start)) to \(Show.time(end)), and nothing of it" : "none of \(Finder.some(named, 6))") is in \(Show.span(from, to)).\(isOpen || !can ? "" : " For all of \(it): \(whole(named, what)).")")
+            }
+            // (Of several, those that can have it.)
+            let new = there.count == 1 ? try tried(there) : nil, able = there.count == 1 ? (new == nil ? [] : there) : there.filter { ((try? tried([$0])) ?? nil) != nil }
+            if able.isEmpty { call.put(ids(there), as: "clip"); return try Editing.set(call) }
+            // (Twice as fast it lasts 3 seconds: that says what comes of it.)
+            if t.part == nil, let l = t.long, let k = new?.comp(c.id)?.clip(there[0].id), abs(k.duration - l) < 2 * e { (from, to) = (start, end) }
+            func run(_ k: [Clip], _ what: [String: JSON]) throws -> CommandResult {
+                if isOpen || k.count < named.count {
+                    call.warn(isOpen ? "No “clip” was named, so \(Finder.some(k, 8)) \(k.count == 1 ? "was" : "were") taken: nothing else in \(span(k)) can be meant." : "Of what was named only \(Finder.some(k, 8)) \(k.count == 1 ? "is" : "are") in \(Show.span(from, to)) and can have that.")
+                    call.put(ids(k), as: "clip")
+                }
+                call.put(.object(what), as: "set")
+                return try Editing.set(call)
+            }
+            let each = Titles.each(able, c).map(\.named), needs = "“\(word)” needs “clip”: which one is meant."
+            if isFade, what.keys.contains(where: { ["fadein", "fadeout"].contains(Easing.key($0)) }) {
+                let ways = each.prefix(3).map { fading($0[0], from, to, what, word, t.part, e) }
+                if ways.count == 1, let now = ways[0].now { return try run(each[0], now) }
+                throw CommandError((ways.count == 1 ? "" : needs + " ") + zip(each, ways).map { k, x in x.now.map { "For \(k[0].label): \(whole(k, $0))." } ?? x.say }.joined(separator: " "))
+            }
+            let isSilent = what.keys.contains { Easing.key($0) == "muted" }, groups = !isOpen || isMany || each.count == 1 ? [able] : (isSilent ? [able] : []) + each.prefix(isSilent ? 2 : 3)
+            if groups.count == 1, able.allSatisfy({ $0.start > from - e && $0.end < to + e }) { return try run(able, what) }
+            let head = groups.count > 1 ? needs : able.count == 1 ? "“\(word)” is for a whole clip, and \(able[0].label) runs from \(Show.time(able[0].start)) to \(Show.time(able[0].end)), so nothing was changed." : "“\(word)” is for whole clips, and \(able.count > 4 ? "not all of these are" : "\(Finder.some(able)) aren't all") in \(Show.span(from, to)), so nothing was changed."
+            let ways = groups.map { "For only \(span($0)) of \(groups.count > 1 ? Finder.some($0, 4) : able.count == 1 ? "it" : "them"): \(Editing.piece($0, from, to, ["op": "set", "set": .object(what)], call, e))." }
+            throw CommandError("\(head) \(ways.joined(separator: " "))\(isOpen ? "" : " For all of \(able.count == 1 ? "it" : "them"): \(whole(able, what)).")")
+        })
+        out.said = word
+        return out
+    }
+
+    /// A fade over a stretch of time is as long as that, where the clip begins or ends there. Elsewhere it has to be said what becomes of the rest.
+    private static func fading(_ k: Clip, _ from: Double, _ to: Double, _ what: [String: JSON], _ word: String, _ part: Stretch?, _ e: Double) -> (now: [String: JSON]?, say: String) {
+        func key(_ s: String) -> String? { what.keys.first { Easing.key($0) == s } }
+        func call(_ op: String, _ more: [String: JSON]) -> String { Show.call(op, .object(more.merging(["clip": .string(k.id)]) { $1 })) }
+        let a = key("fadein"), b = key("fadeout"), long = JSON.number((min(to, k.end) - max(from, k.start)).tidy), atStart = from < k.start + e, atEnd = to > k.end - e
+        // (Words have no sound: they fade themselves.)
+        let isHeard = k.spec("volume") != nil, loud = JSON.number(k.prop(isHeard ? "volume" : "opacity").value.number)
+        if atStart && atEnd { return (what, "") }
+        if a == nil || b == nil, let own = b != nil && atEnd ? b : a != nil && atStart ? a : nil { return (what.merging([own: long]) { $1 }, "") }
+        // ("fade_audio": 1 to 2 can be how long it takes at each end.)
+        if a == nil, !["fadeout", "out"].contains(where: Easing.key(word).contains) {
+            if atStart { return (nil, "\(k.label) begins there and goes on. To fade it in over that time: \(call("set", ["set": ["fadeIn": long]])). To fade it out over its last \(Show.seconds(to - from)): \(call("set", ["set": ["fadeOut": long]])).") }
+            if let x = part?.from.flatMap(Read.number)?.value, let y = part?.to.flatMap(Read.number)?.value, x > 0, x + y < k.duration { return (nil, "\(k.label) goes on after \(Show.time(to)). To fade it in over \(Show.seconds(x)) and out over \(Show.seconds(y)): \(call("set", ["set": ["fadeIn": .number(x), "fadeOut": .number(y)]])). To let it end at \(Show.time(to)) and fade out there: \(call("trim", ["end": .number(to.tidy), "fadeOut": long])).") }
+        }
+        let silent: [String: JSON] = ["property": isHeard ? "volume" : "opacity", "from": b == nil ? 0 : loud, "to": b == nil ? loud : 0, "start": .number((max(from, k.start) - k.start).tidy), "end": .number((min(to, k.end) - k.start).tidy)]
+        if a != nil, b != nil { return (nil, "\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so nothing was changed. To let it play only in \(Show.span(from, to)), with both fades: \(call("trim", what.merging(["start": .number(from.tidy), "end": .number(to.tidy)]) { $1 })). To fade it at its own ends: \(call("set", ["set": .object(what)])).") }
+        return b != nil ? (nil, "\(k.label) goes on after \(Show.time(to)), so nothing was changed. To let it end there with that fade: \(call("trim", ["end": .number(to.tidy), "fadeOut": long])). To let it go on \(isHeard ? "without a sound" : "unseen"): \(call("animate", silent)).")
+            : (nil, "\(k.label) begins before \(Show.time(from)), so nothing was changed. To let it begin there with that fade: \(call("trim", ["start": .number(from.tidy), "fadeIn": long])). To let it be \(isHeard ? "silent" : "unseen") until then: \(call("animate", silent)).")
+    }
+
     /// (“Delete Text” is a motion as well. Who sends delete_text wants the text gone.)
     private static func gone(_ word: String, _ given: inout [String: JSON]) -> (String, [String: JSON])? {
         let w = Op.words(word)
@@ -392,10 +522,13 @@ enum Habits {
         guard let main = sort.first ?? (all || !w.isDisjoint(with: rows) ? ([], "a clip", "clips", { _, _ in true }) : nil) else { return o }
         // ("remove_video_overlay" is about a video, but not about one on the main lane. A text is one wherever it is.)
         func fits(_ k: Clip, _ c: Comp) -> Bool { main.fits(k, c) && (main.one == "a text" || sort.allSatisfy { $0.fits(k, c) }) }
+        // Beside a stretch of time the name says what goes from it. (“Remove video” means all that is there.)
+        let part: String? = own || !w.isDisjoint(with: rows) ? "?" : sort.allSatisfy { $0.one == "a video" } ? nil : main.one != "a text" && sort.contains { $0.many.hasPrefix("clips") } ? "?" : kind(word)
         var out = Op(o.name, o.group, o.use, o.about, o.args, aliases: o.aliases, order: o.order, example: o.example, reading: { given, rest in
             // (The number of a layer isn't that of a lane for everybody, so what lies there is told first.)
             let row = given["clip"] == nil ? rest.filter { ["layer", "track"].contains(Easing.key($0.key)) && Read.number($0.value) != nil } : [:]
             for k in row.keys { rest[k] = nil }
+            if let part, given["clip"] == nil, let s = when(rest, nil).part, !rest.keys.contains(where: { !s.names.contains($0) && (Editing.marks.contains(Easing.key($0)) || o.meant($0, given: given)?.name == "clip") }) { given["clip"] = .string(part) }
             try o.reading?(&given, &rest)
             rest.merge(row) { a, _ in a }
             // (Which one it can be only the project knows.)
@@ -426,6 +559,8 @@ enum Habits {
                 }
                 if let d = call.handed(to: o.name, without: x.name, ["clip": x.value], "“\(x.name)” was taken as “clip”.") { throw Detour(op: taking(word, o), args: d.args, note: d.note) }
             }
+            // (Silence in that time is asked for, wherever the sound is.)
+            if open, own, !when(call.rest, nil).names.isEmpty, let d = call.handed(to: "set", without: "ripple", ["set": ["muted": true]], "") { throw Detour(op: lasting(word, d.op), args: d.args, note: "") }
             if open, sort.isEmpty { throw CommandError(all ? "To take everything off the timeline: \(Show.call(o.name, ["clip": "all"])). The files stay in the project." : "delete_clips needs “clip”: which one is to go. \(f.roster())") }
             // ("reset_all" with a clip: what is reset is still there, and what is cleared can be the clip or what is on it.)
             if !open, sort.isEmpty, all, let clip = call["clip"], w.contains("reset") || !w.isDisjoint(with: ["clear", "empty", "wipe"]) && !Editing.isAll(clip) {
@@ -436,16 +571,21 @@ enum Habits {
             let named = open ? [] : try f.clips(call["clip"] ?? "?").filter { !stay.contains($0.id) }, c = f.comp, odd = named.filter { !fits($0, c) }
             if !open, odd.isEmpty { return try o.run(call) }
             if own, !odd.isEmpty, odd.count == named.count, odd.allSatisfy({ $0.kind == .video || $0.kind == .comp }),
-               let d = call.handed(to: "set", without: "ripple", ["set": ["muted": true]], "\(Finder.some(odd, 4)) \(odd.count == 1 ? "is a video" : "are videos"), so set was used: “muted” takes the sound away and leaves the picture.") { throw d }
+               let d = call.handed(to: "set", without: "ripple", ["set": ["muted": true]], "\(Finder.some(odd, 4)) \(odd.count == 1 ? "is a video" : "are videos"), so set was used: “muted” takes the sound away and leaves the picture.") { throw Detour(op: lasting(word, d.op), args: d.args, note: when(call.rest, nil).names.isEmpty ? d.note : "") }
             // What it says can be what is named, too, or lie over it.
             let every = c.clips.filter { fits($0, c) && !stay.contains($0.id) }.sorted { $0.start < $1.start }, over = every.filter { k in odd.contains { k.start < $0.end && $0.start < k.end } }
             // ("text": "Hello" beside a video names the text.)
             let told = open ? nil : call.takeRest(says).lazy.compactMap { try? f.clips($0.value) }.first { !$0.isEmpty && $0.allSatisfy { fits($0, c) } }
-            let good = told ?? named.filter { fits($0, c) }, right = good.isEmpty ? over.isEmpty ? every : over : good, each = Titles.each(right, c).map(\.named), none = "There are no \(main.many) on the timeline."
+            let good = told ?? named.filter { fits($0, c) }, right = good.isEmpty ? over.isEmpty ? every : over : good, each = Titles.each(right, c).map(\.named), none = "There are no \(main.many) \(main.one == "a video" && sort.count > 1 ? "over the main lane" : "on the timeline")."
             if open {
                 if right.isEmpty {
                     if main.one == "a sound", case let k = c.clips.filter(sounds), !k.isEmpty { throw CommandError("Nothing on the timeline is only a sound. \(mute(k))") }
+                    _ = call.takeRest(Stretch.isEnd)
                     return CommandResult("Nothing to delete. \(none) \(f.roster())")
+                }
+                if let s = when(call.rest, nil).part {
+                    let (a, b) = try Editing.times(s, 0, c.duration, isOne: false, f), there = Titles.each(right.filter { $0.start < b - c.frame && $0.end > a + c.frame }, c).map(\.named)
+                    throw CommandError("delete_clips needs “clip”: which one is to go. \(there.isEmpty ? "Of the \(main.many) none is in \(Show.span(a, b)): \(names(right, c))." : there.prefix(3).map { k in "To take \(names(k, c)) out of \(Show.span(a, b)): \(Editing.piece(k, a, b, ["op": "delete_clips"], call, c.frame))." }.joined(separator: " "))")
                 }
                 throw CommandError("delete_clips needs “clip”: which one is to go. \(each.count < 3 ? each.map { way($0, c) }.joined(separator: " ") : "There are \(each.count) \(main.many): \(names(right, c)). \(way(right, c, "all of them"))")\(loud.isEmpty ? "" : " " + mute(loud))")
             }

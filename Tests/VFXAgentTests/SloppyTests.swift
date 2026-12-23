@@ -608,6 +608,96 @@ import VFXCore
         #expect(b.ok(["op": "delete_all", "clip": "texts"]).message.hasPrefix("Deleted "))
     }
 
+    /// Beside a stretch of time the name still says what is to go. The picture went with it, and what was named needn't even be there.
+    @Test func aStretchIsForWhatTheNameSays() throws {
+        let b = try Bench.full(), was = try b.project
+        for w in ["remove_text", "delete_text", "remove_title", "clear_texts"] { b.no(["op": .string(w), "from": 2, "to": 3], "c4 “Hello” runs from 0:01.00 to 0:04.00", #"split {"at": "2, 3", "clip": "c4"}, then delete_clips with that part"#) }
+        for w in ["remove_music", "remove_background_music", "delete_song"] { b.no(["op": .string(w), "start": 8, "end": 11], #"split {"at": "8, 11", "clip": "c6"}"#) }
+        b.no(["op": "delete_text", "time_range": [5, 8]], "Nothing of it is in 0:05.00–0:08.00")
+        b.no(["op": "remove_overlay", "from": 2, "to": 3], "which one is to go. To take c4 “Hello” out of 0:02.00–0:03.00: batch {")
+        b.no(["op": "remove_layer", "layer": 1, "from": 2, "to": 3], "On lane 1 is c4 “Hello”")
+        b.no(["op": "batch", "ops": [["op": "remove_music", "from": 8, "to": 11]]], #"split {"at": "8, 11", "clip": "c6"}"#)
+        // It can be the sound of a video as well, and with that one named its picture stays, too.
+        b.no(["op": "remove_audio", "start": 1, "end": 3], "of c1 “beach” and c6 “song”: batch {", #""clip": "$part.clips.1, $part.clips.4", "op": "set", "set": {"muted": true}}"#)
+        b.no(["op": "remove_audio", "clip": "c1", "start": 1, "end": 3], #""at": "1, 3", "clip": "c1", "op": "split"}"#)
+        #expect(b.ok(["op": "remove_captions", "from": 1, "to": 3]).message.hasPrefix("Nothing to delete"))
+        #expect(try b.project == was)
+        // What lies in it goes, and nothing else. All of the video is there for who says so.
+        #expect(b.ok(["op": "remove_text", "from": 0, "to": 5]).message.hasPrefix("Deleted c4 “Hello”"))
+        #expect(try b.comp.duration == 19 && b.comp.clips.count == 6)
+        b.ok(["op": "remove_video", "from": 1, "to": 3])
+        #expect(try b.comp.duration == 17)
+        // Several clips over the picture: only from them, and the call for it works.
+        let c = try Bench.colors()
+        c.ok(["op": "add_text", "text": "World", "at": 3, "duration": 3])
+        c.no(["op": "remove_text", "from": 1, "to": 4], #"delete_clips takes whole clips, and not all of these are in 0:01.00–0:04.00. To take only 0:01.00–0:04.00 out of them: batch {"#, #"{"clip": "$part1.clip, c7", "op": "delete_clips"}"#)
+        c.ok(["op": "batch", "ops": [["op": "split", "clip": "c6", "at": "1", "as": "part1"], ["op": "split", "clip": "c7", "at": "4", "as": "part2"], ["op": "delete_clips", "clip": "$part1.clip, c7"]]])
+        #expect(try c.row(1).hasPrefix("c6 0-1") && c.row(1).hasSuffix("4-6") && c.comp.duration == 10)
+    }
+
+    /// Muted, slow or see-through is a clip from its start to its end. A stretch of time beside such a word was its new place, and the rest of the clip was gone.
+    @Test func aStretchBesideAPropertyCutsNothing() throws {
+        let b = try Bench.full(), was = try b.project
+        func part(_ clip: String, _ at: String, _ set: String, _ who: String = "$part.clip") -> String { #"{"as": "part", "at": "\#(at)", "clip": "\#(clip)", "op": "split"}, {"clip": "\#(who)", "op": "set", "set": {\#(set)}}"# }
+        for (w, more, set) in [("mute", [:], #""muted": true"#), ("slow_motion", [:], #""slowMotion": 0.5"#), ("speed_up", [:], #""speed": 2"#), ("set_volume", ["value": 20], #""volume": 20"#), ("set_opacity", ["opacity": 50], #""opacity": 50"#),
+                               ("rotate", ["degrees": 90], #""rotation": 90"#), ("hide", [:], #""enabled": false"#), ("flip", [:], #""flip": "horizontal""#)] as [(String, [String: JSON], String)] {
+            for time in [["start": 1, "end": 3], ["from": 1, "to": 3], ["in": 1, "out": 3], ["at": 1, "duration": 2], ["time_range": [1, 3]]] as [[String: JSON]] { b.no(.object(time.merging(more) { $1 }.merging(["op": .string(w), "clip": "c1"]) { $1 }), "“\(w)” is for a whole clip", part("c1", "1, 3", set)) }
+        }
+        // One end of it, and seconds of the clip. What comes first keeps the id.
+        b.no(["op": "mute", "clip": "c2", "start": 7], part("c2", "7", #""muted": true"#))
+        b.no(["op": "mute", "clip": "c2", "end": 7], part("c2", "7", #""muted": true"#, "c2"))
+        b.no(["op": "slow_motion", "clip": "c1", "duration": 3], part("c1", "3", #""slowMotion": 0.5"#, "c1"))
+        b.no(["op": "mute", "clip": "c2", "start": 1, "end": 3], "For only 0:06.00–0:08.00 of it", part("c2", "6, 8", #""muted": true"#))
+        // Every kind of clip, several, and those that are only meant.
+        for (w, clip, a, z) in [("hide_text", "c4", 2, 3), ("rotate_image", "c3", 10, 12), ("mute_music", "c6", 8, 11), ("hide", "c7", 17.5, 18.5)] as [(String, String, Double, Double)] { b.no(.object(["op": .string(w), "clip": .string(clip), "start": .number(a), "end": .number(z)].merging(w.hasPrefix("rotate") ? ["degrees": 5] : [:]) { $1 }), "\(clip) “", #""clip": "\#(clip)", "op": "split"}"#) }
+        b.no(["op": "mute", "clip": "c1, c2", "start": 3, "end": 7], #"{"as": "part1", "at": "3", "clip": "c1", "op": "split"}, {"as": "part2", "at": "7", "clip": "c2", "op": "split"}, {"clip": "$part1.clip, c2", "op": "set""#)
+        for w in ["hide_text", "hide_texts"] { b.no(["op": .string(w), "start": 2, "end": 3], part("c4", "2, 3", #""enabled": false"#)) }
+        b.no(["op": "mute", "start": 1, "end": 3], "needs “clip”", part("c1, c6", "1, 3", #""muted": true"#, "$part.clips.1, $part.clips.4"), part("c1", "1, 3", #""muted": true"#))
+        b.no(["op": "hide_text", "start": 5, "end": 8], "c4 “Hello” runs from 0:01.00 to 0:04.00, and nothing of it is in 0:05.00–0:08.00")
+        b.no(["op": "mute", "clip": "c4", "start": 1, "end": 2], "has no sound")
+        // Steps go into the batch that is there: no batch can be one of them.
+        #expect(!b.no(["op": "batch", "ops": [["op": "mute", "clip": "c1", "start": 1, "end": 3]]], "in place of this step " + part("c1", "1, 3", #""muted": true"#)).message.contains("batch {"))
+        #expect(try b.project == was)
+        // All of a clip is all of it, and so is the length it has then.
+        for (j, id) in [(["op": "mute", "clip": "c2", "start": 5, "end": 9], "c2"), (["op": "mute", "clip": "c2", "start": 0, "end": 4], "c2"), (["op": "mute", "clip": "c1, c2", "start": 0, "end": 5], "c1"), (["op": "mute_music", "start": 0, "end": 19], "c6")] as [(JSON, ID)] {
+            b.ok(j)
+            #expect(try b.comp.clips.filter(\.muted).map(\.id) == [id] && b.comp.duration == 19, "\(j.string())")
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "speed_up", "clip": "c2", "duration": 2])
+        #expect(try b.clip("c2").speed == 2 && b.clip("c2").duration == 2)
+        b.ok(["op": "undo"])
+        // The call for a part does it for that part.
+        b.ok(["op": "batch", "ops": [["op": "split", "clip": "c1, c6", "at": "1, 3", "as": "part"], ["op": "set", "clip": "$part.clips.1, $part.clips.4", "set": ["muted": true]]]])
+        #expect(try b.comp.clips.filter(\.muted).map { [$0.start, $0.end] } == [[1, 3], [1, 3]] && b.comp.duration == 19)
+        // With `set` itself they are the clip's own times, and its length is told as it was.
+        let c = try Bench.full()
+        #expect(c.ok(["op": "set", "clip": "c1", "set": ["start": 1, "end": 3]]).message.contains("5 s → 2 s long"))
+        #expect(c.ok(["op": "set_position", "clip": "c4", "start": 6]).message.contains("moved to 0:06.00"))
+    }
+
+    /// The numbers beside a fade are how long it takes, or when: never what is left of the song.
+    @Test func aFadeOfTheSoundLeavesTheSong() throws {
+        let b = try Bench.full()
+        func fades(_ j: [String: JSON], _ a: Double, _ z: Double, _ at: SourceLocation = #_sourceLocation) throws {
+            b.ok(.object(j), at)
+            let k = try b.clip("c6"), has = [k.prop("fadeIn").value.number, k.prop("fadeOut").value.number], long = try b.comp.duration
+            #expect(has == [a, z] && k.start == 0 && k.duration == 19 && long == 19, "\(JSON.object(j).string()) → \(has), \(k.start)–\(k.end)", sourceLocation: at)
+            b.ok(["op": "undo"])
+        }
+        for (j, a, z) in [(["op": "fade_audio", "in": 1, "out": 2], 1, 2), (["op": "fade_audio", "type": "in", "duration": 2], 2, 0), (["op": "fade_audio", "direction": "both"], 1, 1), (["op": "fade_audio"], 0, 1), (["op": "fade_out_audio", "start": 17, "end": 19], 0, 2),
+                          (["op": "fade_out_audio", "start": 17, "duration": 2], 0, 2), (["op": "fade_out_audio", "end": 19, "duration": 3], 0, 3), (["op": "audio_fade_out", "start": 16], 0, 3), (["op": "fade_in_audio", "start": 0, "end": 2], 2, 0), (["op": "audio_fade_in", "end": 2], 2, 0),
+                          (["op": "fade_out_audio", "duration": 3], 0, 3), (["op": "fade_audio", "start": 0, "end": 19], 0, 1)] as [([String: JSON], Double, Double)] { try fades(j.merging(["clip": "c6"]) { $1 }, a, z) }
+        try fades(["op": "fade_music", "start": 17, "end": 19], 0, 2)
+        // (What is told beside it is no other length.)
+        #expect(b.ok(["op": "fade_out_audio", "clip": "c6", "start": 17, "end": 19]).all.contains("“fade_out_audio” is called set here.") && b.ok(["op": "undo"]).ok)
+        let was = try b.project
+        b.no(["op": "fade_out_audio", "clip": "c6", "start": 5, "end": 7], #"trim {"clip": "c6", "end": 7, "fadeOut": 2}"#, #"animate {"clip": "c6", "property": "volume", "from": 100, "to": 0, "start": 5, "end": 7}"#)
+        b.no(["op": "fade_in_audio", "clip": "c6", "start": 5, "end": 7], #"trim {"clip": "c6", "start": 5, "fadeIn": 2}"#)
+        b.no(["op": "fade_audio", "clip": "c6", "start": 1, "end": 2], #""set": {"fadeIn": 1, "fadeOut": 2}"#)
+        #expect(try b.project == was)
+    }
+
     /// "move_text", "hide_captions": the name says what kind of clip is meant. The only one is taken, else it is asked, and a video that has nothing to do with it stays.
     @Test func aNameWithAKindOfClipFindsIt() throws {
         let b = try Bench.full()

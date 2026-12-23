@@ -142,6 +142,18 @@ import VFXCore
         #expect(tried > 40, "Only \(tried) calls were offered")
     }
 
+    /// Words for a whole clip with a stretch of time beside them: what is offered for that part only does it, whatever kind of clip it is.
+    @Test func offersForAPart() throws {
+        var tried = 0, seen: Set<String> = []
+        for clip in ["beach", "street", "Hello", "song", "Anna Lee", "beach, song", "all", "texts", "lane 0"] as [JSON] {
+            for (op, more) in [("mute", [:]), ("hide", [:]), ("set_volume", ["volume": 20]), ("slow_motion", [:]), ("fade_audio", [:]), ("fade_out_audio", [:]), ("rotate", ["degrees": 10]), ("remove_audio", [:]), ("delete_clips", [:])] as [(String, [String: JSON])] {
+                for (a, z) in [(1, 2.5), (2, 7), (5.5, 7)] as [(Double, Double)] { tried += try follow(op, more.merging(["project": "trip", "clip": clip, "start": .number(a), "end": .number(z)]) { $1 }, on: Self.film, &seen) }
+            }
+        }
+        for op in ["mute", "hide_text", "remove_text", "remove_music", "remove_sound", "remove_overlay", "mute_music", "fade_music", "slow_motion"] { tried += try follow(op, ["project": "trip", "from": 1.5, "to": 6], on: Self.film, &seen) }
+        #expect(tried > 150, "Only \(tried) calls were offered")
+    }
+
     /// Mistakes whose answers offered what couldn't work: times in the wrong order or outside of the video, all of it, a title too short for its words.
     @Test func offersAfterMistakes() throws {
         let film: [(op: String, args: [String: JSON], offers: Int)] = [
