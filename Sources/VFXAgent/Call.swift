@@ -682,8 +682,8 @@ final class Draft {
 
     /// A step that fails halfway leaves nothing of itself behind.
     func trying(_ step: () -> CommandResult) -> CommandResult {
-        let old = (entries, made, after, bars, lone), r = step()
-        if !r.ok { (entries, made, after, bars, lone) = old; isPart = true }
+        let old = (entries, made, after, bars, lone), more = (late, moved), r = step()
+        if !r.ok { (entries, made, after, bars, lone) = old; (late, moved) = more; isPart = true }
         return r
     }
 
@@ -700,6 +700,24 @@ final class Draft {
             var old = c
             old.clips.removeAll { new.contains($0.id) }
             return Adding.barsNote(k, m, old, p)
+        }
+    }
+
+    /// Notes that are only true if no later step changed what they are about.
+    var late: [(project: ID, note: (Project) -> String?)] = []
+
+    /// Clips that made room or closed up in a step, and those whose time a step was about.
+    private var moved: [(project: ID, comp: ID, others: Set<ID>, own: Set<ID>)] = []
+    func pushed(_ others: Set<ID>, but own: Set<ID>, _ comp: ID, _ project: ID?) { if let project, !(others.isEmpty && own.isEmpty) { moved.append((project, comp, others, own)) } }
+
+    /// What was put off until the end: who lies elsewhere then because of others, and the notes that still hold.
+    var told: [String] {
+        entries.sorted { $0.key < $1.key }.flatMap { id, e -> [String] in
+            let along = e.now.comps.compactMap { c -> String? in
+                let some = moved.filter { $0.project == id && $0.comp == c.id }, own = some.reduce(into: Set<ID>()) { $0.formUnion($1.own) }, others = some.reduce(into: Set<ID>()) { $0.formUnion($1.others) }
+                return e.base?.comp(c.id).flatMap { was in Edits.along(Edits.elsewhere(was, c).filter { others.contains($0.id) && !own.contains($0.id) }, c) }
+            }
+            return late.filter { $0.project == id }.compactMap { $0.note(e.now) }.reduce(into: along) { if !$0.contains($1) { $0.append($1) } }
         }
     }
 

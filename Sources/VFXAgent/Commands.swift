@@ -387,7 +387,7 @@ public final class CommandEngine: @unchecked Sendable {
         }
         let filled = draft.filled
         if !filled.isEmpty { warnings.removeAll { w in filled.contains(where: w.hasSuffix) } }
-        if call.draft == nil { warnings += draft.unmask() }
+        if call.draft == nil { warnings += draft.unmask() + draft.told }
         warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.left + draft.loneLeft(project)
         let done = list.count - failed
         // (A later step can have taken away what an earlier one offers a call for.)

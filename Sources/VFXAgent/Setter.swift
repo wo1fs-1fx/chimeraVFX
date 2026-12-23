@@ -293,9 +293,10 @@ struct Setter {
             slot.set(prop, in: &x)
             if slot.spec.id == "text", slot.owner == .clip { x.says(new.text, before: old.text) }
         }
+        let along = slot.owner == .clip ? "" : Effects.join(k, comp, in: &p).map { ", \($0.name) \($0.change)" }.joined()
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”"
             // (An arrow stands for a movement: “scale 100% → 120%” was taken for the zoom that had been asked for.)
-            : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time\(was.keys.isEmpty ? " (it was \(slot.show(old)))" : "")" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+            : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time\(was.keys.isEmpty ? " (it was \(slot.show(old)))" : "")" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))\(along)"
     }
 
     /// "glow.enabled": an effect of the clip goes off and on, and stays on it.

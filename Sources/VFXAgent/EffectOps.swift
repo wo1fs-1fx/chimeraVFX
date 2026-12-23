@@ -456,6 +456,12 @@ public enum Effects {
     /// An effect as it was asked for.
     struct Wanted { let name: String; var settings: [String: JSON] = [:], preset: String? }
 
+    /// “black_background”, “whiteBox” and “vhs_and_grain”, written like the ids here: what nothing is called by is meant as words. (A file keeps its name.)
+    private static func words(_ n: String) -> String {
+        guard n.contains("_") || zip(n, n.dropFirst()).contains(where: { $0.isLowercase && $1.isUppercase }), n.range(of: #"/|\.[a-zA-Z]"#, options: .regularExpression) == nil, base(n) == nil, !isElse(n) else { return n }
+        return n.replacingOccurrences(of: #"_+|(?<=\p{Ll})(?=\p{Lu})"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
     /// "glow, vignette", ["glow", "vignette"], [{"type": "glow", "settings": {"amount": 40}}] or {"glow": {"amount": 40}}.
     static func wanted(_ call: Call, _ name: String = "effect") throws -> [Wanted] {
         func fail(_ j: JSON) -> CommandError { CommandError("“\(name)” takes names of effects, or objects like {\"type\": \"glow\", \"settings\": {\"amount\": 40}}, not \(Read.quoted(j)).") }
@@ -480,7 +486,7 @@ public enum Effects {
         }
         guard let g = call[name] else { return [] }
         let j = Call.unpacked(g), isWritten = j.text?.contains { "(=".contains($0) } ?? false
-        let list = try isWritten ? [written(j.text ?? "")] : j.array?.flatMap(read) ?? (j.object != nil ? read(j) : (j.strings ?? []).map(written))
+        let list = try (isWritten ? [written(j.text ?? "")] : j.array?.flatMap(read) ?? (j.object != nil ? read(j) : (j.strings ?? []).map(written))).map { Wanted(name: words($0.name), settings: $0.settings, preset: $0.preset) }
         // “Strong vignette” is a vignette and how much of it, and so is “vignette, strong”. (A new clip with the effect “none” comes without one.)
         return list.filter { !Echo.making.contains(call.op.name) || !Words.noLook($0.name) }.flatMap(apart).map { w in let x = written(w.name); return Wanted(name: x.name, settings: x.settings.merging(w.settings) { a, _ in a }, preset: w.preset ?? x.preset) }.reduce(into: []) { all, w in
             if let i = all.indices.last, all[i].preset == nil, w.settings.isEmpty, Read.degree(w.name) != nil { all[i].preset = w.name; return }
@@ -670,6 +676,7 @@ public enum Effects {
         if let wanted { settings["preset"] = .string(wanted) }
         let f = Finder(project: p, comp: c, open: call.open, call: call)
         var said = try fill(&e, d, settings, f.scene(k), name: name, on: id, second: second || k.effects.contains { $0.type == d.id }, call)
+        if d.id == "border", mask == nil, e.params["radius"] == nil, !said.contains(where: { $0.id == "radius" }), let r = round(e, k), r > 0, let s = d.param("radius") { e.params["radius"] = Prop(.number(r)); said.append(("radius", "radius \(Show.value(.number(r), s))")) }
         // (By chance it does something or not, about three times a second: in a short clip that can be never.)
         let isRare = k.duration < 1.01 && !said.contains { $0.id == "often" } && d.param("often").map { $0.kind == .number && (e.params["often"]?.value ?? $0.def).number < 100 } ?? false
         if isRare { e.params["often"] = Prop(.number(100)); said.append(("often", "often 100%")) }
@@ -686,6 +693,7 @@ public enum Effects {
             return (o.id, "\(Show.named(o, k)) with \(said.map(\.text).joined(separator: ", "))", said.map(\.id))
         }
         Edits.change(id, comp, in: &p) { $0.effects.append(e); $0.keepNames(of: k) }
+        for b in join(k, comp, in: &p) { call.warn("\(b.name) runs along the round corners now: \(b.change).") }
         let now = p.comp(comp)?.clip(id) ?? k
         isTaken(e.name, e.id, now, call)
         if e.name == nil, let first = k.effects.first(where: { $0.type == d.id }) { call.warn("\(id) already had \(d.name); this is a second one, called “\(now.called(e))”. The first is changed by set_effect with \"effect\": \"\(first.id)\".") }
@@ -704,6 +712,35 @@ public enum Effects {
         if d.id == "hideFaces" { call.warn("A face that is half hidden, turned away or far off can be missed. Look at some frames before it goes out; “censor” covers what is left.") }
         let ready = said.first { $0.id == "preset" }?.text, own = said.filter { $0.id != "preset" }.map(\.text)
         return (e.id, "\(ready.map { "\(now.called(e)) \($0) (\(e.id))" } ?? Show.named(e, now))\(own.isEmpty ? "" : " with \(own.joined(separator: ", "))")", said.map(\.id))
+    }
+
+    /// How round a Border has to be to run along the Rounded Corners of its clip. Nothing where they move.
+    private static func round(_ line: Effect, _ k: Clip) -> Double? {
+        guard let r = k.effects.first(where: isRound), r.params["corners"].map({ $0.value.text == "all" }) ?? true else { return 0 }
+        guard ["radius", "size"].allSatisfy({ r.params[$0]?.isAnimated != true }), line.params["inset"]?.isAnimated != true else { return nil }
+        // (Under them it gets smaller with the picture.)
+        let inset = number("inset", line), all = number("radius", r) / (inset >= 0 ? max(number("size", r), 1) / 100 : 1) - inset
+        return ((all * 10).rounded() / 10).clamped(0, 2000)
+    }
+    private static func isRound(_ e: Effect) -> Bool { e.type == "roundCorners" && e.enabled && e.mask == nil }
+    private static func number(_ n: String, _ e: Effect) -> Double { (e.params[n]?.value ?? EffectRegistry.shared[e.type]?.param(n)?.def)?.number ?? 0 }
+
+    /// A Border over Rounded Corners fills them up again, and a square one under them loses its corners. So a new one of the two goes where it belongs, and the border keeps
+    /// to the corners when those change or go. (One with a radius of its own stays as it is.)
+    static func join(_ was: Clip, _ comp: ID, in p: inout Project) -> [(name: String, change: String)] {
+        guard var k = p.comp(comp)?.clip(was.id), k.effects != was.effects, let s = EffectRegistry.shared["border"]?.param("radius") else { return [] }
+        var said: [(name: String, change: String)] = []
+        func old(_ id: ID) -> Effect? { was.effects.first { $0.id == id } }
+        for e in k.effects where e.type == "border" && e.mask == nil {
+            // (What it draws outside of the picture would be cut off by the corners.)
+            if let r = k.effects.first(where: isRound), old(e.id) == nil || old(r.id) == nil, case let isUnder = number("inset", e) >= 0, case let new = old(e.id) == nil ? e : r, case let other = new.id == e.id ? r : e,
+               let i = k.effects.firstIndex(where: { $0.id == new.id }), case let one = k.effects.remove(at: i), let to = k.effects.firstIndex(where: { $0.id == other.id }) { k.effects.insert(one, at: (new.id == e.id) == isUnder ? to : to + 1) }
+            guard let o = old(e.id), o.params["radius"] == e.params["radius"], e.params["radius"]?.isAnimated != true, round(o, was) == number("radius", o), let r = round(e, k), r != number("radius", e), let i = k.effects.firstIndex(where: { $0.id == e.id }) else { continue }
+            k.effects[i].params["radius"] = r == 0 ? nil : Prop(.number(r))
+            said.append((k.called(e), "radius \(Show.value(.number(number("radius", e)), s)) → \(Show.value(.number(r), s))"))
+        }
+        Edits.change(was.id, comp, in: &p) { $0.effects = k.effects }
+        return said
     }
 
     /// Another effect of the clip has the name already that this one was to have: then it isn't called what was asked for.
@@ -1587,7 +1624,7 @@ public enum Effects {
     /// “VHS and glow” are two, where both are there and nothing is called that.
     private static func several(_ name: String, on clips: [Clip]) -> [String] {
         func isThere(_ n: String) -> Bool { has(n, clips) }
-        var left = isThere(name) ? [] : name.replacingOccurrences(of: #"\s*(\+|&|\band\b)\s*"#, with: ",", options: [.regularExpression, .caseInsensitive]).split(separator: ",").map(String.init), all: [String] = []
+        var left = isThere(name) ? [] : words(name).replacingOccurrences(of: #"\s*(\+|&|\band\b)\s*"#, with: ",", options: [.regularExpression, .caseInsensitive]).split(separator: ",").map(String.init), all: [String] = []
         // (“Black and white” is one of them.)
         while let n = (0..<left.count).last(where: { isThere(left[...$0].joined(separator: " and ")) }) {
             let one = left[...n].joined(separator: " and ")
@@ -1804,7 +1841,7 @@ public enum Effects {
                     guard none || m != nil else { throw CommandError("\(k.label) has no mask “\(mask)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                     if let m { tellTaken(m.id, by: k.called(e), k, call) }
                     Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].mask = m?.id } }
-                    if m?.id != e.mask { said.append(m.map { "only inside mask \($0.id)" } ?? "everywhere") }
+                    if m?.id != e.mask { said.append(m.map { "\(isOutside($0) ? "everywhere but" : "only") inside mask \($0.id)" } ?? "everywhere") }
                 }
                 var known: [(name: String, value: JSON)] = [], rest = settings
                 // (One of the two leaves the other as it is.)
@@ -1819,6 +1856,7 @@ public enum Effects {
                     said += Settings.wake(&x.effects[i].params, for: given.map(\.spec.id), d, note: call.warn).map { "\($0.spec.id) \($0.spec.describe($0.value))" }
                     if call["at"] == nil, given.contains(where: { $0.spec.id == "color" }), isPlain(d, given.map(\.spec.id) + x.effects[i].params.keys) { x.effects[i].params["style"] = Prop(.text("solid")); said.append("style Solid") }
                 }
+                said += join(k, f.comp.id, in: &p).map { "\($0.name) \($0.change)" }
                 let now = p.comp(f.comp.id)?.clip(k.id) ?? k
                 // (A preset and what was changed of it, sent again, end where they were.)
                 if !said.isEmpty, now.effects.first(where: { $0.id == e.id }) != e { done.append((k.id, ["\(now.effects.first { $0.id == e.id }.map { Show.named($0, now) } ?? d.name): \(said.map { $0.replacingOccurrences(of: "\(d.id).", with: "") }.joined(separator: ", "))"])) }
@@ -1941,6 +1979,7 @@ public enum Effects {
                     continue
                 }
                 Edits.change(k.id, f.comp.id, in: &p) { x in x.effects.removeAll { e in gone.contains { $0.id == e.id } } }
+                back += join(k, f.comp.id, in: &p).map { "\($0.name) \($0.change)" }
                 func draws(_ e: Effect) -> Bool { EffectRegistry.shared[e.type]?.kind == .generator }
                 if k.kind == .solid, gone.contains(where: draws), !k.effects.contains(where: { e in draws(e) && !gone.contains { $0.id == e.id } }) { drawn.append(k.id) }
                 done.append((k.id, back + ["\(gone.map { Show.look($0) == nil ? k.called($0) : Show.named($0, k) }.joined(separator: ", ")) removed"]))
@@ -2044,10 +2083,10 @@ public enum Effects {
             if done.isEmpty, let k = to.first(where: { k in list.contains { can(k, $0, alone: true) } }) { throw CommandError("\(list.map(from.called).joined(separator: ", ")) of \(from.label) \(list.count == 1 ? "is" : "are") for footage, and there is no other footage here. To put \(list.count == 1 ? "it" : "them") on \(k.label) all the same: \(call.again(["from": .string(from.id), "to": .string(k.id)])).") }
             if done.isEmpty { throw CommandError("None of these clips can have the effects of \(from.label).") }
             leftOut(odd, call)
-            if let look, !spare.isEmpty { call.warn("A clip has one look, so of those on \(from.id) only \(Show.named(look, from)) was copied, and not \(Read.list(spare.map { "\(Show.named($0, from))\($0.mask == nil ? "" : ", which works only inside a mask")" })).") }
+            if let look, !spare.isEmpty { call.warn("A clip has one look, so of those on \(from.id) only \(Show.named(look, from)) was copied, and not \(Read.list(spare.map { "\(Show.named($0, from))\($0.mask == nil ? "" : ", which has a mask")" })).") }
             if !had.isEmpty { call.warn("What \(Finder.some(had)) had already, with the same settings, \(had.count == 1 ? "it" : "they") didn't get a second time.") }
             doubled(old, p, call)
-            if case let inside = copied.filter({ $0.mask != nil }), !inside.isEmpty { call.warn("\(Read.list(inside.map(from.called))) \(inside.count == 1 ? "works" : "work") only inside a mask on \(from.id). A mask isn't copied, so on \(Finder.some(done)) \(inside.count == 1 ? "it covers" : "they cover") the whole picture.") }
+            if case let inside = copied.filter({ $0.mask != nil }), !inside.isEmpty { call.warn("\(Read.list(inside.map(from.called))) \(inside.count == 1 ? "works" : "work") \(inside.allSatisfy { e in from.masks.first { $0.id == e.mask }.map(isOutside) ?? false } ? "everywhere but" : "only") inside a mask on \(from.id). A mask isn't copied, so on \(Finder.some(done)) \(inside.count == 1 ? "it covers" : "they cover") the whole picture.") }
             return (("Copied \(copied.map(from.called).joined(separator: ", "))\(props ? (copied.isEmpty ? "" : " and ") + "the properties" : "") from \(from.label) to \(Finder.some(done))\(made.isEmpty ? "" : ": \(Show.made(made))").", done.map(\.id)), "Copy effects of “\(from.name)”")
         }
         return CommandResult(text, data: Editing.data(ids))
@@ -2611,12 +2650,13 @@ public enum Effects {
         let effect = try call.text("effect")
         let (text, ids, masks): (String, [ID], [ID]) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = all.filter { $0.kind.isVisual }, deaf = all.filter { !$0.kind.isVisual }
-            var masks: [ID] = [], said: [String] = [], had: [(clip: Clip, mask: ID)] = [], gone: [ID] = []
+            var masks: [ID] = [], said: [String] = [], had: [(clip: Clip, mask: ID)] = [], gone: [ID] = [], isOut = false
             if clips.isEmpty { throw CommandError("\(Finder.some(deaf)) \(deaf.count == 1 ? "is" : "are") sound: there is nothing to mask.") }
             if !deaf.isEmpty { call.warn("\(Finder.some(deaf)) \(deaf.count == 1 ? "is" : "are") sound and got no mask.") }
             for k in clips {
                 var m = Mask(id: p.newID("k"), name: "Mask \(k.masks.count + 1)")
                 said = try fill(&m, list, f.scene(k), call)
+                isOut = isOutside(m)
                 if m.shape == .path, m.props["path"] == nil { throw CommandError("A path mask needs its corners in “path”, in percent of the picture: [[10, 10], [90, 20], [50, 90]].") }
                 let e = try effect.map { try one($0, k) }
                 // Sent once more it would lie on the first one.
@@ -2635,10 +2675,13 @@ public enum Effects {
             if on.isEmpty, let o = had.first { return (("Nothing was added: \(Finder.some(there)) \(there.count == 1 ? "has" : "have") this mask already (\(Read.list(had.map(\.mask)))). To change it: \(Show.call("set_mask", ["project": .string(p.id), "clip": .string(o.clip.id), "mask": .string(o.mask), "set": ["feather": 60]])).", there.map(\.id), had.map(\.mask)), "Add a mask") }
             if !there.isEmpty { call.warn("\(Finder.some(there)) had it already and didn't get a second one.") }
             if !gone.isEmpty { call.warn("An effect has one mask, so \(gone.count == 1 ? "this one took the place of \(gone[0])" : "these took the place of \(Read.list(gone))").") }
-            return (("Added \(on.count == 1 ? "mask \(masks[0])" : "masks \(masks.joined(separator: ", "))") to \(Finder.some(on))\(said.isEmpty ? "" : ": \(said.joined(separator: ", "))").\(effect == nil ? "" : " The effect only works inside it.")", clips.map(\.id), masks), "Add a mask")
+            return (("Added \(on.count == 1 ? "mask \(masks[0])" : "masks \(masks.joined(separator: ", "))") to \(Finder.some(on))\(said.isEmpty ? "" : ": \(said.joined(separator: ", "))").\(effect == nil ? "" : isOut ? " The effect works everywhere but inside it." : " The effect only works inside it.")", clips.map(\.id), masks), "Add a mask")
         }
         return CommandResult(text, data: Editing.data(ids, ["mask": .str(masks.first), "masks": .list(masks)]))
     }
+
+    /// Alone it leaves everything but its inside. (One that takes away starts from all of the picture.)
+    private static func isOutside(_ m: Mask) -> Bool { m.inverted != (m.mode == .subtract) }
 
     private static func mask(_ name: String?, _ k: Clip) throws -> Mask {
         guard let first = k.masks.first else { throw CommandError("\(k.label) has no masks. Add one with add_mask.") }

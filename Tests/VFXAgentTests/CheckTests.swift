@@ -340,6 +340,24 @@ import VFXCore
         #expect(half.all.contains("“Half” can't be seen from 0:04.00 to 0:05.00") && rest.warnings.contains { $0.contains("“Half” can't be seen: \(rest.clip) “Solid” and \(group.clip) “Group” lie in front of it") }, "\(half.all) \(rest.all)")
     }
 
+    /// A group that holds only sounds hides behind nothing, and nothing in it ends too late or too early for a picture.
+    @Test func aGroupOfSoundsIsNoPicture() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 9]).clip, voice = b.ok(["op": "add_clip", "media": .string(Material.voice.path), "at": 1, "duration": 5]).clip
+        func silent(_ r: CommandResult) { let all = r.all + lines(b); for s in ["can't be seen", "last picture", "before the picture", "other lanes"] { #expect(!all.contains(s), "\(s): \(all)") } }
+        let group = b.ok(["op": "group", "clip": .string("\(song), \(voice)")])
+        silent(group)
+        silent(b.ok(["op": "move", "clip": .string(group.clip), "lane": 2]))
+        #expect(!b.ok(["op": "render_frame", "at": 2, "width": 64]).message.contains("(comp)") && !b.ok(["op": "contact_sheet", "count": 2]).message.contains(group.clip))
+        let outer = b.ok(["op": "group", "clip": .string(group.clip)])
+        silent(outer)
+        silent(b.ok(["op": "set", "clip": .string(voice), "duration": 4]))
+        // With a picture in it, it is one.
+        b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "comp": .string(try b.clip(outer.clip).comp ?? "?"), "at": 0, "duration": 9, "lane": 1])
+        #expect(b.ok(["op": "move", "clip": .string(outer.clip), "lane": -2]).all.contains("can't be seen"))
+    }
+
     /// Music and a grade for all of it, when the video got longer since.
     @Test func whatEndsBeforeThePicture() throws {
         let b = try Bench.colors()

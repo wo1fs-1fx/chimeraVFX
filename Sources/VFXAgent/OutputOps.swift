@@ -66,7 +66,7 @@ enum Output {
 
     /// Everything on screen at a moment, from front to back, for those who can't see the picture.
     static func scene(_ p: Project, _ c: Comp, at t: Double) -> String {
-        let on = Exporter.visible(c).filter { $0.contains(t) }.sorted { $0.lane > $1.lane }
+        let on = Exporter.visible(c).filter { $0.contains(t) && !Check.isHeard($0, p) }.sorted { $0.lane > $1.lane }
         let floor = Output.floor(p, c, at: t), lost = on.filter { $0.lane < floor }, e = Evaluator(project: p, comp: c)
         let pictures = on.filter { $0.lane >= floor }.map { k -> String in
             let o = e.value(k, "opacity", at: t - k.start).number
@@ -227,7 +227,7 @@ enum Output {
         let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: width ?? (wide ? 1280 : 1120), engine: call.engine.tools.engine) { lacks.merge($0) { a, _ in a } }
         tell(lacks, c, call)
         // The lines and boxes of a title go without saying.
-        let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id)), shown = Exporter.visible(c).filter { $0.kind != .adjustment && !extras.contains($0.id) }
+        let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id)), shown = Exporter.visible(c).filter { $0.kind != .adjustment && !extras.contains($0.id) && !Check.isHeard($0, p) }
         func seen(_ t: Double) -> String { let floor = floor(p, c, at: t); return shown.filter { $0.contains(t) && $0.lane >= floor }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
         // Pictures of the same clips in a row are one line.
         var what: [(from: Int, to: Int, what: String)] = []

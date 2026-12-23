@@ -103,6 +103,13 @@ enum Check {
         return out
     }
 
+    /// A sound, or a group that holds nothing else: there is nothing of it to see.
+    static func isHeard(_ k: Clip, _ p: Project, _ deep: Int = 0) -> Bool {
+        k.kind == .audio || k.kind == .comp && deep < 9 && p.comp(k.comp).map { c in !c.clips.isEmpty && c.clips.allSatisfy { isHeard($0, p, deep + 1) } } ?? false
+    }
+    /// Where the pictures on the main lane end. In a group of sounds there are none.
+    private static func pictureEnd(_ c: Comp, _ p: Project) -> Double { Timeline.lane(0, of: c).last { !isHeard($0, p) }?.end ?? 0 }
+
     /// Shows a picture of its own that can fill the frame.
     private static func isPicture(_ k: Clip, _ c: Comp, _ mattes: Set<ID>) -> Bool { !mattes.contains(k.id) && hiding(k, c) == nil && fills(k) }
 
@@ -128,7 +135,7 @@ enum Check {
     /// Stretches in which only the background shows.
     static func gaps(_ p: Project, _ c: Comp) -> [Item] {
         guard !c.clips.isEmpty, isBlack(c) else { return [] }
-        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), shown = c.clips.filter { isPicture($0, c, mattes) }.sorted { $0.start < $1.start }
+        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), shown = c.clips.filter { isPicture($0, c, mattes) && !isHeard($0, p) }.sorted { $0.start < $1.start }
         // Text on black is a style of its own when nothing else is there at all.
         guard let last = shown.map(\.end).max() else { return [] }
         let others = c.clips.filter { k in hiding(k, c) == nil && [.text, .shape, .solid].contains(k.kind) && !Timeline.isGap(k) && !mattes.contains(k.id) && !shown.contains { $0.id == k.id } }
@@ -186,7 +193,7 @@ enum Check {
     /// Black beside pictures of another shape than the frame.
     private static func bars(_ p: Project, _ c: Comp) -> [Item] {
         guard isBlack(c) else { return [] }
-        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), shown = c.clips.filter { isPicture($0, c, mattes) }.sorted { $0.start < $1.start }.prefix(150)
+        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), shown = c.clips.filter { isPicture($0, c, mattes) && !isHeard($0, p) }.sorted { $0.start < $1.start }.prefix(150)
         var found: [(share: Double, sides: String, clips: [Clip])] = []
         for k in shown where k.kind != .solid {
             guard let (share, sides) = open(beside: k, shown.filter { $0.contains(settled(k)) }, p, c) else { continue }
@@ -340,7 +347,7 @@ enum Check {
             let all = was?.lanes != c.lanes || was?.size != c.size, new = all ? c.clips : c.clips.filter { before[$0.id] != $0 }, ids = Set(new.map(\.id))
             /// The pictures in front of a clip, from when to when they hide it for the longest, and for how much of its time in all.
             func under(_ k: Clip, _ p: Project, _ c: Comp) -> (over: [Clip], from: Double, to: Double, share: Double)? {
-                guard k.enabled, !c.lane(k.lane).hidden, k.kind == .text ? isText(k, c) : [.shape, .video, .image, .solid, .comp].contains(k.kind) && !Timeline.isGap(k) else { return nil }
+                guard k.enabled, !c.lane(k.lane).hidden, k.kind == .text ? isText(k, c) : [.shape, .video, .image, .solid, .comp].contains(k.kind) && !Timeline.isGap(k) && !isHeard(k, p) else { return nil }
                 let over = c.clips.filter { $0.lane > k.lane && ($0.link == nil || $0.link != k.link) && $0.start < k.end && $0.end > k.start && hides($0, at: (max($0.start, k.start) + min($0.end, k.end)) / 2, p, c) }.sorted { $0.start < $1.start }
                 var parts: [(from: Double, to: Double)] = []
                 // (What shows for a moment between two of them nobody sees, and a flash is over before anybody misses anything.)
@@ -383,9 +390,9 @@ enum Check {
     static func outlasting(_ p: Project, since old: Project?) -> [String] {
         // (A picture above the main lane is one, too, when it is as wide or as high as the frame. What a group shows nobody knows without looking.)
         func seen(_ c: Comp, _ p: Project) -> Double {
-            let main = Edits.pictureEnd(c)
+            let main = pictureEnd(c, p)
             return max(main, c.clips.filter { k in
-                guard k.lane > 0, k.enabled, k.end > main else { return false }
+                guard k.lane > 0, k.enabled, k.end > main, !isHeard(k, p) else { return false }
                 let at = k.start + k.duration / 2
                 if k.kind == .comp || hides(k, at: at, p, c) { return true }
                 guard [.video, .image].contains(k.kind), !isGlassy(k, p), let r = Sizing.box(k, p, c, at: at) else { return false }
@@ -424,7 +431,7 @@ enum Check {
             else if all.allSatisfy({ $0.clip.kind == .audio }) { way = " To let the sound end with the picture: \(ends)\(under.isEmpty ? "" : ", then ")\(Show.call("delete_clips", ["clip": .string(after.map(\.clip.id).joined(separator: ", "))]))." }
             let place = c.id == p.main ? "" : " in “\(c.name)”"
             let who = all.count > 4 ? "\(all.prefix(3).map(\.name).joined(separator: ", ")) and \(all.count - 3) more" : Read.list(all.map(\.name)), far = end - (all.map(\.end).min() ?? end) > e ? "up to " : ""
-            return "\(Show.big(who)) \(all.count == 1 ? "goes" : "go") on \(far)\(Show.seconds(end - pictures)) after the last picture\(pictures > Edits.pictureEnd(c) + e ? "" : " on the main lane")\(place), which ends at \(Show.time(pictures)); the background is \(c.background == .black ? "black" : "empty") there.\(way)"
+            return "\(Show.big(who)) \(all.count == 1 ? "goes" : "go") on \(far)\(Show.seconds(end - pictures)) after the last picture\(pictures > pictureEnd(c, p) + e ? "" : " on the main lane")\(place), which ends at \(Show.time(pictures)); the background is \(c.background == .black ? "black" : "empty") there.\(way)"
         }
     }
 
@@ -478,7 +485,7 @@ enum Check {
 
     /// Music or a grade for all of it that ends before the picture does: the video got longer since, or the song is short.
     static func short(_ k: Clip, _ p: Project, _ c: Comp) -> Item? {
-        let end = Edits.pictureEnd(c), left = end - k.end, isSound = k.kind == .audio
+        let end = pictureEnd(c, p), left = end - k.end, isSound = k.kind == .audio
         // (Two seconds of a song, and then ten without: it is the only one, and there is more of it.)
         let only = isSound && Timeline.handles(k, in: p).after > left - c.frame && !c.clips.contains { $0.kind == .audio && $0.id != k.id }
         guard isSound || k.kind == .adjustment && k.effects.contains(where: \.enabled), left > (isSound ? 1 : 0.2), k.start < 1, k.duration > end * (only ? 0 : isSound ? 0.4 : 0.7), k.enabled, !k.muted, !c.lane(k.lane).hidden, !c.lane(k.lane).muted else { return nil }
@@ -602,7 +609,7 @@ enum Check {
                 tell(r.problems, at: t)
                 // Somebody in a small picture is easily overlooked, so it is drawn larger before it is said.
                 if r.notes.contains(where: { !seen.contains($0.key + $0.value) }), let large = try? tools.frame(p, c.id, at: t, side: 1280) { tell(large.notes, at: t) }
-                if let g = Glance(r.image), g.brightest < 0.03, c.clips.contains(where: { $0.contains(t) && [.video, .image, .comp].contains($0.kind) && $0.enabled }) {
+                if let g = Glance(r.image), g.brightest < 0.03, c.clips.contains(where: { $0.contains(t) && [.video, .image, .comp].contains($0.kind) && $0.enabled && !isHeard($0, p) }) {
                     out.append(Item(level: .hint, text: "The picture is black at \(Show.time(t)), although a clip is there.", time: t))
                 }
             } catch { return out + [Item(text: "The frame at \(Show.time(t)) can't be drawn: \(Show.error(error))", time: t)] }
