@@ -101,7 +101,9 @@ enum Missing {
                 if ["delete_clips"].contains(op.name) { throw CommandError(f.roster()) }
                 let wish = args["effect"]?.text.map(Easing.key), way = need == nil ? nil : args["property"]?.text, item = args["media"].flatMap { try? f.media($0) }?.first
                 let fit = free.filter { k in !others.contains(k.id) && (need?.fits(k, p) ?? (!seen || k.kind.isVisual)) && item.map { ($0.kind == .audio) == (k.kind == .audio) } ?? true }
-                guard let k = fit.first(where: { k in wish.map { w in k.effects.contains { [$0.id, Easing.key($0.type)].contains(w) } } ?? way.map { k.prop($0).keys.count > 1 } ?? false }) ?? fit.first else {
+                // (What is to be set says which clip it can be: only a text has “text”.)
+                let set = op.name == "set" ? args["set"]?.object?.keys.filter { n in fit.contains { Finder.slot(n, $0, note: { _ in }) != nil } } ?? [] : []
+                guard let k = fit.first(where: { k in !set.isEmpty && set.allSatisfy { Finder.slot($0, k, note: { _ in }) != nil } }) ?? fit.first(where: { k in wish.map { w in k.effects.contains { [$0.id, Easing.key($0.type)].contains(w) } } ?? way.map { k.prop($0).keys.count > 1 } ?? false }) ?? fit.first else {
                     throw CommandError(free.isEmpty ? f.roster() : "No clip here \(need?.words ?? "can be seen"). \(f.roster())")
                 }
                 on = k

@@ -354,7 +354,7 @@ enum Transitions {
         let side = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end"]) ?? "both"
         // Which one, by its name. (Ignored, “wipe” took a crossfade off.)
         let said = call.takeRest { ["transition", "transitions", "type", "name", "style", "kind", "effect"].contains(Easing.key($0)) }.first?.value.text
-        let only = try said.flatMap { ["all", "any", "transition", "transitions", ""].contains(Easing.key($0)) ? nil : $0 }.map { try def($0) }
+        let only = try said.flatMap { ["all", "any", "none", "transition", "transitions", "thetransition", "alltransitions", "anytransition", ""].contains(Easing.key($0)) ? nil : $0 }.map { try def($0) }
         let (n, ids): (Int, [ID]) = try call.edit { p in
             let f = try call.finder(p), clips = Titles.whole(try f.editable(), f.comp)
             var n = 0, others: [String] = []

@@ -863,8 +863,8 @@ public enum Adding {
                let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
         }
         let def = try call.detoured("generator") {
-            do { return try Effects.def(name, [.generator], "generator") } catch let e as Elsewhere where e.place.command == "apply_look" && !e.place.sure {
-                // (A look that has to do with one of the words would tint every clip, and there still was no background.)
+            do { return try Effects.def(name, [.generator], "generator") } catch let e as Elsewhere where e.place.command == "apply_look" && Easing.key(e.place.name) != Easing.key(name) {
+                // (A look that has to do with the word would tint every clip, and there still was no background.)
                 let like = EffectRegistry.shared.search(name, kinds: [.generator]).prefix(6).map(\.id)
                 throw CommandError("There is no generator “\(name)”. For a background in colors of your own: \(Show.call("add_generator", ["generator": "gradient", "settings": ["color1": "orange", "color2": "purple"]])).\(like.isEmpty ? " All of them: \(Show.call("list_effects", ["kind": "generators"]))." : " These may fit: \(like.joined(separator: ", ")).")")
             }

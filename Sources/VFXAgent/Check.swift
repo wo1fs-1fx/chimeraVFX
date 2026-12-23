@@ -293,8 +293,12 @@ enum Check {
             let under = all.filter { $0.start < pictures - e }, after = all.filter { $0.start >= pictures - e }, isSound = first.clip.kind == .audio
             func fit(_ x: Late) -> String { x.clip.kind == .audio ? Show.call("set", Tune.fit(x.clip, until: pictures)) : Show.call("trim", ["clip": .string(x.clip.id), "end": .number(pictures.tidy)]) }
             let ends = under.prefix(4).map(fit).joined(separator: ", then ")
-            if after.isEmpty { way = " To let \(all.count == 1 ? "it" : "them") end with the picture: \(ends)." }
-            else if all.count == 1, isSound { way = " To have it under the pictures: \(first.end - first.start > pictures ? Show.call("set", Tune.fit(first.clip, until: pictures, from: 0)) : Show.call("move", ["clip": .string(first.clip.id), "to": 0]))." }
+            // (A song from the start that went along with the first picture belongs there again.)
+            let went = all.count == 1 && isSound && first.start > e && was?.clip(first.clip.id).map { $0.start < e } ?? false
+            if after.isEmpty, !went { way = " To let \(all.count == 1 ? "it" : "them") end with the picture: \(ends)." }
+            // (Under the pictures it would be heard twice where it plays already.)
+            else if all.count == 1, isSound, !went, let twin = c.clips.first(where: { $0.id != first.clip.id && $0.kind == .audio && $0.media == first.clip.media && $0.start < pictures - e }) { way = " \(Show.big(twin.id)) plays the same under the pictures already. To take this one away: \(Show.call("delete_clips", ["clip": .string(first.clip.id)]))." }
+            else if all.count == 1, isSound { way = " \(went ? "It begins at \(Show.time(first.start)) now. " : "")To have it under the pictures\(went ? " from the start" : ""): \(first.end - first.start > pictures ? Show.call("set", Tune.fit(first.clip, until: pictures, from: 0)) : Show.call("move", ["clip": .string(first.clip.id), "to": 0]))." }
             else if all.count == 1 { way = " To lay it over the last picture: \(Show.call("move", ["clip": .string(first.clip.id), "to": .number(max(0, pictures - (first.end - first.start)).tidy)]))." }
             else if all.allSatisfy({ $0.clip.kind == .audio }) { way = " To let the sound end with the picture: \(ends)\(under.isEmpty ? "" : ", then ")\(Show.call("delete_clips", ["clip": .string(after.map(\.clip.id).joined(separator: ", "))]))." }
             let place = c.id == p.main ? "" : " in “\(c.name)”"

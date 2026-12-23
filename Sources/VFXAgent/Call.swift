@@ -58,7 +58,8 @@ final class Call {
         }
         leaveOutZeros()
         // "all", "except": "c2". With that ignored c2 went as well.
-        for (k, v) in rest where op.spares(k) && v.flag == nil && v != .array([]) { (given["except"], rest[k]) = (Call.unpacked(v), nil) }
+        // (An empty list leaves out nothing, and "skip": 2 doesn't say which.)
+        for (k, v) in rest where op.spares(k) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) { (given["except"], rest[k]) = (v == .array([]) || v == [:] ? given["except"] : Call.unpacked(v), nil) }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
@@ -265,10 +266,12 @@ final class Call {
     /// What was said to a command that takes something away and that it doesn't know. It can be what is to stay, or what exactly is to go.
     private var limits: [String] {
         guard op.takesAway else { return [] }
-        let remarks: Set = ["reason", "comment", "comments", "note", "notes", "why", "explanation", "description", "message", "thought", "thoughts", "intent", "purpose", "goal", "summary"]
+        let remarks: Set = ["reason", "reasoning", "rationale", "justification", "comment", "comments", "note", "notes", "why", "explanation", "description", "message", "thought", "thoughts", "intent", "purpose", "goal", "summary", "confirm", "confirmed", "confirmation", "force", "sure"]
+        // ("effects": true beside a clip can mean that only those are to go.)
+        let parts: Set = ["keep", "only", "except", "without", "exclude", "preserve", "audio", "sound", "effect", "effects", "mask", "masks", "transition", "transitions", "animation", "animations", "keyframes"]
         return rest.filter { k, v in
-            if remarks.contains(Easing.key(k)) || [.null, .string(""), .array([])].contains(v) { return false }
-            return v.flag.map { $0 && !Op.words(k).allSatisfy { !["keep", "only", "except", "without", "exclude", "preserve"].contains($0) } } ?? true
+            if !remarks.isDisjoint(with: Op.words(k)) || [.null, .string(""), .array([])].contains(v) { return false }
+            return v.flag.map { $0 && !parts.isDisjoint(with: Op.words(k)) } ?? true
         }.keys.sorted()
     }
 
@@ -368,6 +371,8 @@ final class Call {
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
             if case let l = limits, !l.isEmpty {
+                // "keep": true
+                if let k = l.first(where: op.spares), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
                 throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. To do it all the same: \(again([:])).")
             }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
