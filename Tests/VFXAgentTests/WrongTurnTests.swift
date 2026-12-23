@@ -402,6 +402,15 @@ import VFXRender
         _ = t.call("trim", cut); _ = t.call("flip", c3); _ = t.call("undo", ["project": "trip"])
         #expect(!t.call("trim", cut).text.contains("took it back"))
         #expect(t.call("flip", c3).text.contains("You did exactly this before and took it back."))
+        // The same words aren't the same video when something else was done in between, or taken back with it.
+        let fourth: JSON = ["project": "trip", "clip": "c4"], later: JSON = ["project": "trip", "clip": "c6", "by": 1]
+        for (steps, between, same) in [(1, false, true), (1, true, false), (2, false, false)] {
+            let b = try Bench.colors(), t = Talk(b)
+            _ = t.call("move", later); _ = t.call("delete_clips", fourth); _ = t.call("undo", ["project": "trip", "steps": .num(steps)])
+            if between { _ = t.call("move", later) }
+            let r = t.call("delete_clips", fourth).text
+            #expect(r.contains("You did exactly this before and took it back.") && r.contains("It came out the same this time.") == same, "\(r)")
+        }
         // Both are done with set, and are two things all the same.
         #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: scale.x is -100%"))
         // The second half of "undo, then delete_range".
@@ -439,6 +448,43 @@ import VFXRender
         for (name, args) in [("delete_clips", ["project": "trip", "clip": "main lane"]), ("delete_project", ["project": "trip"])] as [(String, JSON)] {
             #expect(!t.call(name, args).bad)
             for _ in 0..<3 { let r = t.call(name, args); #expect(!r.bad && r.text.hasPrefix("That is done: the same call took it away before.") && !r.text.contains("Next:"), "\(r.text)") }
+        }
+        // With nothing left the next step would put back what was deleted.
+        for (name, args) in [("delete_clips", ["project": "trip", "clip": "all"]), ("batch", ["project": "trip", "ops": [["op": "delete_clips", "clip": "c2"]]])] as [(String, JSON)] {
+            let b = try Bench.trip(), t = Talk(b)
+            _ = t.call("add_clip", ["project": "trip", "media": .string(Material.beach.path)])
+            #expect(!t.call(name, args).bad)
+            for _ in 0..<3 { let r = t.call(name, args); #expect(!r.bad && r.text.hasPrefix("That is done: the same call ") && r.text.contains("empty timeline") && !r.text.contains("Next:") && !r.text.contains("export_video"), "\(r.text)") }
+        }
+        // Where nothing was before either, it is still to be filled.
+        let c = try Bench.trip(), v = Talk(c), one: JSON = ["project": "trip", "ops": [["op": "remove_media", "media": "m1"]]]
+        _ = v.call("import_media", ["project": "trip", "files": [.string(Material.beach.path), .string(Material.street.path)]]); _ = v.call("batch", one)
+        for _ in 0..<2 { let r = v.call("batch", one); #expect(!r.bad && r.text.hasPrefix("That is done: the same call did it before. ") && r.text.contains("Next: add_clip"), "\(r.text)") }
+        // Nothing was taken away by a call that never had anything to delete.
+        let e = try Bench.trip(), u = Talk(e)
+        for _ in 0..<3 { #expect(!u.call("delete_clips", ["project": "trip", "clip": "all"]).text.contains("took it away")) }
+        _ = u.call("delete_clips", ["project": "trip", "clip": "c9"]); e.ok(["op": "add_text", "text": "Hi"])
+        #expect(u.call("delete_clips", ["project": "trip", "clip": "c9"]).text.hasPrefix("Error: There is no clip “c9”"))
+    }
+
+    /// The end is there already, or nothing is left after it: that isn't a mistake to put right.
+    @Test func doneAndNotPossibleOnceMore() throws {
+        let trim: JSON = ["project": "trip", "clip": "c2", "start_offset": 0.5, "end_offset": 0.5]
+        for (name, args) in [("trim", trim), ("trim", ["project": "trip", "clip": "all", "end": 7]), ("delete_clips", ["project": "trip", "clip": "all", "except": "c2"]),
+                             ("batch", ["project": "trip", "ops": [["op": "trim", "clip": "all", "end": 7], ["op": "set", "clip": "c1", "opacity": 50]]])] as [(String, JSON)] {
+            let b = try Bench.colors(), t = Talk(b)
+            #expect(!t.call(name, args).bad)
+            let row = try b.row(), two = t.call(name, args), three = t.call(name, args)
+            #expect(!two.bad && two.text.hasPrefix("That is done: the same call did it before.\nThe video has no "), "\(two.text)")
+            #expect(!three.bad && three.text.hasPrefix("Nothing changed, and this was the 3rd time."), "\(three.text)")
+            #expect(try b.row() == row)
+        }
+        // After something else it is a mistake, by whomever that was.
+        for mine in [true, false] {
+            let b = try Bench.colors(), t = Talk(b), other: JSON = ["project": "trip", "clip": "c4", "opacity": 50]
+            _ = t.call("trim", trim)
+            if mine { _ = t.call("set", other) } else { b.ok(["op": "set", "clip": "c4", "opacity": 50]) }
+            #expect(t.call("trim", trim).text.hasPrefix("Error: c2 “Solid” would be empty"))
         }
     }
 
@@ -1010,6 +1056,29 @@ import VFXRender
         #expect(try b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": true]).ok && b.comp.duration < 4.2)
     }
 
+    /// “In their place” is about the clips on the main lane. What was put over them or said under them, and the markers, went with them, without a word.
+    @Test func aMontageInTheirPlace() throws {
+        let b = try Bench.trip(), other = b.folder.appendingPathComponent("other.wav")
+        try FileManager.default.copyItem(at: Material.song, to: other)
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip, voice = b.ok(["op": "add_clip", "media": .string(Material.voice.path), "at": 1, "duration": 2, "lane": -2]).clip
+        let text = b.ok(["op": "add_text", "text": "Rome", "at": 1, "duration": 2]).clip, kept = try [voice, text].map(b.clip), main = try Timeline.lane(0, of: b.comp)
+        b.ok(["op": "add_marker", "at": 1, "name": "Intro"])
+        // Other music makes room for this one, and the offer says so.
+        let offer = b.no(["op": "cut_to_beat", "music": .string(other.path), "duration": 6, "look": "Golden Reel"], "would be seen twice")
+        #expect(offer.message.contains("It takes the place of \(song) “song”, too."), "\(offer.message)")
+        b.ok(["op": "set", "clip": .string(main[0].id), "locked": true])
+        b.no(["op": "cut_to_beat", "duration": 6, "replace": true], "\(main[0].id) “beach” is locked")
+        b.ok(["op": "set", "clip": .string(main[0].id), "locked": false])
+        let r = b.ok(["op": "cut_to_beat", "music": .string(other.path), "duration": 6, "look": "Golden Reel", "replace": true])
+        #expect(r.warnings.contains("This montage took the place of \(main[0].id) “beach”, \(main[1].id) “street” and \(song) “song”; \(voice) “voice” and \(text) “Rome” stayed."), "\(r.all)")
+        #expect(try kept == [voice, text].map(b.clip) && b.comp.markers.contains { $0.name == "Intro" } && b.comp.clips.filter { $0.kind == .audio }.count == 2)
+        // A look over all of it stays over all of it, and is no longer than that.
+        b.ok(["op": "cut_to_beat", "duration": 4])
+        let c = try b.comp, look = c.clips.first { $0.kind == .adjustment }
+        #expect(c.duration < 4.5 && look?.end == Timeline.lane(0, of: c).last?.end && c.clip(text) == kept[1], "\(c.clips.map(\.id)) \(c.duration)")
+    }
+
     /// "Make the project Trip vertical" began with create_project in three of three runs. The note about its size was passed over, and it stayed as it was.
     @Test func aProjectThatIsThere() throws {
         let b = try Bench.colors()
@@ -1070,6 +1139,14 @@ import VFXRender
         #expect(r.warnings.contains { $0.contains(#"Next: fit_media {"project": "trip", "style": "crop"}"#) }, "\(r.all)")
         b.ok(["op": "fit_media", "project": "trip", "style": "crop"])
         #expect(try b.comp.clips.allSatisfy { $0.fit == .fill })
+        // Those on other lanes are named. A small picture never filled the frame, and one that is locked can't be cropped.
+        let c = try Bench.trip(), main = c.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, over = c.ok(["op": "add_clip", "media": .string(Material.beach.path), "lane": 1, "at": 1, "duration": 1]).clip
+        let small = c.ok(["op": "add_clip", "media": .string(Material.beach.path), "lane": 2, "at": 1, "duration": 1]).clip
+        c.ok(["op": "set", "clip": .string(small), "set": ["scale": 40]])
+        #expect(c.ok(["op": "update_project", "format": "1080x1920"]).warnings.contains { $0.contains("2 clips no longer fill the frame. Next: fit_media {\"project\": \"trip\", \"clip\": \"\(main), \(over)\", \"style\": \"crop\"}") })
+        c.ok(["op": "undo"])
+        c.ok(["op": "set", "clip": .string(main), "set": ["locked": true]])
+        #expect(c.ok(["op": "update_project", "format": "1080x1920"]).warnings.contains { $0.contains("1 clip no longer fills the frame. Next: fit_media {\"project\": \"trip\", \"clip\": \"\(over)\"") })
     }
 
     /// "end": "end" and "fadeOut": 2 of the instructions, written as "out": "fadeOut: 2": refused five times, and then the song had no fade.
@@ -1152,11 +1229,14 @@ import VFXRender
         b.ok(["op": "add_clip", "media": .string("\(m.id) “\(m.name)” video")])
         b.no(["op": "add_clip", "media": .string("\(m.id) forest")], "There is no media")
         #expect(try b.comp.clips.map(\.media) == [m.id, m.id])
-        // Without its effect a generator is one color.
+        // Without its effect a generator shows nothing, and a color is only that.
         let g = b.ok(["op": "add_generator", "generator": "clouds", "duration": 4]).clip, e = try #require(try b.clip(g).effects.first?.id)
         b.ok(["op": "add_effect", "clip": .string(g), "effect": "glow"])
         #expect(b.ok(["op": "remove_effect", "clip": .string(g), "effect": "glow"]).warnings.isEmpty)
-        #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("only a plain area of one color now") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
+        #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("shows nothing now: that effect was its picture") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
+        let red = b.ok(["op": "add_solid", "color": "red", "duration": 2]).clip
+        b.ok(["op": "add_effect", "clip": .string(red), "effect": "gradient"])
+        #expect(b.ok(["op": "remove_effect", "clip": .string(red), "effect": "gradient"]).warnings.contains { $0.contains("is only a plain area of one color now") })
         // The words of a text don't grow from 100 to 130, and don't appear from 0 to 100.
         let t = b.ok(["op": "add_text", "text": "Good morning", "at": 1, "duration": 3]).clip
         for (from, to, what) in [("100", "130", #""property": "scale", "from": "100", "to": "130""#), ("0", "100", #""property": "reveal", "from": 0, "to": 100"#)] {

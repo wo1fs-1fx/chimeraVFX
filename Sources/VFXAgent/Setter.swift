@@ -76,7 +76,8 @@ struct Setter {
                 }
             }
         }
-        if out.isEmpty, let e = failures.first?.error ?? unfit.first?.error { throw e }
+        // (What others of them have, and had already, is no mistake.)
+        if out.isEmpty, let e = failures.first?.error ?? unfit.first(where: { !took.contains($0.name) })?.error { throw e }
         // (What none of them has was dropped without a word.)
         for u in unfit where !took.contains(u.name) {
             let near = (u.error as? UnknownProperty).map { e in "None of these clips has “\(u.name)”, so it was ignored.\(e.near.map { " Did you mean “\($0)”?" } ?? "")" }
@@ -165,7 +166,8 @@ struct Setter {
         let was = prop
         prop.keys = []
         prop.value = new
-        if prop == was { return nil }
+        // (As they are saved: 80% of the height is 108.00000000000001 before that.)
+        if prop == was || JSON.from(prop) == JSON.from(was) { return nil }
         Edits.change(id, comp, in: &p) { x in
             slot.set(prop, in: &x)
             if slot.spec.id == "text", slot.owner == .clip { x.says(new.text, before: old.text) }
@@ -282,6 +284,7 @@ struct Setter {
             guard let s = v.text?.lowercased(), let n = Palette.names.first(where: { $0 == s }) ?? ["red": "brick", "purple": "violet", "blue": "ice", "yellow": "amber", "orange": "amber", "pink": "rose", "gray": "slate", "grey": "slate"][s] else {
                 throw CommandError("“\(name)” is the color of the clip on the timeline: \(Read.list(Palette.names, "or")). To color the picture use an effect or a look (apply_look).")
             }
+            if Easing.key(name) == "color" { call.warn("This is the color of the clip on the timeline, and the picture looks as before. To color the picture use an effect or a look (apply_look).") }
             return change("label", k.color ?? "none", n) { $0.color = n }
         case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }

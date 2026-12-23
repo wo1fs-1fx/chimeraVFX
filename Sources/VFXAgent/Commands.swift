@@ -198,17 +198,23 @@ public final class CommandEngine: @unchecked Sendable {
             r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
             r.changed = r.changed ?? c.didChange
+            CommandEngine.settle(&r, op)
             return r
         } catch let d as Detour where detours > 0 {
             tidy(false)
             var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
-            r.warnings.insert(d.note, at: 0)
+            // (Of several that were made of one call none was done.)
+            if !r.ok, d.op.name == "batch", op.name != "batch" { r.message = CommandEngine.withoutSteps(r.message) } else { r.warnings.insert(d.note, at: 0) }
+            CommandEngine.settle(&r, d.op)
             return r
         } catch {
             tidy(false)
+            // (A clip that this command made isn't there any more.)
+            let known = call.flatMap { c in c.found == nil ? nil : try? c.project() }.map(Call.ids), text = Show.error(error)
+            let said = (known.map { Call.strange(text, to: $0) } ?? []).reduce(text) { $0.replacingOccurrences(of: "\\b\($1) (?=“)", with: "", options: .regularExpression) }
             // (Who makes the same mistake again gets to see a call that works here.)
             let example = draft != nil || op.use == .none ? nil : call.flatMap { c in try? Missing.example(op, [:], try c.finder(try c.project())) }
-            return CommandResult(ok: false, Show.error(error), project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.warnings ?? []))
+            return CommandResult(ok: false, said, project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.notes(known: known) ?? []))
         }
     }
 
@@ -289,7 +295,7 @@ public final class CommandEngine: @unchecked Sendable {
             let r = try batch(Call(Op.batch, ["project": .string(try call.projectID()), "ops": .array(ops), "label": .string(label)], engine: self, who: call.who, progress: call.progress))
             // (The steps are nobody's concern.)
             r.warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) }.forEach(call.warn)
-            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: |\nNothing was changed\\. Correct that step and send the whole batch again\\.$", with: "", options: .regularExpression)) }
+            if !r.ok { throw CommandError(CommandEngine.withoutSteps(r.message)) }
             call.didChange = call.didChange || r.changed == true
         }
     }
@@ -310,6 +316,7 @@ public final class CommandEngine: @unchecked Sendable {
             if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
             n += 1
             let draft = Draft()
+            draft.isLoose = !all
             tries.append(draft.copies)
             var r = try steps(list, call, draft, all: all)
             if !r.ok { return r }
@@ -325,7 +332,7 @@ public final class CommandEngine: @unchecked Sendable {
         var refs = References(), said: [(step: String, text: String)] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0, changes = false, changed = 0, undoable = 0
         var project = try call.text("project").map { try projectID($0, for: call.op, draft: draft) }
         for (i, j) in list.enumerated() {
-            let n = i + 1
+            let n = i + 1, told = warnings.count
             var name = "?", r: CommandResult, tag: String?, looks = false
             do {
                 var (op, args, note) = try CommandEngine.understand(j)
@@ -350,7 +357,8 @@ public final class CommandEngine: @unchecked Sendable {
             warnings += r.warnings.map { "step \(n): \($0)" }
             if !r.ok {
                 failed += 1
-                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: ["failed": .num(n)], warnings: warnings) }
+                // (The other steps are taken back, and with them all that was said of them.)
+                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: ["failed": .num(n)], warnings: warnings.dropFirst(told).filter { w in draft.lasting(project).map { Call.strange(w, to: $0).isEmpty } ?? true }) }
             }
             // (That a project was made is nothing undo takes back.)
             if r.changed == true { changed += 1; undoable += name != "create_project" || r.data["changed"] != nil ? 1 : 0 }
@@ -404,6 +412,17 @@ public final class CommandEngine: @unchecked Sendable {
         let all = sentences(s)
         guard let i = all.firstIndex(where: { x in ["Next: ", "Not on the timeline yet: ", "Put something on its timeline now: "].contains(where: x.hasPrefix) }), i > 0 else { return s }
         return all[..<i].joined().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What went wrong in a batch that was made of one call: who sent that knows of no steps.
+    private static func withoutSteps(_ s: String) -> String {
+        s.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: |\\nNothing was changed\\. Correct that step and send the whole batch again\\.$", with: "", options: .regularExpression)
+    }
+
+    /// A call that left everything as it was has nothing to undo: that would take back what came before it.
+    private static func settle(_ r: inout CommandResult, _ op: Op) {
+        guard r.ok, r.changed == false, op.use == .changes, !["undo", "redo"].contains(op.name) else { return }
+        r.warnings = r.warnings.map(withoutUndo).filter { !$0.isEmpty }
     }
 
     /// Without “If only c3 was meant: undo, then set {…}.”

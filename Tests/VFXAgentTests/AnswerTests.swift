@@ -61,9 +61,12 @@ import VFXRender
         #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking ") }, "\(strong.all)")
         let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
         #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
+        // Only one color of the picture is gray then.
+        let one = b.ok(["op": "add_effect", "clip": "c4", "effect": "selectiveColor", "preset": "black and white"])
+        #expect(one.warnings.contains { $0.contains("only the color it is set to turns gray") } && !one.all.contains("it has no colors"), "\(one.all)")
         // In a batch “undo” would take back all of it.
-        let both = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
-        #expect(both.all.contains("so its “saturation” is") && !both.all.contains("undo, then"), "\(both.all)")
+        let inside = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
+        #expect(inside.all.contains("so its “saturation” is") && !inside.all.contains("undo, then"), "\(inside.all)")
         // One telling word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
@@ -137,6 +140,12 @@ import VFXRender
         // Beside a number of its own it says nothing more, and on one that is there only that setting changes.
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "preset": "strong", "settings": ["amount": 40, "tint": "red"]])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 40)
+        for op in ["add_effect", "set_effect"] {
+            for (word, own, v) in [("heavy noise", "Noise", 12), ("black and white", "saturation", 80)] {
+                let r = b.ok(["op": .string(op), "clip": "c3", "effect": "vhs", "preset": .string(word), "settings": [own: .number(Double(v))], "called": .string(word)]), id = own.lowercased()
+                #expect(try b.clip("c3").effects.last?.params[id]?.value.number == Double(v) && r.warnings.contains { $0.contains("and “\(id)” was given beside it, so that is what counts") } && !r.all.contains("it has no colors"), "\(r.all)")
+            }
+        }
         b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "preset": "strong"])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 150 && b.clip("c2").effects[0].params["tint"] != nil)
     }
@@ -247,11 +256,15 @@ import VFXRender
     /// The same title, the same star once more: it was there twice, on top of each other.
     @Test func theSameIsNotAddedTwice() throws {
         let b = try Bench.colors()
-        for call: JSON in [["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 2, "duration": 2], ["op": "add_shape", "shape": "star", "at": 5, "duration": 1], ["op": "add_generator", "generator": "confetti", "at": 0, "duration": 2, "lane": 3]] {
+        for call: JSON in [["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 2, "duration": 2], ["op": "add_shape", "shape": "star", "at": 5, "duration": 1], ["op": "add_generator", "generator": "confetti", "at": 0, "duration": 2, "lane": 3],
+                           // (What these are given is in the keyframes of the movement, too.)
+                           ["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Shake"], ["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "scale": 120, "motion": "slow push in"], ["op": "add_shape", "shape": "heart", "at": 3, "duration": 3, "position": "0, 90", "motion": "Rise"]] {
             b.ok(call)
             let n = try (b.comp.clips.count, b.project.log.count), r = b.ok(call)
             #expect(try r.message.hasPrefix("Nothing was added: ") && b.comp.clips.count == n.0 && b.project.log.count == n.1, "\(r.all)")
         }
+        let still = b.ok(["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Rise"]), lower = b.ok(["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "position": "0, 120"])
+        #expect(!still.all.contains("in another place") && still.all.contains("says the same, at the same time") && lower.all.contains("in another place"), "\(still.all) \(lower.all)")
         // Another place, time or color is another one.
         #expect(b.ok(["op": "add_shape", "shape": "star", "at": 5, "duration": 1, "position": "top left"]).message.hasPrefix("Added "))
         #expect(b.ok(["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 6, "duration": 2]).message.hasPrefix("Added "))
@@ -305,13 +318,20 @@ import VFXRender
         b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.tower.path)]])
         let list = b.ok(["op": "list_media"]).message.split(separator: "\n").dropFirst().joined(separator: "\n")
         for (media, want) in [("m1 “beach”, m2 “street” and m3 “tower”", "m1 m2 m3"), ("m1 “beach” and m2 “street”", "m1 m2"), (list, "m1 m2 m3"), ("- m1 “beach”\n- m3 “tower”", "m1 m3"), ("m1 and m2", "m1 m2"), ("m1 m3", "m1 m3"),
-                              ("m1-m3", "m1 m2 m3"), ("m1–m2 & m3", "m1 m2 m3"), ("beach and street.mov", "m1 m2"), ("beach (m1), tower.png", "m1 m3"), ("['m2', 'm1']", "m2 m1")] {
+                              ("m1-m3", "m1 m2 m3"), ("m1–m2 & m3", "m1 m2 m3"), ("beach and street.mov", "m1 m2"), ("beach (m1), tower.png", "m1 m3"), ("['m2', 'm1']", "m2 m1"),
+                              ("m1: beach and street", "m1 m2"), ("m1 - beach.mov + tower (m3)", "m1 m3"), ("video m1 (beach), then the video m2 “street”", "m1 m2"), ("m1 “beach” / m2 “street”", "m1 m2"), ("m1 “beach” street.mov", "m1 m2"), ("- beach\n- `tower.png`", "m1 m3")] {
             let r = b.ok(["op": "add_clip", "media": .string(media)])
             #expect(try b.comp.clips.compactMap(\.media).joined(separator: " ") == want && !r.all.contains("Note"), "\(media): \(r.all)")
             b.ok(["op": "undo"])
         }
         b.no(["op": "add_clip", "media": "m1 and m9"], "There is no media “m9” in this project")
         b.no(["op": "add_clip", "media": "m1 “street”"], "There is no media “m1 “street”” in this project")
+        // The whole disk is no material, and of two paths in one text the second alone was taken.
+        for (op, arg) in [("import_media", "files"), ("add_clip", "media")] {
+            for disk in ["/", "~"] { b.no(["op": .string(op), arg: .string(disk)]) }
+            b.no(["op": .string(op), arg: "/Users/"], "“/Users/” is a folder with much more in it than the files for a video.")
+        }
+        b.no(["op": "add_clip", "media": .string("\(b.folder.path)/beach.mov or \(b.folder.path)/street.mov")], "There is no file or folder at")
         // What is no file is told.
         #expect(b.ok(["op": "add_clip", "media": "m1 “beach” (the first 2 s), m2"]).warnings.contains { $0.contains("“(the first 2 s)” behind m1 “beach”") })
         b.ok(["op": "undo"])
@@ -337,6 +357,10 @@ import VFXRender
         #expect(try add("Rome, Italy.mov, talk.mov").kinds == [.video, .video] && add("salt and pepper.png").kinds == [.image] && add("Rome, Italy and salt and pepper").kinds == [.video, .image])
         try FileManager.default.linkItem(at: Material.sunset, to: folder.appendingPathComponent("talk, more.jpg"))
         #expect(try add("talk, more.jpg").kinds == [.image])
+        let rome = try #require(b.project.media.first { $0.name == "Rome, Italy" }).id
+        #expect(try add("\(rome): Rome, Italy and salt and pepper.png").kinds == [.video, .image] && add("salt and pepper + Rome, Italy (\(rome)), talk.wav").kinds == [.image, .video, .audio])
+        // Its id and the name of another can mean either of them.
+        b.no(["op": "add_clip", "media": .string("m1 talk, more.jpg")], "The file “more.jpg” isn't in this project yet")
         let all = b.ok(["op": "import_media", "files": .string("\(path("Rome, Italy.mov")), \(path("salt and pepper.png"))")])
         #expect(all.message.contains("Nothing new") && all.warnings.isEmpty, "\(all.all)")
         b.no(["op": "import_media", "files": .string("/nowhere/Venice, Italy.mov, \(path("none.mov"))")], "There is no file or folder at /nowhere/Venice, Italy.mov.")
@@ -476,6 +500,26 @@ import VFXRender
         // An id that isn't all of the name doesn't stand for it.
         #expect(b.ok(["op": "list_projects"]).message.contains("\(ids[2]) “C++” ") && b.no(["op": "read_project", "project": "Paris"], "Projects: ").message.contains("\(ids[2]) (“C++”)"))
         for (name, i) in [("???", 1), ("c++", 2), ("c", 3), ("rome", 4)] { #expect(b.ok(["op": "create_project", "name": .string(name)]).project == ids[i], "\(name)") }
+    }
+
+    /// What was said already is answered as nothing new: a place in percent, a switch, a preset, a mask of an effect.
+    @Test func whatIsSoAlready() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "glow"])
+        b.ok(["op": "add_mask", "clip": "c2", "shape": "ellipse"])
+        for call: JSON in [["op": "set", "clip": "c6", "set": ["position": "50%, 80%"]], ["op": "set_effect", "clip": "c2", "effect": "glow", "enabled": true], ["op": "set_effect", "clip": "c2", "effect": "glow", "preset": "Dreamy"],
+                           ["op": "set_effect", "clip": "c2", "effect": "glow", "mask": .string(try b.clip("c2").masks[0].id)], ["op": "set_effect", "clip": "c2", "effect": "glow", "enabled": false]] {
+            b.ok(call)
+            let n = try b.project.log.count, r = b.ok(call)
+            #expect(try r.message.hasPrefix("Nothing to change: ") && b.project.log.count == n, "\(call.string()) \(r.all)")
+        }
+        #expect(b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "enabled": true]).message.hasSuffix(": on."))
+        // Of all clips those are meant that can have it, the second time as well.
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip
+        b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
+        let again = b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
+        #expect(again.message.hasPrefix("Nothing to change: ") && !again.message.contains(song), "\(again.all)")
+        b.no(["op": "set", "clip": "c2, \(song)", "set": ["opacity": 80]], "\(song) “song” is an audio clip and has no “opacity”")
     }
 
     /// “It is like that already” was the answer to a call that didn't say like what.
@@ -624,11 +668,12 @@ import VFXRender
     @Test func howLargeAFileIs() throws {
         let wide = Comp(id: "a", name: "a", width: 1920, height: 1080, fps: 30), tall = Comp(id: "b", name: "b", width: 1080, height: 1920, fps: 30), old = Comp(id: "c", name: "c", width: 640, height: 480, fps: 30)
         for (s, c, w, h) in [("1080", wide, 1920, 1080), ("720", wide, 1280, 720), ("900", wide, 900, 506), ("0.5", wide, 960, 540), ("1080", tall, 1080, 1920), ("1920", tall, 1080, 1920), ("720p", tall, 720, 1280), ("2x", old, 1280, 960), ("4:3", old, 640, 480), ("classic", old, 640, 480),
-                             ("1920x1080 landscape", wide, 1920, 1080), ("4k 16:9", wide, 3840, 2160)] as [(String, Comp, Int, Int)] {
+                             ("1920x1080 landscape", wide, 1920, 1080), ("4k 16:9", wide, 3840, 2160), ("hd 1280x720", wide, 1280, 720), ("1280:720", wide, 1280, 720), ("960 px wide", wide, 960, 540), ("720 pixels", wide, 1280, 720), ("360", tall, 360, 640), ("original size", old, 640, 480),
+                             ("1080p (Full HD)", tall, 1080, 1920), ("HD 720p", tall, 720, 1280), ("1080p, high quality", tall, 1080, 1920), ("1080p 30 fps", tall, 1080, 1920), ("4K Ultra HD", tall, 2160, 3840), ("9:16 1080p", tall, 1080, 1920), ("720p portrait", tall, 720, 1280), ("16:9 720p", wide, 1280, 720)] as [(String, Comp, Int, Int)] {
             let r = try Output.size(s, c)
             #expect(r.w == w && r.h == h, "\(s) of \(c.width)×\(c.height): \(r)")
         }
-        for s in ["50", "20", "8mbps", "20mbps"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
+        for s in ["50", "20", "8mbps", "20mbps", "1080x", "3%"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
         let b = try Bench.colors(), u = b.folder.appendingPathComponent("a.mp4")
         let r = b.ok(["op": "export_video", "file": .string("\"\(b.folder.path)/a.avi\""), "format": "video/mp4", "size": "20MB", "quality": "best", "to": 0.2])
         #expect(r.warnings == ["“20MB” says how large the file may be, so it was read as \"max_mb\": 20.", "The file ends in .mp4 instead of .avi, to fit what is in it."], "\(r.all)")
@@ -637,6 +682,12 @@ import VFXRender
         b.no(["op": "export_video", "file": .string(u.path), "max_mb": "1 KB"], "don't fit into a file")
         b.no(["op": "export_video", "size": 50], #"For 50% of the frame: export_video {"project": "trip", "size": "50%"}. For a file of 50 MB: export_video {"project": "trip", "max_mb": 50}."#)
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "quality": 180, "to": 0.2, "overwrite": true]).warnings == ["“180” was read as 180 pixels wide, which is 180×102 here."])
+        // Of two things that are said in one text none gets lost.
+        let both = b.ok(["op": "export_video", "file": .string(u.path), "size": "720p60 (max 20 MB)", "to": 0.2, "overwrite": true]).warnings
+        #expect(both == ["“720p60 (max 20 MB)” was read as \"size\": \"720p60\" and \"max_mb\": 20.", "“720p60” was read as “720p” with 60 frames per second."], "\(both)")
+        #expect(try MediaProbe.inspect(u).width == 1280 && MediaProbe.inspect(u).fps == 60)
+        b.no(["op": "export_video", "size": "9:16 1080p"], #"For 1080p in the shape it has: export_video {"project": "trip", "size": "1080p"}. For the other shape change the project first: update_project {"project": "trip", "format": "1080x1920"}."#)
+        b.no(["op": "export_video", "size": 2], #"For 2 times the size of the frame: export_video {"project": "trip", "size": "2x"}. For a file of 2 MB: export_video {"project": "trip", "max_mb": 2}."#)
         // What is said beside a shape counts as well.
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "format": "landscape", "quality": "small", "max_mb": 3, "to": 0.2, "overwrite": true]).warnings.isEmpty)
     }

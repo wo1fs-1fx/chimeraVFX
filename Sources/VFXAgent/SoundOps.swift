@@ -85,8 +85,9 @@ enum Loud {
             for k in lifted { level[k.id] = mixer.measure(p, comp: c.id, clip: k.id).raw }
         }
         let faint = clips.contains { level[$0.id] != nil && lacks($0) <= 6 } ? clips.filter { lacks($0) > 6 } : []
-        let done: [(clip: Clip, from: Double, to: Double)] = try call.edit { p in
-            var done: [(clip: Clip, from: Double, to: Double)] = []
+        let (done, same): ([(clip: Clip, from: Double, to: Double)], [Clip]) = try call.edit { p in
+            var done: [(clip: Clip, from: Double, to: Double)] = [], same: [Clip] = []
+            let was = p
             keep(spoken, &p)
             lift(&p)
             for k in clips where !faint.contains(where: { $0.id == k.id }) {
@@ -97,20 +98,34 @@ enum Loud {
                 func scaled(_ x: Value) -> Value { let y = x.number * g; return .number(y > 20 ? y.rounded() : (y * 10).rounded() / 10) }
                 v.value = scaled(v.value)
                 for i in v.keys.indices { v.keys[i].v = scaled(v.keys[i].v) }
+                if v == now.prop("volume"), !lifted.contains(where: { $0.id == k.id }) { same.append(k); continue }
                 Edits.change(k.id, c.id, in: &p) { $0.props["volume"] = v; done.append((k, loudest(now), loudest($0))) }
             }
-            return (done, done.count == 1 ? "Match the loudness" : "Match the loudness of \(done.count) clips")
+            if done.isEmpty { p = was }
+            return ((done, same), done.count == 1 ? "Match the loudness" : "Match the loudness of \(done.count) clips")
         }
-        guard !done.isEmpty else { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "is" : "are") silent.") }
-        let short = done.map(\.clip).filter { lacks($0) > 1 }, mute = clips.filter { level[$0.id] == nil }
+        guard !done.isEmpty || !same.isEmpty else {
+            guard let k = clips.first(where: { level[$0.id] != nil }) else { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "is" : "are") silent.") }
+            throw CommandError("Nothing was changed: the volume of \(k.label) follows an expression. To take that off: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "volume"])).")
+        }
+        let short = (done.map(\.clip) + same).filter { lacks($0) > 1 }, mute = clips.filter { level[$0.id] == nil }
         if !lifted.isEmpty { call.warn("\(Finder.some(lifted)) \(lifted.count == 1 ? "was" : "were") recorded so faintly that the effect voiceBoost was added to lift \(lifted.count == 1 ? "it" : "them").") }
-        if !short.isEmpty { call.warn("\(Finder.some(short)) \(short.count == 1 ? "is" : "are") still \(Set(short.map { Int(lacks($0).rounded()) }).sorted().map(String.init).joined(separator: " to ")) dB softer than that, as 400 % is the most.") }
+        // (Where all of it is as loud as it can be, the sentence itself says so.)
+        let even = same.filter { lacks($0) <= 1 }, by = Set(short.map { Int(lacks($0).rounded()) }).sorted().map(String.init).joined(separator: " to ") + " dB softer than"
+        if !short.isEmpty, !done.isEmpty || !even.isEmpty { call.warn("\(Finder.some(short)) \(short.count == 1 ? "is" : "are") still \(by) that, as 400 % is the most.") }
+        if !done.isEmpty, !even.isEmpty { call.warn("\(Finder.some(even)) \(even.count == 1 ? "was" : "were") that loud already.") }
         if !left.isEmpty { call.warn("\(Finder.some(left)) stayed as \(left.count == 1 ? "it was: it plays" : "they were: they play") behind the others.\(left.contains { rank[$0.id] == 1 } ? " duck_music makes room for a voice." : "") To change \(left.count == 1 ? "it" : "them"), name \(left.count == 1 ? "it" : "them") alone in “clip”.") }
         if !faint.isEmpty { call.warn("\(Finder.some(faint)) \(faint.count == 1 ? "is" : "are") too faint for that, even at 400 %, and stayed as \(faint.count == 1 ? "it was" : "they were").") }
         if !mute.isEmpty { call.warn("\(Finder.some(mute)) \(mute.count == 1 ? "is" : "are") silent.") }
         func ids(_ l: [Clip]) -> JSON { .array(l.map { .string($0.id) }) }
         let goal = target == Loudness.usual ? "videos on the web play (\(target.short) LUFS)" : "\(target.short) LUFS"
-        return CommandResult("\(done.count == 1 ? "\(done[0].clip.label) is" : "\(done.count) clips are") \(short.count == done.count ? "nearly " : "")as loud as \(goal) now: \(done.prefix(12).map { "\($0.clip.id) volume \($0.from.short) → \($0.to.short) %" }.joined(separator: ", "))\(done.count > 12 ? "…" : "").",
+        if done.isEmpty {
+            let what = even.isEmpty ? "\(Finder.some(same)) \(same.count == 1 ? "has" : "have") a volume of 400 % already, which is the most, and \(same.count == 1 ? "is" : "are") still \(by) \(goal)." : "\(Finder.some(even)) \(even.count == 1 ? "is" : "are") as loud as \(goal) already."
+            return CommandResult("Nothing to change: \(what)", data: ["clips": .array([]), "lifted": .array([]), "short": ids(short), "left": ids(left), "faint": ids(faint)])
+        }
+        // (What is far from it isn't “nearly”.)
+        let low = done.map { lacks($0.clip) }.filter { $0 > 1 }, how = low.count < done.count ? "as loud as \(goal) now" : low.max() ?? 0 > 3 ? "louder now, but not as loud as \(goal)" : "nearly as loud as \(goal) now"
+        return CommandResult("\(done.count == 1 ? "\(done[0].clip.label) is" : "\(done.count) clips are") \(how): \(done.prefix(12).map { "\($0.clip.id) volume \($0.from.short) → \($0.to.short) %" }.joined(separator: ", "))\(done.count > 12 ? "…" : "").",
                              data: ["clips": .array(done.map { ["clip": .string($0.clip.id), "was_lufs": .number(((level[$0.clip.id] ?? 0) * 10).rounded() / 10), "volume": .number($0.to.rounded())] }),
                                     "lifted": ids(lifted), "short": ids(short), "left": ids(left), "faint": ids(faint)])
     }

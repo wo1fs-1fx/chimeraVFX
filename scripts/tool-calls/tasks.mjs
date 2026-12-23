@@ -246,7 +246,8 @@ export default ({ clips }) => {
       async look(x) {
         const p = named(x.home, 'orchard'), [a, b] = ['coast', 'zebra25'].map(n => { const c = shots(p).find(c => source(p, c) === n); return c ? effects(p, c) : [] })
         // Whatever makes the looks and the crossfade was asked for. Where the two pictures overlap for it, the second one and the end come up to a second earlier.
-        const earlier = Math.min(1, Math.max(0, 10 - last(clipsOf(p)))), when = t => t < 5.4 ? t : t > 6.1 ? t + earlier : null
+        // (For that each of them can be cut by half a second, and not more.)
+        const cut = shots(p).find(c => source(p, c) === 'zebra25')?.in ?? 0, earlier = cut > 0.55 ? 0 : Math.min(1, Math.max(0, 10 - last(clipsOf(p)))), when = t => t < 5.4 ? t : t > 6.1 ? t + earlier : null
         const what = beside(x, { when, free: { coast: /^(effect|transitionOut)/, zebra25: /^(effect|transitionIn)/ } })
         return { ...what, l: shots(p), a: a.map(e => e.type), b: b.map(e => e.type), errors: Math.max(...b.filter(e => e.type === 'vhs').map(e => number(e.params?.tracking) ?? 25)), fades: await crossfades(x, p, 15) }
       },

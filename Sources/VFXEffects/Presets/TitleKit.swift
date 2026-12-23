@@ -286,6 +286,7 @@ struct Board {
 
     /// Splits a text into at most this many parts of about the same length, without cutting words. Typed line breaks count when they fit.
     static func parts(_ text: String, _ most: Int) -> [String] {
+        if text.count > 1, text.hasSuffix(TitleUse.nothing) { return [String(text.dropLast())] }
         let typed = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if typed.count > 1, typed.count <= most { return typed }
         let words = Letter.words(in: text)
