@@ -162,23 +162,31 @@ public final class MCPServer: @unchecked Sendable {
         if forgot, let p = echo.project { command["project"] = .string(p) }
         if let op { command = echo.patient(op, command) }
         // (Not in a batch: that is one step, and has its own order.)
-        let undone = op.map { echo.forgotUndo($0, command) } ?? false && takeBack("Trim", command["project"] ?? .str(echo.project), who)
+        let undone = op.flatMap { echo.forgotUndo($0, command) }.map { takeBack("Trim", .string($0), who) } ?? false
         let told = Late<(at: Date, k: Double)>()
         told.value = (.distantPast, -1)
-        var r = run(.object(command), who) { [self] k, text in
+        func send() -> CommandResult { run(.object(command), who) { [self] k, text in
             guard let token, token != .null else { return }
             // Not more than a few a second, and only forwards.
             lock.lock()
             let last = told.value ?? (.distantPast, -1), now = Date(), go = k > last.k && (now.timeIntervalSince(last.at) > 0.3 || k >= 1)
             if go { told.value = (now, k) }
             lock.unlock()
-            if go { send(["jsonrpc": "2.0", "method": "notifications/progress", "params": ["progressToken": token, "progress": .number((k * 1000).rounded() / 1000), "total": 1, "message": .string(text)]]) }
+            if go { self.send(["jsonrpc": "2.0", "method": "notifications/progress", "params": ["progressToken": token, "progress": .number((k * 1000).rounded() / 1000), "total": 1, "message": .string(text)]]) }
+        } }
+        var r = send()
+        // A name that several projects have means the one this conversation was about last.
+        if !r.ok, let ids = r.data["projects"]?.strings, let p = echo.last(of: ids), let word = Missing.named(in: command), let k = command.first(where: { $0.value.text == word && Missing.project(in: [$0.key: $0.value]) })?.key {
+            command[k] = .string(p)
+            r = send()
+            // (Once. After that it is what the name means here.)
+            if echo.names[word] != p { r.warnings.insert("“\(word)” was taken as \(p), the one you worked on last. \(Read.list(ids.filter { $0 != p })) \(ids.count == 2 ? "is" : "are") called that too.", at: 0) }
         }
         if let op {
-            r = echo.hear(op, command, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
+            r = echo.hear(op, args, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
             r.message = echo.home(r.message)
             if undone { r.warnings.insert("The trim before was taken back first: it had kept only this part.", at: 0) }
-            if forgot, !echo.told, r.ok, op.use == .changes, let p = command["project"]?.text { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
+            if forgot, !echo.told, r.ok, op.use == .changes, let p = r.project { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
         }
         return MCPServer.content(r)
     }

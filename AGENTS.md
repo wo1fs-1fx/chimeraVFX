@@ -80,12 +80,13 @@ print(reply["message"], reply["data"]["clip"])
 
 ```json
 {"ok": true, "message": "Added c2 “forum” at 0:00.00–0:04.00 on the main lane. The timeline is 0:04.00 long.",
- "project": "trip-to-rome", "data": {"clip": "c2", "clips": ["c2"], "media": "m1", "start": 0, "end": 4, "lane": 0}, "warnings": []}
+ "project": "trip-to-rome", "data": {"clip": "c2", "clips": ["c2"], "media": "m1", "start": 0, "end": 4, "lane": 0}, "warnings": [], "changed": true}
 ```
 
 `message` is written to be read: it names what was made or changed, and an error (`"ok": false`) says what to do instead
 (`There is no effect “glwo”. Did you mean “Glow”?`). `warnings` tell what was ignored or looks wrong. `data` has the same ids and
-numbers for programs. Over MCP the message and the warnings are the text of the result.
+numbers for programs, and `changed` says whether a project is another way now than before. Over MCP the message and the warnings are
+the text of the result.
 
 ## Making videos with chimeraVFX
 

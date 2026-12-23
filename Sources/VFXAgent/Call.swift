@@ -23,6 +23,10 @@ final class Call {
     /// The project as it was named, and the one that turned out to be.
     private var ref: String?
     private(set) var found: ID?
+    /// Whether a project is another way now than before it. (The words of an answer can be the same both times.)
+    var didChange = false
+    /// Takes back all notes but the first ones: what they are about didn't come to be.
+    func unsay(after n: Int) { warnings = Array(warnings.prefix(n)) }
 
     init(_ op: Op, _ command: [String: JSON], engine: CommandEngine, who: String, draft: Draft? = nil, copies: Copies? = nil, progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) throws {
         self.op = op; self.engine = engine; self.who = who; self.draft = draft; self.progress = progress
@@ -343,12 +347,15 @@ final class Call {
     /// It can run again when someone else changed the project at the same time, so it must work from what it is given.
     func edit<R>(_ change: (inout Project) throws -> (R, String)) throws -> R {
         let id = try projectID()
+        var isOther = false
+        defer { didChange = didChange || isOther }
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
+            isOther = !p.isSaved(as: old)
             edited = p
             // (A batch looks at the end: what is missing may still come.)
             if draft == nil { Effects.waiting(p, since: old).forEach { warn($0.item(p).line) } }
@@ -397,7 +404,8 @@ struct Detour: Error, CustomStringConvertible {
 
 /// The changes of a batch, made on copies of the projects and kept all at once.
 final class Draft {
-    private struct Entry { let base: Project?; var now: Project; var what: [String] = [] }
+    /// `empty` is a new one as it was made.
+    private struct Entry { let base: Project?; var now: Project; var what: [String] = []; var empty: Project? }
     private var entries: [ID: Entry] = [:]
     private var made: [ID] = []
     /// Things that can't be taken back (exports), for after the changes are safe. They say what went wrong with them.
@@ -452,7 +460,11 @@ final class Draft {
     var new: [Project] { made.compactMap { entries[$0]?.now } }
     func isNew(_ id: ID?) -> Bool { id.map(made.contains) ?? false }
 
-    func add(_ p: Project) { entries[p.id] = Entry(base: nil, now: p); made.append(p.id) }
+    func add(_ p: Project) { entries[p.id] = Entry(base: nil, now: p, empty: p); made.append(p.id) }
+
+    /// Whether it makes or changes a project, and whether undo finds something to take back then.
+    var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
+    var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
 
     func project(_ id: ID, _ host: CommandHost) throws -> Project {
         if let e = entries[id] { return e.now }
@@ -478,22 +490,26 @@ final class Draft {
         for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
-            guard let base = e.base else {
-                // (Someone else may have made one by that name in the meantime.)
-                do { try host.create(e.now, who: who) } catch is ProjectExists where kept.isEmpty { throw Stale() }
-                kept.append(id)
-                continue
-            }
             let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
-            do {
+            func save(over base: Project?) throws {
                 try host.edit(id, who: who) { p in
-                    guard p.same(as: base) else { throw Stale() }
+                    if let base, !p.same(as: base) { throw Stale() }
                     let old = p
                     p = e.now
                     (p.log, p.modified, p.counter) = (old.log, old.modified, max(old.counter, p.counter))
                     return ((), label)
                 }
-            } catch is Stale where !kept.isEmpty {
+            }
+            guard let base = e.base else {
+                // First as it was made: what the other steps did to it is a change, which undo takes back.
+                let empty = e.empty ?? e.now
+                // (Someone else may have made one by that name in the meantime.)
+                do { try host.create(empty, who: who) } catch is ProjectExists where kept.isEmpty { throw Stale() }
+                do { if !e.now.same(as: empty) { try save(over: nil) } } catch { _ = try? host.remove(id, who: who); throw error }
+                kept.append(id)
+                continue
+            }
+            do { try save(over: base) } catch is Stale where !kept.isEmpty {
                 throw CommandError("“\(id)” was changed by someone else at the same moment, so its part of the batch wasn't kept. The changes to \(Read.list(kept)) were.")
             }
             kept.append(id)
