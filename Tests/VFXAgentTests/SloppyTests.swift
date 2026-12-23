@@ -452,6 +452,13 @@ import VFXCore
         // A look that was guessed is said to be one.
         #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "black_white"]).warnings.contains { $0.contains("so “Silver” was taken") })
         #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "silver"]).warnings.allSatisfy { !$0.contains("was taken") })
+        // What nobody has named yet is searched for, and the lists begin with what is usually meant.
+        let w = b.ok(["op": "apply_look", "clip": "c1", "look": "warm vintage"])
+        #expect(w.warnings.contains { $0.contains("There is no look called “warm vintage”, so “Attic Reel” was taken") }, "\(w.warnings)")
+        b.no(["op": "apply_look", "clip": "c1", "look": "blorp shine"], "There is no look called “blorp shine”", "Golden Reel")
+        for (list, word, name) in [("list_looks", "noir", "Hard Shadow"), ("list_looks", "warm vintage", "Attic Reel"), ("list_titles", "lyrics", "Karaoke"), ("list_stacks", "home video", Words.stack("home video")?.name ?? "?")] {
+            #expect(b.ok(["op": .string(list), "query": .string(word)]).data["results"]?.strings?.first == name, "\(list) \(word)")
+        }
         // Those that are named one by one all get it, texts as well.
         b.ok(["op": "apply_look", "clip": "c1, c4, c3", "grain": 30])
         #expect(try ["c1", "c3", "c4"].allSatisfy { try b.clip($0).effects.contains { $0.type == "chimeraFX" } })

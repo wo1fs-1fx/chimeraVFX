@@ -742,20 +742,20 @@ public enum Effects {
             return (c.json, c.name)
         }
         let word = u.text ?? ""
-        if LookStore.shared.find(word) == nil, Words.look(word) == nil {
+        if LookStore.shared.find(word) == nil, Words.look(word) == nil, Library.looks(fitting: word).isEmpty {
             let other = Words.elsewhere(word, except: "apply_look")
             if !other.isEmpty { throw CommandError("There is no look called “\(word)”.\(other)") }
         }
-        let l = try Words.look(word) ?? LookStore.shared.get(word), k = Easing.key(word)
+        let fit = Library.looks(fitting: word), l = try Words.look(word) ?? LookStore.shared.find(word) ?? fit.first ?? LookStore.shared.get(word), k = Easing.key(word)
         if ![Easing.key(l.name), Easing.key(l.id), Easing.key(l.name) + "look"].contains(k), !word.contains("/") {
-            let others = LookStore.shared.all.filter { $0.category == l.category && $0.id != l.id }.prefix(5).map(\.name)
-            call.warn("There is no look called “\(word)”, so “\(l.name)” was taken.\(others.isEmpty ? "" : " Others in \(l.category): \(others.joined(separator: ", ")).")")
+            let others = (fit.count > 1 ? fit : LookStore.shared.all.filter { $0.category == l.category }).filter { $0.id != l.id }.prefix(5).map(\.name)
+            call.warn("There is no look called “\(word)”, so “\(l.name)” was taken.\(others.isEmpty ? "" : " Others like it: \(others.joined(separator: ", ")).")")
         }
         return (l.json, l.name)
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        if let n = call["look"]?.text, !n.hasPrefix("{"), !n.contains("."), LookStore.shared.find(n) == nil, Words.look(n) == nil {
+        if let n = call["look"]?.text, !n.hasPrefix("{"), !n.contains("."), LookStore.shared.find(n) == nil, Words.look(n) == nil, Library.looks(fitting: n).isEmpty {
             if amounts.contains(where: call.has) { call.forget("look"); call.warn("There is no look called “\(n)”, so it was made from your values.") } else if let x = call.detour("look", n) { throw x }
         }
         let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")

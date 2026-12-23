@@ -213,7 +213,8 @@ enum Library {
     // MARK: Ready-made things
 
     /// Items whose words fit a query. A group's name shows the group. Without a query there are only names, by group, when there are many.
-    private static func pick<T>(_ call: Call, _ all: [T], _ what: String, group: (T) -> [String], name: (T) -> String, words: (T) -> SearchText, line: (T) -> String) throws -> CommandResult {
+    /// `usual`: the name of what is meant by words like "noir" or "lyrics", which stand nowhere in its description. It goes first.
+    private static func pick<T>(_ call: Call, _ all: [T], _ what: String, group: (T) -> [String], name: (T) -> String, words: (T) -> SearchText, usual: (String) -> String? = { _ in nil }, line: (T) -> String) throws -> CommandResult {
         if all.isEmpty { return CommandResult("There are no \(what)s in this version.", data: ["results": []]) }
         let q = try call.text("query") ?? "", k = Easing.key(q)
         if k.isEmpty, all.count > 12, group(all[0]).last != nil {
@@ -226,6 +227,7 @@ enum Library {
             let found = SearchText.ranked(all.map { ($0, words($0)) }, SearchWords(q)), best = found.first?.fit.score ?? 0
             // What only mentions one of the words somewhere is left out.
             hits = found.filter { $0.fit.score * 3 >= best }.map(\.item)
+            if let n = usual(q), let x = all.first(where: { name($0) == n }) { hits = [x] + hits.filter { name($0) != n } }
         }
         if hits.isEmpty { return CommandResult("No \(what) fits “\(q)”. These are all: \(all.map(name).joined(separator: ", ")).", data: ["results": []]) }
         return CommandResult("\(Read.count(hits.count, what)):\n" + hits.map(line).joined(separator: "\n"), data: ["results": .list(hits.map(name))])
@@ -237,20 +239,28 @@ enum Library {
     }
 
     static func titles(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.titles, "title", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) },
+        try pick(call, PresetRegistry.shared.titles, "title", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) }, usual: { Words.title($0)?.name },
                  line: { "\($0.name) (\($0.group.name), \($0.duration.short) s; texts: \($0.fields.map { "\($0.name)" }.joined(separator: ", "))): \($0.about)" })
     }
 
     static func stacks(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.stacks, "stack", group: { CustomStacks.isMine($0.id) ? ["mine", "saved"] : [] }, name: \.name, words: { SearchText($0) }, line: { s in
+        try pick(call, PresetRegistry.shared.stacks, "stack", group: { CustomStacks.isMine($0.id) ? ["mine", "saved"] : [] }, name: \.name, words: { SearchText($0) }, usual: { Words.stack($0)?.name }, line: { s in
             let parts = s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + ")
             return CustomStacks.isMine(s.id) ? "\(s.name) (\(parts)), saved by the user" : "\(s.name) (\(parts)): \(s.about)"
         })
     }
 
     static func looks(_ call: Call) throws -> CommandResult {
-        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: { SearchText($0.name, id: $0.id, about: $0.about, groups: [$0.category]) },
+        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: text, usual: { Words.look($0)?.name },
                  line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \($0.about.isEmpty ? "" : $0.about + " ")\(ChimeraFX.describe($0))" })
+    }
+
+    private static func text(_ l: Look) -> SearchText { SearchText(l.name, id: l.id, about: l.about, groups: [l.category]) }
+
+    /// The look that all of these words fit, like "warm vintage", and others that fit as well.
+    static func looks(fitting words: String) -> [Look] {
+        let q = SearchWords(words)
+        return q.isEmpty ? [] : SearchText.ranked(LookStore.shared.all.map { ($0, text($0)) }, q).filter { $0.fit.found == q.count }.map(\.item)
     }
 
     static func easings() -> CommandResult {

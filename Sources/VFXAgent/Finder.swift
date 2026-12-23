@@ -217,7 +217,11 @@ final class Finder {
         if word.range(of: #"^\s*(clip)?[\s_#-]*\d+\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(word.filter(\.isNumber)), let c = try byID("c\(n)") { return ([c], false) }
         // "e4" is an effect: the clip it is on. It can't be meant when clips are deleted.
         if word.range(of: #"^e\d+$"#, options: .regularExpression) != nil, let c = clips.first(where: { k in k.effects.contains { $0.id == word } }), let e = c.effects.first(where: { $0.id == word }) {
-            if call.op.name == "delete_clips" { throw CommandError("\(word) is no clip but the effect \(Show.named(e, c)) on \(c.label). To take it off: \(Show.call("remove_effect", ["clip": .string(c.id), "effect": .string(word)])).") }
+            if call.op.name == "delete_clips" {
+                // (A moving picture without its generator is nothing.)
+                let all = EffectRegistry.shared[e.type]?.kind == .generator && c.kind == .solid
+                throw CommandError("\(word) is no clip but the effect “\(c.called(e))” on \(c.label). \(all ? "For the clip itself: \(Show.call("delete_clips", ["clip": .string(c.id)]))" : "To take it off: \(Show.call("remove_effect", ["clip": .string(c.id), "effect": .string(word)]))").")
+            }
             call.warn("\(word) is no clip but the effect “\(c.called(e))” on \(c.label), so that clip was taken.")
             return ([c], false)
         }
