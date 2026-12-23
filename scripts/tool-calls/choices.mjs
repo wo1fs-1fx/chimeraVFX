@@ -141,12 +141,12 @@ const requests = [
     now => now.one('zebra25') && line(now.one('zebra25')) === 'zebra25 86-90' && !now.one('zebra25').fit && now.same('zebra25')),
 
   // Quotes, an apostrophe, line breaks, other alphabets and an emoji have to arrive as they were typed.
-  one('quotes', 'Write this on the video, exactly as it stands here: "Don\'t stop," she said.', ['add_text', 'add_title'],
-    now => now.shows(`"Don't stop," she said.`)),
+  one('quotes', 'Write this on the video, exactly as it stands here: It\'s "now or never"!', ['add_text', 'add_title', 'add_captions'],
+    now => now.shows(`It's "now or never"!`)),
   one('lines', 'Put this on the video as one text with three lines:\nMilk\nEggs\nBread', ['add_text'],
     now => now.shows('Milk\nEggs\nBread')),
-  one('letters', 'Write this on the video: Olá, Привет, 東京 🎉', ['add_text', 'add_title'],
-    now => now.shows('Olá, Привет, 東京 🎉')),
+  one('letters', 'Write this on the video: Привет, 東京! 🎉', ['add_text', 'add_title', 'add_captions'],
+    now => now.shows('Привет, 東京! 🎉')),
 
   // Other languages. The clips keep their English names.
   one('german', 'Mach die Wolken schwarz-weiß.', ['apply_look', 'add_effect', 'style'],

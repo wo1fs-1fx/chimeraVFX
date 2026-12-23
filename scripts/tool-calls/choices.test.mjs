@@ -71,16 +71,16 @@ const answers = {
     wrong: [['add_clip', { media: 'm10', speed: 0.5, volume: 50, fit: 'fill' }], ['add_clip', { media: 'm10', at: '0' }], ['add_clip', { media: 'm10', motion: 'slow zoom in' }]],
   },
   quotes: {
-    right: [['add_text', { text: '"Don\'t stop," she said.' }], ['add_title', { texts: ['“Don’t stop,” she said.'] }]],
-    wrong: [['add_text', { text: 'Don\'t stop, she said.' }], ['add_text', { text: '\\"Don\\\'t stop,\\" she said.' }], ['add_text', { text: '"Dont stop," she said.' }]],
+    right: [['add_text', { text: 'It\'s "now or never"!' }], ['add_title', { texts: ['It’s “now or never”!'] }]],
+    wrong: [['add_text', { text: 'It\'s now or never!' }], ['add_text', { text: 'It\\\'s \\"now or never\\"!' }], ['add_text', { text: 'Its "now or never"!' }]],
   },
   lines: {
     right: [['add_text', { text: 'Milk\nEggs\nBread' }], ['add_text', { text: 'Milk\\nEggs\\nBread' }]],
     wrong: [['add_text', { text: 'Milk Eggs Bread' }], [['add_text', { text: 'Milk' }], ['add_text', { text: 'Eggs' }], ['add_text', { text: 'Bread' }]], ['add_text', { text: 'Milk, Eggs, Bread' }]],
   },
   letters: {
-    right: [['add_text', { text: 'Olá, Привет, 東京 🎉' }], ['add_title', { texts: ['Olá, Привет, 東京 🎉'] }]],
-    wrong: [['add_text', { text: 'Ola, Privet, Tokyo' }], ['add_text', { text: 'Olá, Привет, 東京' }], ['add_text', { text: 'Olá, Привет, 東京 \\ud83c\\udf89' }]],
+    right: [['add_text', { text: 'Привет, 東京! 🎉' }], ['add_title', { texts: ['Привет, 東京! 🎉'] }]],
+    wrong: [['add_text', { text: 'Privet, Tokyo!' }], ['add_text', { text: 'Привет, 東京!' }], ['add_text', { text: 'Привет, 東京! \\ud83c\\udf89' }]],
   },
   german: {
     right: [['apply_look', { clip: 'c3', black_white: true }], ['add_effect', { clip: 'Clouds', effect: 'blackWhite' }]],
