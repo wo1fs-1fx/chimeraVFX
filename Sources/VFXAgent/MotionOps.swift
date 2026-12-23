@@ -120,6 +120,12 @@ enum Motion {
         return s
     }
 
+    /// “transparency” is opacity the other way round: at 100 nothing is seen.
+    private static func seen(_ j: JSON, _ name: String, _ s: Slot) -> JSON {
+        guard s.spec.id == "opacity", Easing.key(name).hasSuffix("transparency"), let n = Read.number(j), n.unit.isEmpty || n.unit == "%", (0...100).contains(n.value) else { return j }
+        return .string("\((100 - (n.unit.isEmpty && n.value <= 1 ? n.value * 100 : n.value)).tidy.short)%")
+    }
+
     private static func now(_ s: Slot, _ k: Clip, at t: Double) -> Value { let q = s.prop(k); return q.keyed(at: t, path: q.followsPath(s.spec)) }
 
     // MARK: animate
@@ -321,7 +327,7 @@ enum Motion {
         let loud = [start, goal].compactMap { $0 } + (call["keyframes"].flatMap { try? points($0, name, all: alone, note: { _ in }) } ?? []).map(\.value)
         let decibels = s.spec.id == "volume" && s.owner == .clip && loud.contains { Read.number($0).map { $0.unit == "db" || $0.unit.isEmpty && $0.value < 0 } ?? false }
         func unit(_ j: JSON) -> JSON { decibels ? Read.number(j).flatMap { $0.unit.isEmpty && (0...24).contains($0.value) ? .string("\($0.value.tidy.short)dB") : nil } ?? j : j }
-        func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(unit(j), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
+        func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(unit(seen(j, name, s)), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
         // (One keyframe moves nothing: with a start and a goal besides it, those are meant.)
         if let j = call["keyframes"], case var given = try points(j, name, all: alone, note: call.warn), given.count > 1 || start == nil || goal == nil {
@@ -478,7 +484,7 @@ enum Motion {
                     if let r = r.first(where: { $0.clip == k.id }) { said += r.changes; call.warn("“\(x.name)” can't be animated, so it was set for the whole clip.") }
                     continue
                 }
-                let old = Motion.now(s, now, at: t), v = s.merged(try Read.value(x.value, s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old)
+                let old = Motion.now(s, now, at: t), v = s.merged(try Read.value(seen(x.value, x.name, s), s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old)
                 var q = s.prop(now)
                 let path = q.followsPath(s.spec), fresh = q.keys.isEmpty && t > 0.001
                 if fresh { q.setKey(0, q.value, path: path) }
