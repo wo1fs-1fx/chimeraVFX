@@ -185,7 +185,7 @@ extension Op {
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }
             if let n = Show.next(p) { text += "\n\(n)" }
             let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), missing = p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }
-            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "lacks": .array(Contents.lacks(p).map { ["what": .string($0.what), "call": .string($0.call)] }), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
+            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "lacks": .array(Contents.lacks(p).map { ["what": .string($0.what), "call": .string($0.call)] }), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "authors": .list(p.log.suffix(30).map(\.who)), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
         },
         Op("update_project", .projects, .changes, "Changes a project: frame size, name, frame rate, background…", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), Arg("format", .text, "vertical, landscape, square, or a size like 1080x1920", aliases: format.aliases), width, height,
