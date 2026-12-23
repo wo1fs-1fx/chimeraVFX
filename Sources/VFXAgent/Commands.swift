@@ -99,7 +99,7 @@ public final class CommandEngine: @unchecked Sendable {
             }
             return try understand(.object(try Line.command(Line.split(line))))
         }
-        guard var o = u.object else { throw CommandError("A command is a JSON object like \(Op.find("add_text")?.exampleJSON ?? "{\"op\": …}").") }
+        guard var o = u.object else { throw CommandError("A command is a JSON object like \(Op.sample).") }
         // {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": …, "arguments": {…}}}
         if o["method"]?.text?.hasPrefix("tools/") == true, let inner = o["params"], inner.object != nil { return try understand(inner) }
         // Whole calls, as the APIs of models have them: {"type": "tool_use", "id": "toolu_1", "name": …, "input": {…}}, {"id": "call_1", "function": {"index": 0, "name": …, "arguments": {…}}}.
@@ -136,7 +136,7 @@ public final class CommandEngine: @unchecked Sendable {
         if let k = o.keys.sorted().first(where: { Op.batch.arg($0)?.name == "ops" }) { return (Op.batch, o.filter { $0.key != k }.merging(["ops": o[k] ?? .null]) { a, _ in a }, nil) }
         // {"type": "add_text", …}, where nothing else says it.
         if let t = o["type"]?.text, Op.find(t) != nil { o["type"] = nil; return try understand(.object(o.merging(["op": .string(t)]) { a, _ in a })) }
-        throw CommandError("Which command? Put its name in “op”, like \(Op.find("add_text")?.exampleJSON ?? ""). Commands:\n\(Op.overview())")
+        throw CommandError("Which command? Put its name in “op”, like \(Op.sample). Commands:\n\(Op.overview())")
     }
 
     static func unknown(_ name: String) -> String {
@@ -174,7 +174,9 @@ public final class CommandEngine: @unchecked Sendable {
             return r
         } catch {
             tidy(false)
-            return CommandResult(ok: false, Show.error(error), project: call?.found, warnings: Read.joined(call?.warnings ?? []))
+            // (Who makes the same mistake again gets to see a call that works here.)
+            let example = draft != nil || op.use == .none ? nil : call.flatMap { c in try? Missing.example(op, [:], try c.finder(try c.project())) }
+            return CommandResult(ok: false, Show.error(error), project: call?.found, data: example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.warnings ?? []))
         }
     }
 
@@ -283,7 +285,7 @@ public final class CommandEngine: @unchecked Sendable {
                 if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
                 tag = args["as"]?.text
                 args = try refs.filled(args, op)
-                if op.use != .none, args["project"] == nil, let project { args["project"] = .string(project) }
+                if op.use != .none, !Missing.project(in: args), let project { args["project"] = .string(project) }
                 r = draft.trying { perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") } }
                 if op.name == "create_project" || project == nil, let id = r.project { project = id }
             } catch { r = CommandResult(ok: false, Show.error(error)) }

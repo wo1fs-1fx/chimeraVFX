@@ -19,12 +19,12 @@ own; without the app the commands work on the project files. Nothing leaves the 
 chimeravfx guide                       # how to make good videos: the text below
 chimeravfx ops                         # all commands; "chimeravfx help add_clip" tells all about one
 chimeravfx create_project "Trip to Rome" format=vertical
-chimeravfx add_clip trip-to-rome ~/Movies/rome/forum.mov in=2 duration=4
+chimeravfx add_clip trip-to-rome '<path of a video>' in=2 duration=4
 chimeravfx add_text trip-to-rome "Rome" at=0.5 duration=3 motion="Rise, Fade Out"
 chimeravfx set trip-to-rome c2 scale=110 opacity=80%        # the ids of clips are in the answers and in read_project
 chimeravfx render_frame trip-to-rome at=1 --picture frame.jpg
 chimeravfx apply edit.json trip-to-rome      # a list of commands as one step; "-" reads standard input
-chimeravfx export_video trip-to-rome file=~/Desktop/rome.mp4
+chimeravfx export_video trip-to-rome file=rome.mp4
 ```
 
 `--json` prints the whole reply, `--agent <name>` (or `CHIMERAVFX_AGENT`) says who makes the changes, `--offline` works on the
@@ -69,7 +69,7 @@ def vfx(**command):
     return json.load(urllib.request.urlopen(request))
 
 project = vfx(op="create_project", name="Trip to Rome", format="vertical")["project"]
-reply = vfx(op="add_clip", project=project, media="/Users/me/Movies/rome/forum.mov", duration=4)
+reply = vfx(op="add_clip", project=project, media="<path of a video>", duration=4)
 print(reply["message"], reply["data"]["clip"])
 ```
 
@@ -106,13 +106,13 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Rome", "format": "vertical"},
-  {"op": "add_clip", "media": ["/Users/me/rome/forum.mov", "/Users/me/rome/market.mov", "/Users/me/rome/sunset.jpg"], "duration": 3},
+  {"op": "add_clip", "media": ["<path of a video>", "<path of another video>", "<path of a picture>"], "duration": 3},
   {"op": "fit_media"},
   {"op": "add_transition", "clip": "all", "transition": "crossfade", "duration": 0.4},
   {"op": "apply_motion", "clip": "images", "motion": "Slow Push In"},
   {"op": "add_title", "title": "Clean Title", "texts": ["Rome", "three days in May"], "at": 0.5, "duration": 3},
   {"op": "apply_look", "clip": "all", "look": "Honey Hour", "strength": 70},
-  {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "volume": 80, "fadeOut": 1.5},
+  {"op": "add_clip", "media": "<path of a song>", "end": "end", "volume": 80, "fadeOut": 1.5},
   {"op": "contact_sheet"}
 ]}
 ```
@@ -171,14 +171,14 @@ Look at contact_sheet as if you saw it for the first time. Is it clear what it i
 
 ## Recipes
 
-Copy one, put in your own files (full paths) and words, send it, look at the picture that comes back. The steps work one by one as well; then every call names the project.
+Copy one, put the full paths you were given where <path of …> stands, and your own words, send it, look at the picture that comes back. The steps work one by one as well; then every call names the project.
 
 ### Beat montage
 Photos, videos or whole folders, cut to a song: short where it is loud, long where it is calm. Without "duration" it takes what the material is good for.
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Summer", "format": "landscape"},
-  {"op": "cut_to_beat", "music": "/Users/me/music/song.mp3", "media": ["/Users/me/summer"], "duration": 20, "look": "Golden Reel"},
+  {"op": "cut_to_beat", "music": "<path of a song>", "media": ["<path of a folder with videos and pictures>"], "duration": 20, "look": "Golden Reel"},
   {"op": "add_title", "title": "Big Headline", "texts": ["Summer 2025"], "at": 0.3, "duration": 2.5},
   {"op": "contact_sheet"}
 ]}
@@ -189,7 +189,7 @@ Captions come from an SRT file or from a list; their times are those of the vide
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Bread", "format": "vertical"},
-  {"op": "add_clip", "media": "/Users/me/talk.mov", "fit": "fill", "as": "talk"},
+  {"op": "add_clip", "media": "<path of a video of somebody who speaks>", "fit": "fill", "as": "talk"},
   {"op": "add_captions", "style": "Word Pop", "captions": [
     {"start": 0.1, "end": 1.4, "text": "Nobody tells you this"},
     {"start": 2, "end": 3.2, "text": "about making bread"}]},
@@ -205,11 +205,11 @@ Pauses out, a name, music that steps back while someone speaks.
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Interview", "format": "landscape"},
-  {"op": "add_clip", "media": "/Users/me/talk.mov"},
+  {"op": "add_clip", "media": "<path of a video of somebody who speaks>"},
   {"op": "remove_silence"},
   {"op": "add_effect", "clip": "main lane", "effect": "voiceBoost"},
   {"op": "add_title", "title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3},
-  {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "fadeOut": 2},
+  {"op": "add_clip", "media": "<path of a song>", "end": "end", "fadeOut": 2},
   {"op": "match_loudness", "clip": "main lane"},
   {"op": "duck_music"},
   {"op": "render_frame", "at": 2}
@@ -221,7 +221,7 @@ The tape effect lies over everything on an adjustment clip, so the title looks r
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Tape intro", "format": "landscape"},
-  {"op": "add_clip", "media": "/Users/me/summer/beach.mov", "duration": 5, "fit": "fill", "as": "shot"},
+  {"op": "add_clip", "media": "<path of a video>", "duration": 5, "fit": "fill", "as": "shot"},
   {"op": "animate", "clip": "$shot.clip", "property": "scale", "from": 100, "to": 112, "ease": "linear"},
   {"op": "add_text", "text": "SUMMER 1994", "at": 0.8, "duration": 3.8, "size": 170, "motion": "Tracking Close, Fade Out"},
   {"op": "add_transition", "transition": "staticBurst", "clip": "$shot.clip", "side": "start", "duration": 0.6},
@@ -235,7 +235,7 @@ Fast up to the moment that counts, slow through it, then on. "time" is seconds f
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Jump", "format": "landscape"},
-  {"op": "add_clip", "media": "/Users/me/summer/jump.mov", "volume": 0, "as": "jump"},
+  {"op": "add_clip", "media": "<path of a video of a jump>", "volume": 0, "as": "jump"},
   {"op": "speed_ramp", "clip": "$jump.clip", "points": [{"time": 0, "speed": 1}, {"time": 1, "speed": 3}, {"time": 1.4, "speed": 0.3}, {"time": 3, "speed": 0.3}, {"time": 3.4, "speed": 1.5}]},
   {"op": "apply_motion", "clip": "$jump.clip", "motion": "Punch Zoom", "at": 1.4},
   {"op": "contact_sheet"}
@@ -246,8 +246,8 @@ Fast up to the moment that counts, slow through it, then on. "time" is seconds f
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Reaction", "format": "landscape"},
-  {"op": "add_clip", "media": "/Users/me/screen.mov", "volume": 20},
-  {"op": "add_clip", "media": "/Users/me/talk.mov", "lane": 1, "at": 0.5, "end": "end", "scale": 30, "position": "bottom right", "motion": "Soft Pop", "as": "face"},
+  {"op": "add_clip", "media": "<path of a video of a screen>", "volume": 20},
+  {"op": "add_clip", "media": "<path of a video of a face>", "lane": 1, "at": 0.5, "end": "end", "scale": 30, "position": "bottom right", "motion": "Soft Pop", "as": "face"},
   {"op": "add_effect", "clip": "$face.clip", "effect": "roundCorners", "preset": "Card"},
   {"op": "render_frame", "at": 2}
 ]}
@@ -258,7 +258,7 @@ The same clip twice with the text between them; from the copy in front everythin
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Hello", "format": "landscape"},
-  {"op": "add_clip", "media": "/Users/me/talk.mov", "duration": 4, "as": "person"},
+  {"op": "add_clip", "media": "<path of a video of a person>", "duration": 4, "as": "person"},
   {"op": "add_text", "text": "HELLO", "at": 0, "duration": 4, "size": 420, "motion": "Rise"},
   {"op": "duplicate", "clip": "$person.clip", "lane": 2, "as": "front"},
   {"op": "add_effect", "clip": "$front.clip", "effect": "cutout"},
@@ -270,7 +270,7 @@ The same clip twice with the text between them; from the copy in front everythin
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Ocean", "format": "landscape"},
-  {"op": "add_clip", "media": "/Users/me/summer/beach.mov", "duration": 4, "fit": "fill", "as": "sea"},
+  {"op": "add_clip", "media": "<path of a video>", "duration": 4, "fit": "fill", "as": "sea"},
   {"op": "add_text", "text": "OCEAN", "at": 0, "duration": 4, "size": 440, "as": "word"},
   {"op": "set_matte", "clip": "$sea.clip", "by": "$word.clip"},
   {"op": "animate", "clip": "$word.clip", "property": "scale", "from": 100, "to": 110, "ease": "linear"},

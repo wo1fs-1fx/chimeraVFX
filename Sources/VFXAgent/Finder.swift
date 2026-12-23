@@ -331,6 +331,7 @@ final class Finder {
     }
 
     func noMedia(_ w: String) -> String {
+        if let s = Missing.stands(w) { return "\(s) \(stock())" }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }
 
@@ -359,6 +360,12 @@ final class Finder {
             if let d = TimeText.read(tail, rate: comp.rate, length: comp.duration), let base = try? time(.string(String(s[..<i])), name, in: clip) { return s[i] == "+" ? base + d : base - d }
         }
         throw CommandError("“\(name)” is a time, and \(Read.quoted(j)) isn't one. Use seconds (3.5), \"0:03.5\", \"12f\" for frames, \"50%\", \"start\", \"end\", \"end-1\", \"beat 8\", the name of a marker or \"end of c3\".")
+    }
+
+    /// A second of a file. "end-2" is two before its end, as it is on the timeline.
+    static func second(_ j: JSON, rate: FrameRate, length: Double) -> Double? {
+        let s = j.text ?? "", less = s.range(of: #"^\s*end\s*[-–−]"#, options: [.regularExpression, .caseInsensitive]).map { JSON.string(String(s[$0.upperBound...])) }
+        return TimeText.read(less ?? j, rate: rate, length: length).map { less == nil ? $0 : length - $0 }
     }
 
     private func word(_ s: String) throws -> Double? {

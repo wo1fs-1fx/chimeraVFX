@@ -70,7 +70,7 @@ enum Structure {
             call.warn("Markers can be \(Palette.names.joined(separator: ", ")), not “\(c)”.")
             return nil
         }
-        guard call.has("at") || call.has("markers") else { throw CommandError("Say when: “at”, or a list in “markers”. Example: \(call.op.exampleJSON)") }
+        guard call.has("at") || call.has("markers") else { throw CommandError("Say when: “at”, or a list in “markers”. \(call.example())") }
         let made: [Marker] = try call.edit { p in
             let f = try call.finder(p)
             var out: [Marker] = []
@@ -88,7 +88,7 @@ enum Structure {
                 let list = Read.several(j)
                 for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
             }
-            guard !out.isEmpty else { throw CommandError("There is no time in \(Read.quoted(call["markers"] ?? call["at"] ?? .null)), so nothing was marked. Example: \(call.op.exampleJSON)") }
+            guard !out.isEmpty else { throw CommandError("There is no time in \(Read.quoted(call["markers"] ?? call["at"] ?? .null)), so nothing was marked. \(call.example(without: "at", "markers"))") }
             if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("The timeline ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }
             p.edit(f.comp.id) { c in c.markers += out; c.markers.sort { $0.t < $1.t } }
             return (out, out.count == 1 ? "Add a marker" : "Add \(out.count) markers")
@@ -251,7 +251,7 @@ enum Structure {
         guard let a = list.first, let z = list.last else { return CommandResult("There was nothing to add.") }
         let lane = c?.clip(ids.first ?? "").map { Show.lane($0.lane) } ?? ""
         if gone == 0, let c, ids.count < c.clips.filter({ $0.notes == note }).count { call.warn("There were captions before, and they are still there. \"replace\": true takes them out.") }
-        return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"captions\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
+        return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane): \(Show.ids(ids)). Restyle all of them at once with set (\"clip\": \"captions\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
     }
 
     // MARK: Silence
@@ -437,6 +437,6 @@ enum Structure {
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
         if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.\(style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : "")") }
-        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now: the effect “fillBars”, with the settings blur, light, color and zoom.", data: ["clip": .str(done.first), "clips": .list(done)])
+        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now: the effect “fillBars” (\(Show.made(k.map { x in (x.id, x.effects.filter { $0.type == "fillBars" }.map(\.id)) }))), with the settings blur, light, color and zoom.", data: ["clip": .str(done.first), "clips": .list(done)])
     }
 }

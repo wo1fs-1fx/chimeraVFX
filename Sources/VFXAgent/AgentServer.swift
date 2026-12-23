@@ -160,7 +160,7 @@ public final class AgentServer: @unchecked Sendable {
                 do { done(.json(200, ["ok": true, "projects": .array(try engine.host.projects().map { JSON.from($0) })])) } catch { no(500, Show.error(error)) }
             default:
                 let body: JSON
-                do { body = try JSON.parse(r.body) } catch { return no(400, "The body isn't JSON: \(Show.error(error)). A command looks like \(Op.find("add_text")?.exampleJSON ?? "")") }
+                do { body = try JSON.parse(r.body) } catch { return no(400, "The body isn't JSON: \(Show.error(error)). A command looks like \(Op.sample)") }
                 let who = r.headers["x-chimera-actor"].map { $0.removingPercentEncoding ?? $0 } ?? "agent", accept = r.headers["accept"]?.lowercased() ?? ""
                 if accept.contains("application/x-ndjson") {
                     return done(.news { [self] tell in

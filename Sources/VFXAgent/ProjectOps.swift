@@ -267,8 +267,10 @@ extension Op {
     private static func again(_ old: Project, _ new: Project, _ call: Call) throws -> CommandResult {
         let a = old.mainComp, b = new.mainComp, data = frame(old.id, a.clips.isEmpty ? b : a)
         guard a.clips.isEmpty else {
-            let size = call.has("format") || call.has("width") || call.has("height")
-            if size, a.size != b.size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])).") }
+            let size = (call.has("format") || call.has("width") || call.has("height")) && a.size != b.size, change = Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])
+            // "Make it vertical" began like this, and as a note it was passed over. (1920×1080 is what many write without being asked.)
+            if size, (b.width, b.height) != (1920, 1080) { throw CommandError("The project “\(old.name)” is there already, so nothing new was made. It is \(a.width)×\(a.height). To make it \(b.width)×\(b.height): \(change). For another project use another name.") }
+            if size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(change).") }
             // (Small models that begin all over again would import and add everything once more.)
             let clips = Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8), one = a.clips.count == 1
             return CommandResult("The project “\(old.name)” is there: you made it \(Show.ago(old.created)), so nothing new was made. It is project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long. On its timeline \(one ? "is" : "are") \(clips) already, so don't add \(one ? "that" : "them") again: go on with what is to be done, by \(one ? "this id" : "these ids"). For another project use another name.", project: old.id, data: data)

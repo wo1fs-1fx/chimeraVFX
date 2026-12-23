@@ -131,7 +131,7 @@ enum Loud {
             depth[k.id] = (music - voice + behind).rounded().clamped(8, 40)
         }
         let usual = EffectRegistry.shared["ducking"]?.presets.first?.values ?? [:]
-        try call.edit { p in
+        let made: [(clip: ID, ids: [ID])] = try call.edit { p in
             keep(spoken, &p)
             for k in list {
                 let e = p.newID("e")
@@ -144,10 +144,10 @@ enum Loud {
                     }
                 }
             }
-            return ((), "Duck \(list.count == 1 ? "“\(list[0].name)”" : "\(list.count) clips")")
+            return (list.map { k in (k.id, p.comp(c.id)?.clip(k.id)?.effects.filter { $0.type == "ducking" }.map(\.id) ?? []) }, "Duck \(list.count == 1 ? "“\(list[0].name)”" : "\(list.count) clips")")
         }
         if over.isEmpty { call.warn(by == "voice" ? "Nobody speaks on the timeline yet. As soon as there is a voice, it makes room for it. (If somebody does: call the clip or its lane “Voice”, or say who in “under”.)" : "Nothing called “\(by)” can be heard yet.") }
-        return CommandResult("\(list.count == 1 ? "\(list[0].label) goes" : "\(list.count) clips go") down by \(list.prefix(8).map { "\((depth[$0.id] ?? behind).short) dB" }.joined(separator: ", ")) while \(over.isEmpty ? "somebody speaks" : "\(Finder.some(over, 6)) can be heard"), and \(list.count == 1 ? "is" : "are") back in the pauses.",
+        return CommandResult("\(list.count == 1 ? "\(list[0].label) goes" : "\(list.count) clips go") down by \(list.prefix(8).map { "\((depth[$0.id] ?? behind).short) dB" }.joined(separator: ", ")) while \(over.isEmpty ? "somebody speaks" : "\(Finder.some(over, 6)) can be heard"), and \(list.count == 1 ? "is" : "are") back in the pauses: the effect “ducking” (\(Show.made(made))).",
                              data: ["clips": .array(list.map { ["clip": .string($0.id), "amount": .number(depth[$0.id] ?? behind)] }), "over": .array(over.map { .string($0.id) })])
     }
 

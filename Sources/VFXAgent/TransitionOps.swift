@@ -130,9 +130,11 @@ enum Transitions {
             let titles = Titles.each(list, c), all = list.isEmpty || ["all", "everything", "main", "mainlane", "lane0"].contains(Easing.key(call["clip"]?.text ?? ""))
             // "at": 0 next to "clip": "c5, c6, c7" is only filled in: a fade of the first one is nothing to name several for, so their cuts are meant.
             let inner = list.filter { k in Timeline.neighbor(k, after: false, in: c).map { n in list.contains { $0.id == n.id } } ?? false }
-            let first = call["at"].map(Read.several)?.count == 1 ? try f.moment("at").map { t in t < c.frame && list.contains { $0.start > c.frame } } ?? false : false
-            let filled = first && titles.count > 1 && !inner.isEmpty && Transitions.side(of: name, d, last: true) == nil
-            if filled { call.warn("“at” is the start of the video, where nothing is joined. The clips that were named have \(Read.count(inner.count, "cut")) between them, so the transition is there.") }
+            let moment = call["at"].map(Read.several)?.count == 1 ? try f.moment("at") : nil, first = moment.map { t in t < c.frame && list.contains { $0.start > c.frame } } ?? false
+            // So is "at": "end-2", where none of them begins or ends.
+            let astray = inner.count > 1 && moment.map { t in t < (c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0) - c.frame && !list.contains { abs($0.start - t) < 0.3 || abs($0.end - t) < 0.3 } } ?? false
+            let filled = (first || astray) && titles.count > 1 && !inner.isEmpty && Transitions.side(of: name, d, last: true) == nil
+            if filled { call.warn("“at” is \(first ? "the start of the video, where nothing is joined" : "\(Show.time(moment ?? 0)), where no cut is"). The clips that were named have \(Read.count(inner.count, "cut")) between them, so the transition is there.") }
             // “start” is the usual side: said with all clips, or with every second one, it means their cuts and not the start of the video.
             let asked = filled || all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : asked
             side = asked

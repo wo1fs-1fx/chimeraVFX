@@ -78,8 +78,9 @@ enum Library {
         if let byHand { out.append("By hand, for any property: \(byHand)") }
         if let f = fade(query) { out.insert(f, at: 0) }
         if follows {
-            let how = Track.subject(query).map { "{\"op\": \"track\", \"project\": \"trip\", \"clip\": \"c1\", \"follow\": \"\($0)\", \"attach\": \"c5\"}" } ?? Op.find("track")?.exampleJSON ?? ""
-            out.insert("To make a title, a sticker or an effect follow what moves in a video: \(how)", at: 0)
+            // (In words: an example would name clips that aren't there.)
+            let how = Track.subject(query).map { "\"follow\": \"\($0)\"" } ?? "a “box” around it at the time “at”"
+            out.insert("To make a title, a sticker or an effect follow what moves in a video: track, with the video in “clip”, \(how), and what goes along in “attach”.", at: 0)
         }
         return CommandResult(out.joined(separator: "\n"), data: ["results": .list(ids)])
     }

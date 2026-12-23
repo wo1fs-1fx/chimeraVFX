@@ -637,7 +637,7 @@ public enum Effects {
             guard !to.isEmpty else { throw CommandError("“to” only names the clip the effects come from.") }
             let list = only.isEmpty ? from.effects : try only.map { try one($0, from) }
             guard !list.isEmpty || props else { throw CommandError("\(from.label) has no effects to copy.\(from.props.isEmpty ? "" : " With \"properties\": true its scale, opacity and so on are copied.")") }
-            var done: [Clip] = []
+            var done: [Clip] = [], made: [(clip: ID, ids: [ID])] = []
             for k in to {
                 let fit = list.filter { e in EffectRegistry.shared[e.type]?.kind == .audio ? k.kind.hasAudio : k.kind.isVisual }
                 if fit.isEmpty, !props { call.warn("\(k.label) can't have these effects and stayed as it was."); continue }
@@ -658,9 +658,10 @@ public enum Effects {
                     if props { Edits.look(of: copy[0], on: &x) }
                 }
                 done.append(k)
+                if !new.isEmpty { made.append((k.id, new.map(\.id))) }
             }
             if done.isEmpty { throw CommandError("None of these clips can have the effects of \(from.label).") }
-            return (("Copied \(list.isEmpty ? "" : list.map(from.called).joined(separator: ", "))\(props ? (list.isEmpty ? "" : " and ") + "the properties" : "") from \(from.label) to \(Finder.some(done)).", done.map(\.id)), "Copy effects of “\(from.name)”")
+            return (("Copied \(list.isEmpty ? "" : list.map(from.called).joined(separator: ", "))\(props ? (list.isEmpty ? "" : " and ") + "the properties" : "") from \(from.label) to \(Finder.some(done))\(made.isEmpty ? "" : ": \(Show.made(made))").", done.map(\.id)), "Copy effects of “\(from.name)”")
         }
         return CommandResult(text, data: Editing.data(ids))
     }
@@ -676,7 +677,7 @@ public enum Effects {
         let (text, ids, fx, comp, new): (String, [ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = once(all.filter(\.kind.isVisual), call)
             guard !clips.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
-            var fx: [ID] = []
+            var fx: [ID] = [], each: [(clip: ID, ids: [ID])] = [], names = ""
             for k in clips {
                 let new = zip(s.effects, s.names).compactMap { e, name -> Effect? in
                     guard let d = EffectRegistry.shared[e.type] else { call.warn("“\(e.type)” isn't in this version, so “\(s.name)” goes without it."); return nil }
@@ -685,9 +686,12 @@ public enum Effects {
                     return x
                 }
                 fx += new.map(\.id)
+                each.append((k.id, new.map(\.id)))
+                names = clips.count == 1 ? new.map { Show.effect($0, k) }.joined(separator: ", ") : ""
                 Edits.change(k.id, f.comp.id, in: &p) { x in if replace { x.effects = [] }; x.add(new) }
             }
-            return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx, f.comp.id, p), "Apply “\(s.name)”")
+            let made = clips.count == 1 ? "" : " (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + ")))"
+            return (("Added “\(s.name)”\(made) to \(Finder.some(clips)): \(names.isEmpty ? Show.made(each) : names).", clips.map(\.id), fx, f.comp.id, p), "Apply “\(s.name)”")
         }
         look(for: fx, new, comp, call)
         return CommandResult(text, data: Editing.data(ids, ["effects": .list(fx)]))
@@ -784,7 +788,7 @@ public enum Effects {
             }
             if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. Say which one to put on.") }
             let done = clips.filter { k in !none.contains { $0.id == k.id } }, who = Finder.some(done)
-            return ((json == nil ? "The look on \(who) shows at \((strength ?? 100).short)% now." : "\(who) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "")\(does.map { ": \($0)" } ?? "").\(spared)", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
+            return ((json == nil ? "The look on \(who) shows at \((strength ?? 100).short)% now." : "\(who) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "")\(does.map { ": \($0)" } ?? ""). It is the effect \(Show.made(zip(done, fx).map { ($0.id, [$1]) })).\(spared)", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
         }
         return CommandResult(text, data: Editing.data(ids, ["effect": .str(fx.first), "effects": .list(fx)]))
     }

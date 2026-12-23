@@ -212,7 +212,7 @@ enum Motion {
     static func animate(_ call: Call) throws -> CommandResult {
         let names = try call.names("property")
         guard !names.isEmpty else { throw CommandError("Say which property.") }
-        guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. Example: \(call.op.exampleJSON)") }
+        guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. \(call.example())") }
         let usual = try curve(of: call) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
@@ -278,6 +278,11 @@ enum Motion {
         } else {
             // (A length of "end" is one until the clip ends.)
             var long = Adding.isAll(call) ? nil : try f.length("duration", in: k)
+            // With a start and an end, a length that has no room after the start is the one of the clip.
+            if let l = long, late == nil, let x = call["start"], let y = call["end"], case let t = try times([("start", x), ("end", y)], k, f, note: { _ in }), t[1] > t[0] + 1e-6, t[0] + l > k.duration + f.comp.frame {
+                long = nil
+                call.warn("“start” and “end” say how long it takes, so “duration” was left out.")
+            }
             // As long as the video, for a clip that is shorter: its own whole length is meant.
             if let l = long, l > k.duration + f.comp.frame, abs(l - f.comp.duration) < f.comp.frame {
                 long = nil
@@ -632,29 +637,34 @@ enum Motion {
         if names.count == 1 { _ = try call.detoured("motion") { try preset(names[0]) } }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
-            var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
-            func move(_ list: [String], _ k: Clip, in p: inout Project) throws -> [String] {
+            let (done, odd) = try give(names, clips, f.comp, call, in: &p) { list, k, p in
                 let at = try call["at"].map { try time($0, "at", k, f, note: call.warn) }
                 return try list.map { try apply($0, to: k.id, f.comp.id, duration: long, amount: amount > 5 ? amount / 100 : amount, at: at, call, in: &p) }
-            }
-            for (title, named) in Titles.each(clips, f.comp) {
-                // (Letters that come one by one are the text's own business.)
-                let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
-                for k in named where !own.isEmpty {
-                    let list = clips.count > 1 ? try own.filter { try preset($0).kinds.contains(k.kind) } : own
-                    if list.count < own.count { odd.append(k) }
-                    if !list.isEmpty { done.append((k.id, try move(list, k, in: &p))) }
-                }
-                if whole.isEmpty { continue }
-                let said = try Carrier.change(title, f.comp.id, call, in: &p) { k, p in try move(whole, k, in: &p) }
-                done += all(title, named).map { ($0, said) }
-                Titles.tell(title, named.map(\.id), "moves", call)
             }
             if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't move like that and stayed as \(odd.count == 1 ? "it was" : "they were").") }
             if done.isEmpty { throw CommandError("None of these clips can move like that. \(try preset(names[0]).name) is for \(Read.list(try preset(names[0]).kinds.map(\.rawValue).sorted(), "or")) clips.") }
             return ((done, f.comp.id, p), "\(names.joined(separator: ", ").prefix(1).uppercased() + names.joined(separator: ", ").dropFirst()) on \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
+    }
+
+    /// Moves each clip, and what is one title as a whole. `odd` are those that can't move like that.
+    static func give(_ names: [String], _ clips: [Clip], _ c: Comp, _ call: Call, in p: inout Project, _ move: ([String], Clip, inout Project) throws -> [String]) throws -> (done: [(clip: ID, changes: [String])], odd: [Clip]) {
+        var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
+        for (title, named) in Titles.each(clips, c) {
+            // (Letters that come one by one are the text's own business.)
+            let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
+            for k in named where !own.isEmpty {
+                let list = clips.count > 1 ? try own.filter { try preset($0).kinds.contains(k.kind) } : own
+                if list.count < own.count { odd.append(k) }
+                if !list.isEmpty { done.append((k.id, try move(list, k, &p))) }
+            }
+            if whole.isEmpty { continue }
+            let said = try Carrier.change(title, c.id, call, in: &p) { k, p in try move(whole, k, &p) }
+            done += all(title, named).map { ($0, said) }
+            Titles.tell(title, named.map(\.id), "moves", call)
+        }
+        return (done, odd)
     }
 
     // MARK: Expressions

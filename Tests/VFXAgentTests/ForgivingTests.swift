@@ -233,6 +233,76 @@ import VFXCore
         #expect(try says("Big Headline", [["text": "CITY NIGHT"]]) == ["CITY NIGHT"])
         #expect(try Set(says("Clean Line", ["Name": "Ada", "Role": "Name"])) == ["Ada", "Name"])
         #expect(try Set(says("Clean Line", [["text": "Ada"], ["text": "Mathematician"]])) == ["Ada", "Mathematician"])
+        // A list of lines is what is asked for, and everything else that was ever sent instead is still understood.
+        let ways: [JSON] = [["Ada", "Mathematician"], "Ada\nMathematician", #"Ada\nMathematician"#, "Ada | Mathematician", "Ada, Mathematician", #"["Ada", "Mathematician"]"#,
+                            [["title": "Ada"], ["title": "Mathematician"]], #"[{"title": "Ada"}, {"text": "Mathematician"}]"#, [#"{"title": "Ada"}"#, #"{"title": "Mathematician"}"#], ["Name": "Ada", "Role": "Mathematician"]]
+        for w in ways { #expect(try Set(says("Clean Line", w)) == ["Ada", "Mathematician"], "\(w.string())") }
+        #expect(try says("Big Headline", "[LIVE]") == ["[LIVE]"])
+    }
+
+    /// Many models send every argument there is, empty where they have nothing to say. That must not become an error that speaks of something else.
+    @Test func anEmptyTextIsNotGiven() throws {
+        let b = try Bench.full()
+        // Arguments of a command, and names that it only knows from elsewhere.
+        for j: JSON in [
+            ["op": "add_text", "text": "Hi", "at": 1, "clip": "", "size": "", "color": "", "animation": "", "name": "", "parent": "", "end": ""],
+            ["op": "add_clip", "media": "m1", "fadeIn": "", "volume": "", "in": "", "look": "", "text": ""],
+            ["op": "add_generator", "generator": "aurora", "speed": "", "settings": ["speed": "", "nonsense": ""]],
+            ["op": "add_title", "texts": ["Hi"], "subtitle": "", "position": "", "clip": ""],
+            ["op": "add_effect", "clip": "c1", "effect": "vhs", "settings": ["tracking": "", "bleed": 20], "from": "", "preset": "", "mask": ""],
+            ["op": "add_transition", "transition": "crossfade", "at": "", "clip": "", "side": "", "settings": ["softness": ""]],
+            ["op": "add_captions", "captions": [["start": 0, "end": 1, "text": "Hi"]], "srt": "", "style": "", "clip": "", "text": ""],
+            ["op": "animate", "clip": "c5", "property": "scale", "from": 80, "to": 100, "keyframes": "", "ease": "", "at": "", "duration": ""],
+            ["op": "apply_look", "clip": "c1", "exposure": 10, "look": "", "contrast": "", "preset": ""],
+            ["op": "set", "clip": "c1", "set": ["opacity": "", "scale": 90, "fadeIn": .null, "speed": ""], "at": "", "position": ""],
+            ["op": "add_mask", "clip": "c1", "shape": "ellipse", "feather": "", "points": ""], ["op": "check", "clip": "", "range": ""],
+        ] {
+            let r = b.ok(j)
+            #expect(!r.warnings.contains { w in ["doesn't take", "had no effect", "has no setting", "no property"].contains(where: w.contains) }, "\(j.string()): \(r.warnings)")
+        }
+        #expect(try b.clip("c1").prop("scale").value.point == Vec2(90, 90) && b.clip("c1").prop("opacity") == Prop(.number(100)))
+        // Without a clip it is the moment somebody names, or the one it takes by itself.
+        #expect(b.ok(["op": "render_frame", "clip": "", "at": ""]).picture != nil)
+        // Nothing is left to do then, and that is said.
+        b.no(["op": "set", "clip": "c1", "set": ["opacity": ""]], "Say what to change")
+        b.no(["op": "add_effect", "clip": "", "effect": "glow"], "needs “clip”")
+        b.no(["op": "add_text", "text": ""], "what should it say")
+    }
+
+    /// Words and names can be taken away, and that is said with an empty text.
+    @Test func anEmptyTextTakesAway() throws {
+        let b = try Bench.full()
+        b.ok(["op": "set", "clip": "c4", "set": ["name": "Greeting", "notes": "Short", "label": "violet", "parent": "c3"]])
+        let k = try b.clip("c4")
+        #expect(k.name == "Greeting" && k.notes == "Short" && k.color == "violet" && k.parent == "c3")
+        b.ok(["op": "set", "clip": "c4", "text": "", "name": "", "notes": "", "label": "", "parent": ""])
+        let bare = try b.clip("c4")
+        #expect(bare.says == "" && bare.name == "" && bare.notes == nil && bare.color == nil && bare.parent == nil)
+        b.ok(["op": "set_lane", "lane": 1, "name": "Words"])
+        #expect(try b.comp.lane(1).name == "Words")
+        b.ok(["op": "set_lane", "lane": 1, "name": ""])
+        #expect(try b.comp.lane(1).name == nil)
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "called": "Shine"])
+        #expect(try b.clip("c1").effects.contains { $0.name == "Shine" })
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "Shine", "called": ""])
+        #expect(try !b.clip("c1").effects.contains { $0.name == "Shine" })
+        b.ok(["op": "set_expression", "clip": "c5", "property": "rotation", "expression": "time * 10"])
+        b.ok(["op": "set_expression", "clip": "c5", "property": "rotation", "expression": ""])
+        #expect(try b.clip("c5").prop("rotation").expression == nil)
+        // The title of a drawn window is a setting that can be empty.
+        b.ok(["op": "add_effect", "clip": "c5", "effect": "digicam", "settings": ["date": ""]])
+        #expect(try b.clip("c5").effects.first { $0.type == "digicam" }?.params["date"]?.value.text == "")
+    }
+
+    /// An empty project is none: the call goes on with the one it was about, as if nothing had been said.
+    @Test func anEmptyProjectIsNotGiven() throws {
+        let b = try Bench.full(), t = Talk(b)
+        _ = t.call("create_project", ["name": "Other"])
+        let r = t.call("add_solid", ["project": "", "color": "red", "duration": 2])
+        #expect(!r.bad && r.parts.contains { $0["text"]?.text?.contains("Without “project” it goes on with “other”") ?? false }, "\(r.parts)")
+        #expect(try b.store.load("other").mainComp.clips.count == 1)
+        b.ok(["op": "batch", "project": "other", "ops": [["op": "add_solid", "project": "", "color": "blue", "duration": 2], ["op": "add_text", "projectId": "", "text": "Hi", "at": 0]]])
+        #expect(try b.store.load("other").mainComp.clips.count == 3)
     }
 
     @Test func timesThatBelongTogether() throws {
@@ -264,9 +334,10 @@ import VFXCore
         // Once more takes the place of the first try; the title over it stays.
         let title = b.ok(["op": "add_title", "texts": "Rome"]).clip, again = b.ok(["op": "cut_to_beat", "duration": 6]), d = try b.comp
         #expect(d.duration < 6.2 && d.clip(title) != nil && d.clips.filter { $0.kind == .audio }.count == 1 && again.warnings.contains { $0.contains("took their place") }, "\(again.all)")
-        // What somebody worked on stays.
+        // What somebody worked on stays, and whether all of it is to be seen twice is asked.
         b.ok(["op": "add_effect", "clip": .string(Timeline.lane(0, of: d)[0].id), "effect": "vhs"])
-        #expect(b.ok(["op": "cut_to_beat", "duration": 8]).warnings.contains { $0.contains("comes after them") })
+        b.no(["op": "cut_to_beat", "duration": 8], "would be seen twice")
+        #expect(b.ok(["op": "cut_to_beat", "duration": 8, "replace": false]).warnings.contains { $0.contains("comes after them") })
     }
 
     /// Whole videos under a song that was cut to their length were never edited. A transition can say how often it comes.

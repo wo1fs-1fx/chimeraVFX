@@ -351,6 +351,12 @@ enum Montage {
                 p.mainComp.clips.removeAll { k in gone.contains(k.id) || k.kind == .audio && k.media.map(tune.contains) ?? false || grade != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect] }
                 call.warn("The main lane only had cuts of these files, so this montage took their place\(p.mainComp.clips.isEmpty ? "" : "; \(Finder.some(p.mainComp.clips, 4)) stayed"). With \"replace\": false it comes after them.")
             }
+            // Three clips of three seconds each, and behind them a montage of the same three files: nobody asked for that, but more than one thing can be meant.
+            if wish == nil, !raw, !again, !main.isEmpty, main.allSatisfy({ k in p.item(k.media).map { mine.contains($0.path) } ?? false }) {
+                let one = main.count == 1, tune = song.flatMap { s in p.mainComp.clips.contains { $0.kind == .audio && p.item($0.media)?.path == s.path } ? nil : p.media.first { $0.path == s.path }?.id ?? s.path }
+                let under = tune.map { " For only the music under \(one ? "it" : "them"): \(Show.call("add_clip", ["project": .string(p.id), "media": .string($0)]))." } ?? ""
+                throw CommandError("\(Finder.some(main, 4)) on the main lane \(one ? "is" : "are") from the same files, so all of it would be seen twice.\(under) For a montage in \(one ? "its" : "their") place: \(call.again(["replace": true])). With \"replace\": false it comes after \(one ? "it" : "them").")
+            }
             let c = p.mainComp, base = replace || again ? 0 : Edits.pictureEnd(c)
             if base > 0 { call.warn("The timeline had \(Read.count(c.clips.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
             let stock = items.map { Edits.media($0, in: &p) }
@@ -438,7 +444,7 @@ enum Montage {
         }
 
         let c = r.project.mainComp, clips = r.ids.compactMap { c.clip($0) }, end = clips.last?.end ?? 0, files = Set(clips.compactMap(\.media)).count
-        let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)”\(beats.isEmpty ? "" : " (\(Int((s.bpm ?? 0).rounded())) bpm)"), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
+        let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)” (\([r.music, beats.isEmpty ? nil : "\(Int((s.bpm ?? 0).rounded())) bpm"].compactMap { $0 }.joined(separator: ", "))), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
         let copies = clips.filter(\.blursBars).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
         notes.forEach(call.warn)

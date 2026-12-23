@@ -245,6 +245,7 @@ enum Editing {
         if let j = call["set"] {
             if let o = j.object { list += o.map { ($0.key, $0.value) } } else if let s = j.text { list += try pairs(s) } else { throw CommandError("“set” is an object like {\"scale\": 120, \"opacity\": 50}.") }
         }
+        list.removeAll { !Missing.says($0.value, $0.name) }
         if case let f = try call.finder(call.project()), let s = Track.taken(from: &list, f) {
             if list.isEmpty, let d = try Track.meant(by: "set", s, call) { throw d }
             if let k = try f.editable().first(where: { $0.kind != .video }) { call.warn(Track.tip(s, k.id)) }
@@ -484,8 +485,15 @@ enum Editing {
             if let last { b = last }
         }
         if k.kind.hasSourceTime {
-            let i = try shifted("in", k.sourceIn) ?? call["in"].map { try f.time($0, "in") }, o = try shifted("out", k.sourceIn + k.sourceDuration) ?? call["out"].map { try f.time($0, "out") }
-            if let i, let long = Timeline.sourceLength(k, in: f.project), i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
+            let long = Timeline.sourceLength(k, in: f.project)
+            /// ("end-2" and "50%" are those of the file, too.)
+            func second(_ name: String) throws -> Double? {
+                guard let j = call[name] else { return nil }
+                if let long, let s = j.text?.lowercased(), s.hasPrefix("end") || s.hasSuffix("%"), let t = Finder.second(j, rate: f.comp.rate, length: long) { return t }
+                return try f.time(j, name)
+            }
+            let i = try shifted("in", k.sourceIn) ?? second("in"), o = try shifted("out", k.sourceIn + k.sourceDuration) ?? second("out")
+            if let i, let long, i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
         } else if call.has("in") || call.has("out") {
@@ -622,6 +630,8 @@ enum Editing {
         var said = "Took out \(Show.span(a, b)) (\(Show.seconds(b - a)))."
         if !lost.isEmpty { said += " \(Finder.some(lost, 6)) \(lost.count == 1 ? "was" : "were") all in there, so \(lost.count == 1 ? "it is" : "they are") gone." }
         // (The end of a clip that was cut in two is a new clip.)
+        let parts = c.clips.filter { k in old.clip(k.id) == nil && !next.prefix(4).contains { $0.id == k.id } }
+        if !parts.isEmpty { said += " New, because it was cut in two: \(Finder.some(parts, 6))." }
         if !next.isEmpty { said += " After the cut: \(next.prefix(4).map { "\($0.label)\(old.clip($0.id) == nil ? " (new)" : "") \(Show.span($0))" }.joined(separator: ", "))\(next.count > 4 ? "…" : "")." }
         // A video that has to be shorter is often meant to keep all of its clips.
         let main = Timeline.lane(0, of: old), whole = lost.filter { $0.lane == 0 && !Timeline.isGap($0) }
@@ -705,7 +715,7 @@ enum Editing {
             let f = try call.finder(p)
             guard let n = try call.lane(f.comp) else { throw CommandError("Say which “lane”: 0 is the main one.") }
             var l = f.comp.lane(n), said: [String] = []
-            if let s = try call.text("name") { l.name = s.isEmpty ? nil : s; said.append("is called “\(s)”") }
+            if let s = try call.text("name") { l.name = s.isEmpty ? nil : s; said.append(s.isEmpty ? "has no name" : "is called “\(s)”") }
             if let b = try call.flag("hidden") { l.hidden = b; said.append(b ? "is hidden" : "shows") }
             if let b = try call.flag("muted") { l.muted = b; said.append(b ? "is muted" : "sounds") }
             if let b = try call.flag("locked") { l.locked = b; said.append(b ? "is locked" : "is unlocked") }
@@ -937,7 +947,7 @@ enum Editing {
         if k?.kind != .audio, heard, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
         let filled = k?.slowMotion == .opticalFlow ? " Between its frames new ones are made, so it moves smoothly where it is slow (“slowMotion”: “opticalFlow”)." : ""
         // (First, because "slow_down" is often taken for one slow speed.)
-        let tip = style == "slow_down" ? "This is a ramp: \(id) starts fast and ends slow. For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
+        let tip = style == "slow_down" ? "This is a ramp: \(points.isEmpty ? "\(id) starts fast and ends slow" : "the speed of \(id) changes, as “points” says"). For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
         return CommandResult("\(tip)\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 

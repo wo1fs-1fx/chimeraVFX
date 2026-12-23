@@ -141,6 +141,7 @@ final class Tools: @unchecked Sendable {
 
     /// What a file is. The same file is only looked at once. Waits a limited time, because macOS may ask for permission.
     func probe(_ path: String) throws -> MediaItem {
+        if let s = Missing.stands(path) { throw CommandError(s) }
         let url = Tools.place(path)
         return try Files.patiently("“\(url.lastPathComponent)”") { [self] in
             guard let stamp = ProjectStore.Stamp(url) else {
@@ -164,7 +165,7 @@ final class Tools: @unchecked Sendable {
     private static func near(_ url: URL) -> String {
         let p = url.pathComponents, files = FileManager.default
         // "/Users/me/…", as in examples.
-        if p.count > 2, p[1] == "Users", !files.fileExists(atPath: "/Users/\(p[2])") { return " There is no “\(p[2])” on this Mac: files of its user are in \(NSHomeDirectory())." + made(url) }
+        if p.count > 2, p[1] == "Users", !files.fileExists(atPath: "/Users/\(p[2])") { return " There is no “\(p[2])” on this Mac: files of its user are in \(NSHomeDirectory()). \(Missing.paths)" + made(url) }
         var folder = url.deletingLastPathComponent(), name = url.lastPathComponent
         while folder.path != "/", !files.fileExists(atPath: folder.path) { name = folder.lastPathComponent; folder.deleteLastPathComponent() }
         let isFile = folder.path == url.deletingLastPathComponent().path && !url.pathExtension.isEmpty
@@ -201,11 +202,19 @@ final class Tools: @unchecked Sendable {
         try Files.patiently("the files") {
             var out: [String] = [], skipped = 0, missing: [String] = []
             for p in paths {
+                if let s = Missing.stands(p) { missing.append(s); continue }
                 let u = place(p)
                 var folder: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) else {
                     // "~/Movies/*.mov"
                     let star = u.lastPathComponent
+                    // A slip in one of several long paths: the file lies beside the others.
+                    let others = Set(paths.map { place($0).path })
+                    if let v = others.map({ ($0 as NSString).deletingLastPathComponent + "/" + star }).sorted().first(where: { !others.contains($0) && FileManager.default.fileExists(atPath: $0, isDirectory: &folder) && !folder.boolValue }) {
+                        out.append(v)
+                        missing.append("There is nothing at \(u.path). “\(star)” lies beside the other files, so that one was taken: \(v)")
+                        continue
+                    }
                     if let to = try? FileManager.default.destinationOfSymbolicLink(atPath: u.path) { missing.append("“\(star)” is a link to \(to), and there is nothing."); continue }
                     guard star.contains("*"), let all = try? FileManager.default.contentsOfDirectory(atPath: u.deletingLastPathComponent().path) else { missing.append("There is no file or folder at \(u.path).\(near(u))"); continue }
                     let hits = all.filter { fnmatch(star, $0, FNM_CASEFOLD) == 0 && !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }

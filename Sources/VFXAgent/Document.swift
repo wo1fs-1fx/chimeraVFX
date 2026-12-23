@@ -46,12 +46,12 @@ extension Guide {
     chimeravfx guide                       # how to make good videos: the text below
     chimeravfx ops                         # all commands; "chimeravfx help add_clip" tells all about one
     chimeravfx create_project "Trip to Rome" format=vertical
-    chimeravfx add_clip trip-to-rome ~/Movies/rome/forum.mov in=2 duration=4
+    chimeravfx add_clip trip-to-rome '<path of a video>' in=2 duration=4
     chimeravfx add_text trip-to-rome "Rome" at=0.5 duration=3 motion="Rise, Fade Out"
     chimeravfx set trip-to-rome c2 scale=110 opacity=80%        # the ids of clips are in the answers and in read_project
     chimeravfx render_frame trip-to-rome at=1 --picture frame.jpg
     chimeravfx apply edit.json trip-to-rome      # a list of commands as one step; "-" reads standard input
-    chimeravfx export_video trip-to-rome file=~/Desktop/rome.mp4
+    chimeravfx export_video trip-to-rome file=rome.mp4
     ```
 
     `--json` prints the whole reply, `--agent <name>` (or `CHIMERAVFX_AGENT`) says who makes the changes, `--offline` works on the
@@ -96,7 +96,7 @@ extension Guide {
         return json.load(urllib.request.urlopen(request))
 
     project = vfx(op="create_project", name="Trip to Rome", format="vertical")["project"]
-    reply = vfx(op="add_clip", project=project, media="/Users/me/Movies/rome/forum.mov", duration=4)
+    reply = vfx(op="add_clip", project=project, media="<path of a video>", duration=4)
     print(reply["message"], reply["data"]["clip"])
     ```
 
