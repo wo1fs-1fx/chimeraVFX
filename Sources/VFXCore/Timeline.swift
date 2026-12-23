@@ -346,9 +346,12 @@ public enum Timeline {
             k.duration = max(c.frame, c.snapToFrame(k.duration))
             var from = l
             for (lower, row) in went where l > 0 && lower >= 0 && lower < l { for x in row where x.start < k.end - 1e-6 && x.end > k.start + 1e-6 { from = max(from, x.lane + 1) } }
+            // (Below the main lane, too, but sound is in front of nothing.)
+            for (higher, row) in went where higher < 0 && higher > l && k.kind != .audio { for x in row where x.start < k.end - 1e-6 && x.end > k.start + 1e-6 { from = min(from, x.lane - 1) } }
+            while from != l, !isOpen(from, in: c) { from += l > 0 ? 1 : -1 }
             k.lane = taken.freeLane(from: from, k, down: l < 0 || k.kind == .audio)
             taken.add(k)
-            went[l, default: []].append((k.start, k.end, k.lane))
+            if l >= 0 || k.kind != .audio { went[l, default: []].append((k.start, k.end, k.lane)) }
             put.append(k)
         }
         c.clips += put
@@ -640,7 +643,7 @@ public enum Timeline {
     static func untangle(_ c: inout Comp) {
         let e = c.frame * 0.51, row = c.clips.map { (lane: $0.lane, start: $0.start, end: $0.end) }.sorted { ($0.lane, $0.start) < ($1.lane, $1.start) }
         guard zip(row, row.dropFirst()).contains(where: { $0.lane == $1.lane && $1.start < $0.end - e }) else { return }
-        var done = Taken(c, [])
+        var done = Taken(c, []), seen = done
         for var k in c.clips.sorted(by: { (abs($0.lane), $0.start) < (abs($1.lane), $1.start) }) {
             let was = k.lane, over = done.lanes(at: k), clash = over.contains(was)
             if !isOpen(was, in: c) {
@@ -650,12 +653,16 @@ public enum Timeline {
                 while clash, k.lane == was || !isFree(k.lane, k.start, k.end, in: c) || (c.lane(k.lane) != like && (c.lanes[k.lane] != nil || c.clips.contains { $0.lane == k.lane })) { k.lane += was < 0 ? -1 : 1 }
                 if clash { c.lanes[k.lane] = like }
             } else if was < 0 {
-                if clash { k.lane = freeLane(from: was, k.start, k.end, in: c, down: true, except: [k.id]) }
+                // (Sound is in front of nothing, so it only needs room.)
+                var under = k.kind == .audio ? was : seen.lanes(at: k).reduce(was) { min($0, $1 - 1) }
+                while under != was, !isOpen(under, in: c) { under -= 1 }
+                if clash || under != was { k.lane = freeLane(from: under, k.start, k.end, in: c, down: true, except: [k.id]) }
             } else {
                 k.lane = over.reduce(was) { max($0, $1 + 1) }
                 while k.lane != was, !isOpen(k.lane, in: c) { k.lane += 1 }
             }
             done.add(k)
+            if k.kind != .audio { seen.add(k) }
             if k.lane != was, let i = c.index(k.id) { c.clips[i].lane = k.lane }
         }
     }

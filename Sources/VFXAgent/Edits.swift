@@ -185,8 +185,11 @@ enum Edits {
         return 1 + (c.clips.filter { $0.lane > 0 && $0.start < to - e && $0.end > from + e && Check.hides($0, at: (max($0.start, from) + min($0.end, to)) / 2, p, c) }.map(\.lane).max() ?? 0)
     }
 
-    /// A lane no clip uses, above everything.
-    static func top(_ c: Comp) -> Int { max(0, c.clips.map(\.lane).max() ?? 0) + 1 }
+    /// A lane no clip uses, above everything. (None that is locked or hidden: nothing can be put there, or be seen.)
+    static func top(_ c: Comp) -> Int {
+        let high = max(0, c.clips.map(\.lane).max() ?? 0) + 1
+        return (high...high + 99).first { Timeline.isOpen($0, in: c) } ?? high
+    }
 
     // MARK: Motion
 

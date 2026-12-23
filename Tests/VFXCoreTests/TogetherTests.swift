@@ -102,6 +102,22 @@ import Testing
         #expect(starts(p).filter { !$0.key.hasPrefix("c") } == ["t1": 0, "n": 6, "a": 5, "b": 6, "d": 6] && Invariants.faults(p) == [])
     }
 
+    /// Below the main lane what lies in front stays in front as well, when something is in the way of only a part of it.
+    @Test func theOrderStaysBelowTheMainLane() {
+        for way in ["remove", "move"] {
+            var p = project()
+            p.comps[0].clips[3] = Clip(id: "x1", kind: .solid, lane: -1, start: 1, duration: 0.5)
+            p.comps[0].clips += [("x2", -2, 1, 0.5), ("d", -1, 5, 3), ("b", -2, 6, 1), ("a", -3, 6, 1)].map { (id: ID, lane: Int, start: Double, long: Double) in
+                var k = Clip(id: id, kind: id == "x2" ? .solid : .text, lane: lane, start: start, duration: long)
+                if id != "x2" { k.link = "l1" }
+                return k
+            }
+            if way == "remove" { Timeline.remove(["c1"], comp: "main", in: &p) } else { Timeline.move(["d", "b", "a"], by: -4, lanes: 0, comp: "main", in: &p) }
+            let lanes = ["x1", "d", "b", "a"].map { p.comps[0].clip($0)?.lane ?? 0 }
+            #expect(lanes == lanes.sorted(by: >) && Set(lanes).count == 4 && lanes[0] == -1 && starts(p)["d"] == 1 && Invariants.faults(p) == [], "\(way): \(lanes)")
+        }
+    }
+
     @Test func clipsGoToTheVeryFront() {
         var p = project()
         Timeline.move(["c2"], by: -4, lanes: 0, comp: "main", in: &p)
