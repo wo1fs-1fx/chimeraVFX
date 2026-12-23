@@ -385,8 +385,10 @@ import VFXRender
         let small = b.ok(["op": "fit_media", "clip": "all"]).message
         #expect(small == #"Nothing was changed: c1 “beach” was made smaller or moved, and so it doesn't fill the frame. To let it fill it: set {"clip": "c1", "set": {"position": "center", "scale": 100}}."#)
         b.ok(["op": "set", "clip": "c1", "set": ["position": "center", "scale": 100]])
-        let all = b.ok(["op": "fit_media", "clip": "all"]).message
-        #expect(all.contains("c1 “beach”") && all.contains(" fill the frame already.") && !all.contains(song) && !all.contains(text), "\(all)")
+        let every = b.ok(["op": "fit_media", "clip": "all"]), all = every.message
+        #expect(all.contains("c1 “beach”") && all.contains(" fill the frame already.") && !every.all.contains(song) && !every.all.contains(text), "\(every.all)")
+        // Who names them beside a picture hears that nothing was done with them.
+        for named: JSON in [.string("c1, \(text)"), ["c1", "Hello"]] { #expect(b.ok(["op": "fit_media", "clip": named]).warnings == ["\(text) “Hello” is no picture, so it stayed as it was."]) }
         #expect(try Bench.trip().ok(["op": "fit_media"]).message == "Nothing to do: there is no clip on the main lane.")
     }
 

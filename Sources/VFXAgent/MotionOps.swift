@@ -746,7 +746,21 @@ enum Motion {
                     Edits.change(k.id, f.comp.id, in: &p) { MotionPreset.remove(g, from: &$0, comp: f.comp, size: size) }
                     said.append("\(g == .enter ? "arrives" : "leaves") without \(m.preset.name) now")
                 }
-                for s in try ways.isEmpty || !others.isEmpty ? chosen(k, others, f) : [] {
+                let list = try ways.isEmpty || !others.isEmpty ? chosen(k, others, f) : []
+                /// Without the moves of the camera and those that go on, where they only move what is named. What they brought along goes with them: a pan makes the
+                /// picture larger, so that no edge is seen on the way.
+                func free(_ k: Clip) -> Clip {
+                    [MotionPreset.Group.camera, .loop].reduce(k) { k, g in
+                        var x = k
+                        MotionPreset.remove(g, from: &x, comp: f.comp, size: Sizing.natural(k, p, f.comp))
+                        return moving(k).allSatisfy { s in s.prop(x) == s.prop(k) || list.contains { $0.name == s.name } } ? x : k
+                    }
+                }
+                var still = free(k), calm = k
+                // (A pulse on top of it hides how large it is.)
+                for s in list where s.prop(still).isAnimated { s.set(Prop(rest(s, still)), in: &calm) }
+                still = free(calm)
+                for s in list {
                     if s.spec.id == "timeRemap", s.owner == .clip {
                         // Without its ramp the clip plays on from where it starts, the same way round, as long as there is footage.
                         let from = k.sourceTime(at: 0), back = k.playsBackwards, room = back ? from : (Timeline.sourceLength(k, in: p) ?? .infinity) - from
@@ -759,9 +773,13 @@ enum Motion {
                         said.append("plays \(back ? "backwards " : "")at normal speed again\(Edits.with(twins))")
                         continue
                     }
-                    let v = rest(s, k)
+                    let v = rest(s, still)
                     Edits.change(k.id, f.comp.id, in: &p) { s.set(Prop(v), in: &$0) }
                     said.append("\(s.name) stays at \(s.show(v))")
+                }
+                for s in k.specs.map({ Slot(owner: .clip, spec: $0, name: $0.id) }) where k.props[s.spec.id] != still.props[s.spec.id] && !list.contains(where: { $0.name == s.name }) {
+                    Edits.change(k.id, f.comp.id, in: &p) { $0.props[s.spec.id] = still.props[s.spec.id] }
+                    said.append("\(s.name) is \(s.show(s.prop(still).value)) again")
                 }
                 return said
             }
@@ -1076,7 +1094,8 @@ enum Motion {
                 if abs(q.ahead) > 1e-6, code.contains("time") {
                     call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
                 }
-                return "\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"
+                let when = ["at the start", "in the middle", "at the end"]
+                return "\(s.name) is \(Set(v).count == 1 ? "\(s.show(v[0])) \(Read.list(when))" : Read.list(zip(v, when).map { "\(s.show($0)) \($1)" }))"
             }
             var done: [(clip: ID, changes: [String])] = []
             for (title, named) in Titles.each(clips, f.comp) {

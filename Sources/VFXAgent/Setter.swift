@@ -535,6 +535,11 @@ struct Setter {
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
                 let into = key == "fadein"
+                // (Longer than the clip it would never be as loud as it is.)
+                if let d = TimeText.read(v, rate: f.comp.rate, length: k.duration), d > k.duration + f.comp.frame / 2, p.item(k.media)?.hasAudio ?? true {
+                    call.warn("\(k.id) is only \(Show.seconds(k.duration)) long, so its sound fades \(into ? "in" : "out") over all of it.")
+                    return try set(k.id, into ? "fadeIn" : "fadeOut", .number(k.duration.tidy), in: &p) ?? ""
+                }
                 if k.kind == .video || k.kind == .comp {
                     let silent = p.item(k.media).map { !$0.hasAudio } ?? false
                     call.warn("“\(into ? "fadeIn" : "fadeOut")” \(silent ? "is for sound, and \(k.label) is a video without any" : "fades the sound of \(k.id)"). For its picture: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(into ? "fade in" : "fade out")])).")
@@ -569,8 +574,14 @@ struct Setter {
             guard k.spec("pan") != nil, let side = ["left": -100.0, "l": -100, "right": 100, "r": 100, "center": 0, "centre": 0, "middle": 0, "c": 0][Easing.key(v.text ?? "")] else { return nil }
             return try set(k.id, "pan", .number(side), in: &p) ?? ""
         case "transparency", "transparent":
+            // (“True” doesn't say how much.)
+            if v == .bool(true) || ["true", "yes", "on"].contains(Easing.key(v.text ?? "")) {
+                guard let clip = call["clip"] else { call.warn("“\(key)” is in percent, so “true” was left out."); return "" }
+                throw CommandError("“\(key)” is in percent. To make \(own.count > 1 ? "them" : "it") half transparent: \(Show.call("set", ["clip": clip, "set": ["transparency": 50]])). To hide \(own.count > 1 ? "them" : "it"): \(Show.call("set", ["clip": clip, "set": ["enabled": false]])).")
+            }
             guard k.spec("opacity") != nil, let n = Read.number(v), n.value >= 0, n.value <= 100 else { return nil }
-            let part = n.unit.isEmpty && n.value > 0 && n.value < 1 ? n.value * 100 : n.value
+            let isPart = n.unit.isEmpty && n.value > 0 && n.value <= 1, part = isPart ? n.value * 100 : n.value
+            if isPart { call.warn("“\(key)” is in percent: \(n.value.short) was read as \(part.tidy.short)%. For \(n.value.short)% write \"\(n.value.short)%\".") }
             return try set(k.id, "opacity", .string("\(100 - part)%"), in: &p) ?? ""
         case "center", "centered", "centre":
             guard k.spec("position") != nil, v.bool != false else { return nil }
