@@ -119,7 +119,8 @@ struct Way: Equatable {
 
     /// Angles that are a direction say in their help what the numbers mean: "0 right, 90 down", "-90 is above". Without that, 0 is right and 90 is down.
     private func degrees(_ s: ParamSpec) -> Double? {
-        let h = s.help.lowercased()
+        // (What is turned “the other way” below 0 goes nowhere.)
+        let h = s.help.lowercased().replacingOccurrences(of: "the other way", with: "")
         guard s.unit == .degrees, ["angle", "direction", "light", "drift", "position"].contains(s.id), !h.contains("clock") else { return nil }
         let told = Way.told(h)
         guard !told.isEmpty || ["where", "way", "direction"].contains(where: h.contains) else { return nil }
