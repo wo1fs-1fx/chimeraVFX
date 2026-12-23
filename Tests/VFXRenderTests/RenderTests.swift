@@ -245,7 +245,8 @@ struct Shot {
         }
         #expect(try corners([:]) == [0, 0, 0, 0])
         k.effects = [Effect(id: "e", type: "fillBars", params: ["light": 50])]
-        for props: [String: Prop] in [[:], ["scale": 50], ["scale": 60, "position": Prop(.point(Vec2(-60, 0))), "rotation": 20]] { #expect(try corners(props).allSatisfy { abs($0 - 128) < 6 }, "\(props.keys)") }
+        let turned: [String: Prop] = ["scale": 60, "position": Prop(.point(Vec2(-60, 0))), "rotation": 20]
+        for props in [[:], ["scale": 50], turned, ["cropBottom": 40], ["cropTop": 30, "cropLeft": 45], turned.merging(["cropRight": 40]) { $1 }] { #expect(try corners(props).allSatisfy { abs($0 - 128) < 6 }, "\(props.keys)") }
     }
 
     @Test func missingThingsAreReported() throws {

@@ -318,14 +318,18 @@ import VFXCore
         b.no(["op": "delete_clips", "clip": "c1, c2"], "different compositions")
     }
 
-    /// What follows a clip that stays outside stands alone in the group, and the other way round; the file has no loose ends then.
+    /// What follows a clip that stays outside can't do so in the group, and the other way round. It stays where it was, and follows what that one
+    /// followed if it can. The file has no loose ends then.
     @Test func groupsLetGoOfTheRest() throws {
         let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c5", "position": [120, 40]])
         b.ok(["op": "set", "clip": "c6", "parent": "c5"])
         b.ok(["op": "set", "clip": "c4", "parent": "c6"])
         let g = b.ok(["op": "group", "clip": "c6", "name": "Title"])
         #expect(g.warnings.count == 2 && g.warnings.contains { $0.contains("c6") } && g.warnings.contains { $0.contains("c4") })
-        #expect(try b.project.comps.allSatisfy { c in c.clips.allSatisfy { $0.parent == nil } })
+        let inside = try #require(b.project.comps.compactMap { $0.clip("c6") }.first), outside = try b.clip("c4")
+        #expect(inside.parent == nil && inside.prop("position").value.point == Vec2(120, 40))
+        #expect(outside.parent == "c5" && outside.prop("position").value.point == .zero)
         #expect(b.store.remarks(b.id) == [])
     }
 

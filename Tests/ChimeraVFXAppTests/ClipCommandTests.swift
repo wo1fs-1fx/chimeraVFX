@@ -16,7 +16,7 @@ struct ClipCommandTests {
         return store.remarks(m.project!.id)
     }
 
-    /// A clip can't follow or show through one in another composition.
+    /// A clip can't follow or show through one in another composition. It follows what that one followed then.
     @Test func nestingLetsGoOfTheRest() throws {
         let m = try ModelBench.open { p in
             p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 0, 4, .text, lane: 1) { $0.parent = "a" }, .plain("c", 0, 4, .shape, lane: 2) { $0.parent = "b"; $0.matte = Matte(clip: "a") }]
@@ -24,7 +24,7 @@ struct ClipCommandTests {
         m.select("b")
         m.nest()
         #expect(m.project?.comps.last?.clips.map(\.parent) == [nil])
-        #expect(m.comp.clip("c")?.parent == nil && m.comp.clip("c")?.matte?.clip == "a")
+        #expect(m.comp.clip("c")?.parent == "a" && m.comp.clip("c")?.matte?.clip == "a")
         #expect(try remarks(m) == [])
         #expect(m.toast?.text.contains("2 clips") ?? false)
     }

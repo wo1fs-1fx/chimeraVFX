@@ -580,9 +580,8 @@ enum Editing {
             if !left.isEmpty { call.warn("\(Finder.some(left)) \(left.count == 1 ? "was" : "were") linked to what was deleted and \(left.count == 1 ? "is" : "are") still there. Delete \(left.count == 1 ? "it" : "them") too if nothing else needs \(left.count == 1 ? "it" : "them").") }
             let shapes = c.clips.filter { m in !ids.contains(m.id) && clips.contains { $0.matte?.clip == m.id } && !c.clips.contains { $0.matte?.clip == m.id && !ids.contains($0.id) } }
             if !shapes.isEmpty { call.warn("\(Finder.some(shapes)) only gave \(shapes.count == 1 ? "its" : "their") shape to what was deleted and can be seen now. Delete \(shapes.count == 1 ? "it" : "them") too if nothing else needs \(shapes.count == 1 ? "it" : "them").") }
-            // (Without its carrier a title is as it was before it moved.)
-            let e = Evaluator(project: p, comp: c), held = Set(clips.filter { !Carrier.isOne($0) }.map(\.id))
-            _ = p.edit(c.id) { $0.letGo(of: held, e) }
+            let e = Evaluator(project: p, comp: c)
+            _ = p.edit(c.id) { $0.part(from: ids, e) }
             if ripple == false { Timeline.lift(ids, comp: c.id, in: &p) } else { Timeline.remove(ids, ripple: ripple ?? false, comp: c.id, in: &p) }
             return ((named, c, p), clips.count == 1 ? "Delete “\(clips[0].name)”" : "Delete \(clips.count) clips")
         }
@@ -733,8 +732,11 @@ enum Editing {
             let shift = high >= 0 ? max(0, low) : low
             // They begin at 0 in there, unless something goes by when they are.
             let zero = Timeline.needClock(ids, in: c.id, p) ? 0 : a
-            n.clips = list.map { k in var k = k; k.start -= zero; k.lane -= shift; return k }
-            let rest = Set(c.clips.map(\.id)).subtracting(ids)
+            // What follows a clip on the other side can't do so any longer, and stays where it is.
+            let rest = Set(c.clips.map(\.id)).subtracting(ids), e = Evaluator(project: p, comp: c)
+            var own = c
+            own.part(from: rest, e)
+            n.clips = list.map { k in var k = own.clip(k.id) ?? k; k.start -= zero; k.lane -= shift; return k }
             func ties(_ k: Clip, _ to: Set<ID>) -> Bool { k.parent.map(to.contains) ?? false || k.matte.map { to.contains($0.clip) } ?? false }
             let apart = list.filter { ties($0, rest) }, loose = c.clips.filter { rest.contains($0.id) && ties($0, ids) }
             Timeline.forget(rest, in: &n)
@@ -749,11 +751,12 @@ enum Editing {
             if let i = leaves(row.first, after: false) { k.transitionIn = n.clips[i].transitionIn; n.clips[i].transitionIn = nil }
             if let i = leaves(row.last, after: true) { k.transitionOut = n.clips[i].transitionOut; n.clips[i].transitionOut = nil }
             p.comps.append(n)
-            if !apart.isEmpty { call.warn("\(Finder.some(apart)) followed or showed through a clip that isn't in the group, and stand\(apart.count == 1 ? "s" : "") alone.") }
+            if !apart.isEmpty { call.warn("\(Finder.some(apart)) followed or showed through a clip that isn't in the group, and no longer do\(apart.count == 1 ? "es" : "").") }
             p.edit(c.id) { c in
+                c.part(from: ids, e)
                 c.clips.removeAll { ids.contains($0.id) }
                 Timeline.forget(ids, in: &c)
-                if !loose.isEmpty { call.warn("\(Finder.some(loose)) followed or showed through a clip that is in the group now, and stand\(loose.count == 1 ? "s" : "") alone.") }
+                if !loose.isEmpty { call.warn("\(Finder.some(loose)) followed or showed through a clip that is in the group now, and no longer do\(loose.count == 1 ? "es" : "").") }
                 c.clips.append(k)
                 Timeline.pack(&c)
             }
