@@ -55,8 +55,8 @@ sandbox, so it has to be started from a shell that isn't in one itself, as those
   no harm, and has nothing in it that looks like a real path. Ours for `import_media` named `/Users/me/Movies/Rome` once, and in seven runs small models
   went on with such paths 26 times after an error had shown it. Now it says `<path of a video>`, and whoever sends that is told that it only stands for a
   path (`noPathLooksReal`). The instructions gave “end-2” as an example of a time, and it was copied into 37 calls of 169 runs: music stopped two seconds
-  before the video, a zoom ended early. Now the example is “end”, which does no harm. For the same reason `set` shows `{"speed": 1, "volume": 100,
-  "opacity": 100}`: whoever copies that changes nothing.
+  before the video, a zoom ended early. Now the example is “end”, which does no harm. For the same reason `set` shows
+  `{"speed": 1, "volume": 100, "opacity": 100}`: whoever copies that changes nothing.
 - **One table for everything.** Tools, help, command line and docs are made from it, so they can't say different things.
 
 ## What models send, and what becomes of it
@@ -147,8 +147,8 @@ checked against a real server; the rest are written from memory.
   fits, though every design says whatever it is told to, and the second time it was told that it was finished. We played the moment after the plain list
   eight times each: as it was, one try put a title in; with `Use one: add_title {"title": "Clean Title", "texts": ["<your words>"]}` as the last line, seven
   did. After the fifth list no wording helped any more, so the first answer has to be the right one. What such a line names is taken as it stands. So it is
-  only there where one tool is meant, not where a search finds effects, titles and transitions together (`listsEndWithTheirCall`). Nobody sent `<your
-  words>` as it stands, but whoever does is told that it only stands for what the title should say (`whatStandsForWords`).
+  only there where one tool is meant, not where a search finds effects, titles and transitions together (`listsEndWithTheirCall`). Nobody sent
+  `<your words>` as it stands, but whoever does is told that it only stands for what the title should say (`whatStandsForWords`).
 - **No praise for nothing.** A model once exported 21 seconds of black with a song and was told that there were no problems. Now that is one.
 - **What is there already isn't added again.** The same effect, text, title, shape or background at the same time, sent once more, is answered with “Nothing
   was added”, where it is, and the call that changes it. A model had put one effect over itself five times, because each time the answer said that it was
@@ -238,8 +238,8 @@ model again.
 
 **A tool that is called.** Look at what was changed, not at the answer: play the broken call on one project and the right one on another, and compare the
 two. The answer has tests of its own: that a note is there when something was guessed or ignored, that a call it suggests works. Here that is
-`scripts/test.sh CallTableTests ForgivingTests WrongTurnTests SloppyTests SpokenTests NameTests MeantTests ExampleTests OpTableTests MCPTests BatchTests
-OfferTests`, in about a minute once it is built (the first build takes some minutes and 1 GB, on a Mac).
+`scripts/test.sh CallTableTests ForgivingTests WrongTurnTests SloppyTests SpokenTests NameTests MeantTests ExampleTests OpTableTests MCPTests BatchTests OfferTests`,
+in about a minute once it is built (the first build takes some minutes and 1 GB, on a Mac).
 
 Three loops are worth copying. Leave out each needed argument of each command once, take the example out of the error, and run it: it has to work
 (`examplesInErrorsAreReal`). Then send each command with one argument only, and do the same (`examplesAreWhole`). Use a project whose name and ids are not
@@ -363,9 +363,9 @@ export default () => [{
 
 A check gets `log` (each call with `args`, `bad` and `result`), `final` (the last words), `home` (the server's folder) and `call`, to ask a tool yourself:
 `(await call('show_list', {})).text`. A task can also have `setup`, calls that are made before the model begins: `[['add_item', { item: 'soap' }]]`, then
-`before: ({ home, call }) => …`, what the check gets as `before`, to compare with what was there; `steps: 3` when it only gets that many turns, or `over:
-log => …` to end it by itself. Every task starts the server anew with an empty folder, `{home}` in a prompt; `~` is the folder `user` in it, for the server.
-`export const system = '…'` in the tasks file takes the place of the system message, for what the model should know from the beginning.
+`before: ({ home, call }) => …`, what the check gets as `before`, to compare with what was there; `steps: 3` when it only gets that many turns, or
+`over: log => …` to end it by itself. Every task starts the server anew with an empty folder, `{home}` in a prompt; `~` is the folder `user` in it, for the
+server. `export const system = '…'` in the tasks file takes the place of the system message, for what the model should know from the beginning.
 
 To try out a tasks file and its checks no model is needed: start [fake-model.mjs](../scripts/tool-calls/fake-model.mjs) with the calls that a good model
 would make, then with those of a bad one, and give `--url http://127.0.0.1:18440/v1` to `run.mjs`.
