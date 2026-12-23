@@ -118,7 +118,7 @@ extension FrameContext {
         if let w = memory.list.first(where: { $0.key == key }) { w.frame = memory.frame; return w }
         let k = min(1, Ways.longest / Double(max(a.width, a.height))), w = Int((Double(a.width) * k).rounded()), h2 = Int((Double(a.height) * k).rounded())
         // A few pixels hold nothing to go by, and coarse pictures of them can't be made.
-        guard min(w, h2) >= 32, let plan = engine.gpu.device.makeBuffer(length: 80, options: .storageModeShared), let e = commands.makeComputeCommandEncoder() else { return nil }
+        guard min(w, h2) >= 32, let plan = pool.numbers(80, .storageModeShared), let e = commands.makeComputeCommandEncoder() else { return nil }
         e.label = "ways"
         defer { e.endEncoding() }
         let step = WaySteps(encoder: e)
@@ -166,7 +166,7 @@ extension FrameContext {
     func between(_ a: Tex, _ b: Tex, part: Double, along ways: Ways, guide: (Tex, Tex)? = nil) -> Tex {
         let w = ways.there.width, h = ways.there.height, count = w * h
         let out = pool.take(max(a.width, b.width), max(a.height, b.height), guide == nil ? .rgba16Float : .r8Unorm)
-        if (engine.ways.arrivals?.length ?? 0) < count * 4 { engine.ways.arrivals = engine.gpu.device.makeBuffer(length: count * 4, options: .storageModePrivate) }
+        if (engine.ways.arrivals?.length ?? 0) < count * 4 { engine.ways.arrivals = pool.numbers(count * 4, .storageModePrivate) }
         guard let arrivals = engine.ways.arrivals, let e = commands.makeComputeCommandEncoder() else { return part < 0.5 ? a : b }
         e.label = "in between"
         defer { e.endEncoding() }
