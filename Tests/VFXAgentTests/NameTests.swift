@@ -491,10 +491,10 @@ import VFXRender
         #expect(b.ok(["op": "apply_look", "clip": "c1", "strength": "low"]).warnings.contains("“strength”: “low” was read as 60%."))
         #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "subtle cinematic", "strength": 30]).message.contains("“Golden Reel” at 30%"))
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "subtle cinematic look"]).message.contains("“Golden Reel” at 60%"))
-        // An effect stays one, and the opposite is never put on.
+        // An effect stays one, and the opposite of a word is that, and no look that has the word.
         b.ok(["op": "apply_look", "clip": "c3", "look": "heavy film grain"])
         #expect(b.k("c3").effects.map(\.type) == ["filmGrain"] && b.k("c3").effects.last?.params["amount"]?.value.number == 81)
-        b.no(["op": "apply_look", "clip": "c3", "look": "less vivid"], "There is no look called “less vivid”")
+        #expect(b.ok(["op": "apply_look", "clip": "c3", "look": "less vivid"]).message.contains("Saturation (Sat 80%)"))
     }
 
     /// One word that fits anything says nothing beside others, and neither do letters inside another word.
