@@ -523,6 +523,8 @@ final class Call {
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p, lines: false), in: &p) }
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
+            // (In a batch a later step can still want the mask.)
+            if draft == nil { Effects.unmask(from: old, to: &p).forEach(warn) }
             isOther = !p.isSaved(as: old)
             (base, edited) = (old, p)
             // (A batch looks at the end: what is missing may still come.)
@@ -663,6 +665,17 @@ final class Draft {
     func loneLeft(_ id: ID?) -> [String] {
         guard let p = id.flatMap({ entries[$0]?.now }) else { return [] }
         return lone.compactMap { x in p.comp(x.comp)?.clip(x.clip).map(x.keys) == 1 ? x.note : nil }
+    }
+
+    /// Takes off the masks that were only there for effects which are gone at the end, and says so.
+    func unmask() -> [String] {
+        entries.sorted { $0.key < $1.key }.flatMap { id, e -> [String] in
+            guard let base = e.base, base != e.now else { return [] }
+            var p = e.now
+            let said = Effects.unmask(from: base, to: &p)
+            if !said.isEmpty { entries[id]?.now = p }
+            return said
+        }
     }
 
     /// What was put in and waits for beats or sound that no step brought.

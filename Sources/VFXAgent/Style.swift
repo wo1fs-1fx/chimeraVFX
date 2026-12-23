@@ -1644,7 +1644,7 @@ enum Style {
             case .overlay: return clips
             // (Some effects are something for the ear, too.)
             case .effect, .stack: if seen.isEmpty, let d = p.def, Plan.heard(p.words, d) != nil { fit = clips }
-            case .look, .grade: if all, clips.count > 2, !footage.isEmpty { fit = footage }
+            case .look, .grade: if all, clips.count > 1, !footage.isEmpty { fit = footage }
             case .turn:
                 let set = p.ops[0]["set"]?.object ?? [:]
                 if set["volume"] != nil { fit = clips.filter(\.kind.hasAudio) } else if set["slowMotion"] ?? set["speed"] ?? set["reversed"] != nil { fit = clips.filter { $0.kind.hasSourceTime && (!all || $0.kind != .audio) } } else if all, !footage.isEmpty { fit = footage }

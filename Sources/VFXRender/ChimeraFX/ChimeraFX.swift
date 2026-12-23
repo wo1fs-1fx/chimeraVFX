@@ -197,11 +197,13 @@ private extension FrameContext {
 extension Clip {
     private var endsInBars: Bool { effects.last?.type == "cinemaBars" }
     /// Adds effects after those it has. A clip has one look: another one takes its place. The first goes under cinema bars at the end: they stay
-    /// black, whatever it does to the shadows.
+    /// black, whatever it does to the shadows. A look in a mask is for that part alone, and keeps its colors on top of the one for the rest.
     public mutating func add(_ list: [Effect]) {
         for e in list {
             if e.type != ChimeraFX.effect { effects.append(e); continue }
-            if let i = effects.firstIndex(where: { $0.type == e.type }) { effects[i] = e } else { effects.insert(e, at: effects.count - (endsInBars ? 1 : 0)) }
+            if let i = effects.firstIndex(where: { $0.type == e.type && $0.mask == e.mask }) { effects[i] = e; continue }
+            let inside = e.mask == nil ? effects.firstIndex { $0.type == e.type } : nil
+            effects.insert(e, at: inside ?? effects.count - (endsInBars ? 1 : 0))
         }
     }
     /// What a new look starts from: the clip without the one it has, and without the bars over it.

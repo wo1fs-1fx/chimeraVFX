@@ -419,6 +419,11 @@ import VFXRender
         // A name and how much of it is that look, and not an empty one that is called so.
         let half = b.ok(["op": "apply_look", "clip": "c4", "look": ["name": "teal punch", "strength": 50]]).message
         #expect(half.contains("has the look “Teal Punch”: Teal & Orange") && half.contains(" at 50%"), "\(half)")
+        // Of one video and one title, “all” is about the video, too.
+        let two = try Bench.trip(), video = two.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, title = two.ok(["op": "add_text", "text": "Hi"]).clip
+        #expect(two.ok(["op": "apply_look", "clip": "all", "look": "Silver"]).message.hasSuffix(" A look is for footage: \(title) “Hi” kept its colors."))
+        two.ok(["op": "style", "clip": "all", "style": "warm"])
+        #expect(try two.clip(title).effects.isEmpty && two.clip(video).effects.count == 1)
     }
 
     /// More light after a look took the look away again, and "a bit warmer" did, too.
@@ -450,6 +455,52 @@ import VFXRender
         b.no(["op": "apply_look", "clip": "c2", "black_white": false], "Say which “look”")
     }
 
+    /// A look that is switched off comes on again, and one in a mask is for that part alone.
+    @Test func looksThatAreOffOrInAMask() throws {
+        let b = try Bench.full()
+        func looks(_ k: ID) -> [String] { b.k(k).effects.filter { $0.type == ChimeraFX.effect }.map { "\(Show.look($0) ?? "?") \($0.params["strength"]?.value.number ?? 100) \($0.enabled) \($0.mask ?? "-")" } }
+        b.ok(["op": "apply_look", "clip": "c3", "look": "Golden Reel"]); b.ok(["op": "set_effect", "clip": "c3", "effect": "Golden Reel", "enabled": false])
+        #expect(b.ok(["op": "apply_look", "clip": "c3", "look": "Silver"]).warnings == ["The look on c3 “sunset” was switched off, and is on again now."] && looks("c3") == ["Silver 100.0 true -"])
+        let m = b.ok(["op": "add_mask", "clip": "c2", "shape": "ellipse"]).data["mask"]?.text ?? ""
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "Silver", "mask": .string(m)])
+        // How strong it is can only be about that one, a new look is for the picture around it.
+        b.ok(["op": "apply_look", "clip": "c2", "strength": 40]); b.ok(["op": "apply_look", "clip": "c2", "look": "Golden Reel"])
+        #expect(looks("c2") == ["Golden Reel 100.0 true -", "Silver 40.0 true \(m)"])
+        let was = b.k("c2").effects
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "Silver", "settings": ["contrast": 30]])
+        #expect(b.k("c2").effects[0] == was[0] && b.k("c2").effects[1].params["look"] != was[1].params["look"])
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "strength": 200]).warnings == ["“strength” goes from 0 to 100, so 200 became 100."] && looks("c2")[0] == "Golden Reel 100.0 true -")
+        // A clip has one look, so one of them is copied, and takes the place of the one that is there.
+        let r = b.ok(["op": "copy_effects", "from": "c2", "to": "c3"])
+        #expect(looks("c3") == ["Golden Reel 100.0 true -"] && !r.all.contains("remove_effect") && r.warnings.contains { $0.hasPrefix("The new look took the place of “Silver” (") && $0.hasSuffix(" on c3 “sunset”: a clip has one look.") } && r.warnings.contains { $0.hasPrefix("A clip has one look, so of those on c2 only “Golden Reel” (") }, "\(r.all)")
+    }
+
+    /// An effect lasts as long as its clip. With times it is an adjustment clip over that part, or the answer says what does it.
+    @Test func timesBesideEffects() throws {
+        let b = try Bench.full()
+        func new(_ r: CommandResult) throws -> String { let k = try b.clip(r.clip); return "\(k.kind) \(k.effects.map(\.type).joined(separator: " ")) \(k.start.short)–\(k.end.short)" }
+        #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs and glow", "start": 1, "duration": 2])) == "adjustment vhs glow 6–8")
+        #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "clouds", "start": 1, "duration": 2])) == "solid clouds 6–8")
+        // “Duration” is another word for the pause between two strikes, but not beside a start.
+        #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "lightning", "start": 1, "duration": 2])) == "solid lightning 6–8")
+        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "start": 0, "duration": 4]).warnings == ["c2 is 4 s long, so all of it has the effect."])
+        // Beside the clip: both calls work.
+        let over = b.no(["op": "add_effect", "clip": "c2", "effect": "crt", "start": 12, "end": 14], "c2 “beach” is over by then: it is 4 s long, and “start” and “end” are seconds from its start. For its last 2 s: add_effect {", " For that time of the video, whatever is there: add_adjustment {"), ways = try calls(over.message)
+        #expect(try ways.map { try new(b.ok($0)) } == ["adjustment crt 7–9", "adjustment crt 12–14"], "\(over.message)")
+        // Several clips have only the time of the video in common.
+        for (j, says) in [(["op": "add_effect", "clip": "c2, c3", "effect": "crt, glow", "start": 1, "duration": 2, "settings": ["mix": 50]], "An effect lasts as long as its clip. For a part of the video: "), (["op": "apply_look", "clip": "all", "look": "Silver", "strength": 40, "start": 1, "duration": 2], "A look lasts as long as its clip. For a part of the video: ")] as [(JSON, String)] {
+            for c in try calls(b.no(j, says).message) { let r = b.ok(c); #expect(try new(r).hasSuffix(" 1–3") && b.clip(r.clip).effects.allSatisfy { $0.params["mix"] == Prop(50) || $0.params["strength"] == Prop(40) }, "\(r.all)") }
+        }
+        b.no(["op": "apply_look", "clip": "c20, c21", "look": "Silver", "start": 0.5, "duration": 1], #""at": 0.5, "duration": 1, "comp": "comp1"}"#)
+        #expect(b.ok(["op": "add_effect", "clip": "c2, c3", "effect": "crt", "start": 0, "duration": 19]).warnings == ["All of these clips are within that time, so each has the effect from its start to its end."])
+        // A sound has no adjustment clip, so it is cut.
+        for c in try calls(b.no(["op": "add_effect", "clip": "c6", "effect": "echo", "start": 1, "duration": 2], "A sound effect lasts as long as its clip.").message) { b.ok(c) }
+        #expect(try b.row(-1).hasPrefix("c6 0-1, ") && b.comp.clips.contains { $0.kind == .audio && $0.start == 1 && $0.end == 3 })
+        // From 0 to 20 of a blur can only be its value.
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "blur", "from": 0, "to": 20])
+        #expect(try b.clip("c3").effects.last?.params["radius"]?.keys.map(\.v.number) == [0, 20])
+    }
+
     // MARK: Masks and mattes
 
     @Test func masks() throws {
@@ -477,6 +528,28 @@ import VFXRender
         b.ok(["op": "remove_mask", "clip": "c1"])
         #expect(try b.clip("c1").masks.isEmpty)
         b.no(["op": "set_mask", "clip": "c1", "feather": 2], "no mask")
+    }
+
+    /// A mask that was only there for an effect would cut the whole clip without it.
+    @Test func masksGoWithTheirEffect() throws {
+        let b = try Bench.colors(), off: JSON = ["op": "remove_effect", "clip": "c1", "effect": "blur"]
+        func masks() throws -> [ID] { try b.clip("c1").masks.map(\.id) }
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "blur"])
+        let one = b.ok(["op": "add_mask", "clip": "c1", "effect": "blur"]).data["mask"]?.text ?? "", r = b.ok(["op": "add_mask", "clip": "c1", "effect": "blur", "size": 30]), two = r.data["mask"]?.text ?? ""
+        #expect(try masks() == [two] && b.clip("c1").effects[0].mask == two && r.warnings == ["An effect has one mask, so this one took the place of \(one)."], "\(r.all)")
+        for j in [off, ["op": "set_effect", "clip": "c1", "effect": "blur", "mask": "none"], ["op": "apply_stack", "clip": "c1", "stack": "Basement Tape", "replace": true], ["op": "batch", "ops": [off, ["op": "add_text", "text": "Bye"]]]] as [JSON] {
+            let r = b.ok(j)
+            #expect(try masks().isEmpty && r.warnings.filter { $0 == "Mask \(two) was only there for Gaussian Blur, so it was taken off." }.count == 1, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // A later step can still want it, and what another effect uses stays.
+        b.ok(["op": "batch", "ops": [off, ["op": "add_effect", "clip": "c1", "effect": "pixelate", "mask": .string(two)], ["op": "add_effect", "clip": "c1", "effect": "glow", "mask": .string(two)]]])
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": "pixelate"])
+        #expect(try masks() == [two] && b.clip("c1").effects.map(\.mask) == [two])
+        #expect(b.ok(["op": "remove_mask", "clip": "c1"]).message == "Removed 1 mask from c1 “Solid”. Glow works on the whole picture now.")
+        // One that cuts the clip has nothing to do with its effects.
+        b.ok(["op": "add_mask", "clip": "c1", "shape": "ellipse"]); b.ok(["op": "remove_effect", "clip": "c1", "effect": "glow"])
+        #expect(try masks().count == 1)
     }
 
     /// Who can't see the picture has to be told that a cutout has nothing to cut out.

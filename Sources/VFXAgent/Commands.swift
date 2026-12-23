@@ -384,6 +384,7 @@ public final class CommandEngine: @unchecked Sendable {
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
+        if call.draft == nil { warnings += draft.unmask() }
         warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.left + draft.loneLeft(project)
         let done = list.count - failed
         // (A later step can have taken away what an earlier one offers a call for.)

@@ -266,6 +266,18 @@ struct Shot {
         }
     }
 
+    /// A picture as large as the frame has bars once some of it is cut away.
+    @Test func theBarsOfAPictureAsLargeAsTheFrame() throws {
+        for (props, masks) in [(["cropLeft": 30, "cropRight": 35], []), (["cropTop": 40], []), ([:], [Mask(id: "m", shape: .ellipse, props: ["size": Prop(.point(Vec2(40, 60)))])])] as [([String: Prop], [Mask])] {
+            var k = solid("k", "#FF8000", props)
+            k.masks = masks
+            #expect(try shot(project([k])).at(1, 1)[0] == 0)
+            k.effects = [Effect(id: "e", type: "fillBars", params: ["light": 100, "color": 100])]
+            let s = try shot(project([k]))
+            for (x, y) in [(1, 1), (198, 1), (1, 98), (198, 98), (100, 60)] { #expect(s.near(x, y, [255, 128, 0, 255], 8), "\(props.keys) \(x) \(y): \(s.at(x, y))") }
+        }
+    }
+
     @Test func missingThingsAreReported() throws {
         var v = Clip(id: "v", kind: .video, duration: 2)
         v.media = "gone"
