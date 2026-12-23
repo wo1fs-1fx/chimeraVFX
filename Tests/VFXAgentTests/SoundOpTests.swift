@@ -158,6 +158,15 @@ import VFXRender
     // MARK: How much, and for whom
 
     /// “volume” is percent, here as everywhere: 50 was read as -50 LUFS, and the music was gone.
+    /// Longer than its clip a fade would never come to its end.
+    @Test func aFadeIsNoLongerThanItsClip() throws {
+        let b = try Bench.colors(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 6]).clip
+        for (n, way) in [("fadeIn", "in"), ("fadeOut", "out")] {
+            let r = b.ok(["op": "set", "clip": .string(song), "set": [n: 100]])
+            #expect(try b.clip(song).prop(n).value.number == 6 && r.message.contains("\(n) 0 s → 6 s") && r.warnings == ["\(song) is only 6 s long, so its sound fades \(way) over all of it."], "\(r.all)")
+        }
+    }
+
     @Test func volumeIsNoLoudness() throws {
         let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), clip = JSON.string(song)
         let r = b.ok(["op": "match_loudness", "clip": clip, "volume": 50])

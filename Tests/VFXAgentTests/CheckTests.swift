@@ -48,6 +48,11 @@ import VFXCore
         b.ok(["op": "add_generator", "generator": "snow", "at": 12, "duration": 3, "lane": 1])
         b.ok(["op": "add_solid", "color": "red", "at": 15, "duration": 2, "lane": 1])
         #expect(lines(b).contains("The picture is black behind") && lines(b).contains("“Snow” from 0:10.00 to 0:15.00"), "\(lines(b))")
+        // From the end of the main lane it goes over the pictures and not between them.
+        let c = try Bench.colors(), snow = c.ok(["op": "add_generator", "generator": "snow", "duration": 3, "lane": 0]).clip
+        #expect(lines(c).contains(#"“Snow” goes on until 0:13.00: black at the end. → move {"clip": "\#(snow)", "to": 7, "lane": 1}"#), "\(lines(c))")
+        c.ok(["op": "move", "clip": .string(snow), "to": 7, "lane": 1])
+        #expect(try !lines(c).contains("black at the end") && c.row(0) == "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10", "\(lines(c))")
     }
 
     @Test func wordsOnBlackAreAStyle() throws {

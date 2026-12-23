@@ -205,6 +205,9 @@ import VFXRender
         #expect(try b.clip("c2").effects.map(\.type) == ["vhs", "filmGrain", "vignette"])
         b.ok(["op": "reorder_effects", "clip": "c2", "effect": "vignette", "to": "first"])
         #expect(try b.clip("c2").effects.map(\.type) == ["vignette", "vhs", "filmGrain"])
+        // A preset with a change of its own, sent again, changes nothing: no “28% → 30%” is told then.
+        let fine: JSON = ["op": "set_effect", "clip": "c2", "effect": "filmGrain", "preset": "Fine Stock", "settings": ["amount": 30]]
+        #expect(b.ok(fine).message.contains("preset Fine Stock, amount") && b.ok(fine).message == "Nothing to change: it is like that already.")
         // The tape is there already, with the same settings.
         #expect(b.ok(["op": "copy_effects", "from": "c2", "to": "c3, c5"]).message.contains("Copied Vignette, Film Grain from c2"))
         #expect(try b.clip("c3").effects.map(\.type) == ["vhs", "vignette", "filmGrain"])
@@ -259,6 +262,10 @@ import VFXRender
         #expect(had.message.hasPrefix("Added “Basement Tape”") && more.message.hasPrefix("Nothing was added: c3 “Solid” has “Basement Tape” already") && on("c3").count == n, "\(more.all)")
         let next = b.ok(["op": "apply_stack", "clip": "c3, c4", "stack": "Basement Tape"])
         #expect(next.message.contains("to c4") && next.warnings.contains { $0.hasPrefix("c3 “Solid” had it already") } && on("c4") == on("c3") && on("c3").count == n, "\(next.all)")
+        // What a clip had of its own isn't counted among what the stack has.
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "vignette", "settings": ["amount": 20]]); b.ok(["op": "apply_stack", "clip": "c1", "stack": "Basement Tape"])
+        let own = b.k("c1").effects[0].id, again = b.ok(["op": "apply_stack", "clip": "c1", "stack": "Basement Tape"]).message
+        #expect(again.hasPrefix("Nothing was added: ") && !again.contains(own + " ") && on("c1").count == n + 1, "\(again)")
         // Copies. What was there with other settings is told, with the call that takes it out.
         b.ok(["op": "add_effect", "clip": "c5", "effect": "glow", "settings": ["amount": 40]])
         let copy: JSON = ["op": "copy_effects", "from": "c5", "to": "c4"]
@@ -514,6 +521,9 @@ import VFXRender
         b.ok(["op": "ease", "clip": "c1", "influence": 80, "side": "in", "keyframe": -1])
         #expect(try b.clip("c1").props["opacity"]?.keys.last?.intoEase.first?.influence == 80)
         b.no(["op": "ease", "clip": "c2", "ease": "snappy"], "no movement")
+        #expect(b.ok(["op": "set_expression", "clip": "c1", "property": "position", "expression": "[time * 30, 5]"]).message.contains("position is 0, 5 px at the start, 30, 5 px in the middle and 59, 5 px at the end."))
+        #expect(b.ok(["op": "set_expression", "clip": "c1", "property": "position", "expression": "[40, 5]"]).message.contains("position is 40, 5 px at the start, in the middle and at the end."))
+        b.ok(["op": "undo", "steps": 2])
         b.ok(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "time * 90"])
         #expect(b.ok(["op": "get_clip", "clip": "c1"]).message.contains("time * 90"))
         b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "wiggle(2,"], "doesn't work")

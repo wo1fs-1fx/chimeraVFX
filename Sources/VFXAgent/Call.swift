@@ -39,7 +39,7 @@ final class Call {
             if ["args", "arguments", "params", "parameters", "input", "kwargs", "actioninput", "toolinput"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
         func take(_ a: Arg, _ k: String, _ v: JSON) throws {
-            let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
+            let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = ["effect", "look", "stack", "preset", "motion", "transition"].contains(a.name) ? Call.percents(loose ? Call.unpacked(v) : v) : loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { (given[a.name], written[a.name]) = (value, Easing.key(k)); return }
@@ -100,6 +100,8 @@ final class Call {
             if a.name == "clip", (op.takesAway ? ["to", "on", "onto", "source"] : ["to"]).contains(Easing.key(k)), Read.number(v) != nil { continue }
             rest[k] = nil
             try take(a, k, u?.value ?? v)
+            // (What was called an effect and is one goes on as that.)
+            if a.name == "motion", Easing.key(k) == "effect", let l = Call.unpacked(v).strings, !l.isEmpty, l.allSatisfy({ Adding.effect($0, self) != nil }) { continue }
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
@@ -113,6 +115,15 @@ final class Call {
             let odd = rest.isEmpty || op.name == "set" ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
+    }
+
+    /// “Golden hour at 40 percent” and “40% golden hour” in the place of a name are “golden hour 40%”.
+    private static func percents(_ j: JSON) -> JSON {
+        if let a = j.array { return .array(a.map(percents)) }
+        guard case .string(let s) = j, s.range(of: #"(?i)\d\s*(%|percent|per cent|pct)"#, options: .regularExpression) != nil else { return j }
+        return .string(s.replacingOccurrences(of: #"(?i)(\d)\s*(percent|per cent|pct)\b"#, with: "$1%", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\s+(at|with|by)\s+(\d+(\.\d+)?\s*%)"#, with: " $2", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)^\s*(\d+(\.\d+)?\s*%)\s+(of\s+)?([^,;%]+?)\s*$"#, with: "$4 $1", options: .regularExpression))
     }
 
     /// "from": 2, "duration": 3 is from 2 to 5, where a command only knows the two ends.

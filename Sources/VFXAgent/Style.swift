@@ -35,6 +35,10 @@ enum Style {
         private(set) var lacks: [String] = []
         /// What it came to beside its name: “stronger than usual”.
         fileprivate(set) var came = ""
+        /// Other words for it that came as well: “bright, high key”.
+        var also: [String] = []
+        /// “Warm” and “high contrast” say how it is to be, and are done once. “Warmer” and “more contrast” change what is there each time.
+        fileprivate var isState: Bool { asked?.isThan != true && (kind != .grade || !([words] + also).flatMap(Op.words).contains { $0.hasSuffix("er") || $0 == "too" || Style.above.contains($0) || Style.below.contains($0) }) }
         /// A value of the look, “contrast 20”, and not a change of it, with what there is to say about how it was read.
         fileprivate(set) var isValue = false, note: String?
 
@@ -193,7 +197,7 @@ enum Style {
         var tone: Part? {
             guard kind == .look, ops.count == 1, let n = look, Easing.key(n) != Easing.key(words), var p = Style.tones[n].flatMap({ Style.part("grade " + $0) }) else { return nil }
             if let s = ops[0]["strength"]?.double { p.ops = p.ops.map { Style.scaled($0, s / 100) } }
-            p.words = words
+            (p.words, p.also) = (words, also)
             return p
         }
 
@@ -433,7 +437,8 @@ enum Style {
         for t in tuned {
             for (list, to) in [(["more", "high", "higher", "strong", "stronger", "extra", "much", "hard", "harder", "rich", "richer", "increase", "raise", "boost"], t.up), (["less", "low", "lower", "weak", "weaker", "little", "soft", "softer", "reduce", "decrease", "no", "without"], t.down)] {
                 guard let to, let p = out[Easing.key(to)] else { continue }
-                for w in list { for n in t.names where out[Easing.key(w + n)] == nil { out[Easing.key(w + n)] = p } }
+                // (Soft warmth is some.)
+                for w in list where !w.hasPrefix("soft") || !["temperature", "exposure"].contains(t.id) { for n in t.names where out[Easing.key(w + n)] == nil { out[Easing.key(w + n)] = p } }
                 if t.id == "saturation" { for w in ["increase", "raise", "boost", "stronger", "richer", "reduce", "decrease", "weaker"] where list.contains(w) { for n in ["color", "colors", "colour", "colours"] { out[w + n] = p } } }
             }
         }
@@ -926,7 +931,12 @@ enum Style {
     static func read(_ text: String, exact: Bool = false) -> (parts: [Part], without: [Part], unknown: [String], spare: [String]) {
         var parts: [Part] = [], without: [Part] = [], unknown: [String] = [], spare: [String] = []
         // (Said twice, it is as it was said more fully.)
-        func add(_ p: Part) { if let i = parts.firstIndex(where: { $0.name == p.name }) { if !p.said.isEmpty { parts[i] = p } } else { parts.append(p) } }
+        func add(_ p: Part) {
+            guard let i = parts.firstIndex(where: { $0.name == p.name }) else { return parts.append(p) }
+            let names = [parts[i].words] + parts[i].also + [p.words]
+            if !p.said.isEmpty { parts[i] = p }
+            parts[i].also = names.reduce(into: []) { l, n in if n != parts[i].words, !l.contains(n) { l.append(n) } }
+        }
         var text = clean(text.lowercased()), values: [String: (name: String, number: Double, part: Part)] = [:]
         while let v = value(in: text, exact: exact) {
             let k = "value\(values.count)"
@@ -1165,7 +1175,7 @@ enum Style {
                 (#"\b(increase|raise|boost|reduce|decrease|lower) (?:the|its) "#, "$1 "), (#"\b(?:tone|dial) (?:it |this |that |them )?(?:down|back)\b(?: the| its)?"#, "less"), (#"\b(?:dial|crank|turn) (?:it|this|that|them) up\b"#, "more"),
                 (#"\b(?:turn|bring|pump|crank) up (?:the |its )?(?=\#(names)\b)"#, "more "), (#"\b(?:turn|bring) down (?:the |its )?(?=\#(names)\b)"#, "less "),
                 (#"\b(?:(?:turn|bring|pump|crank) )?(?:the |its )?\#(names) up\b"#, "more $1"), (#"\b(?:(?:turn|bring) )?(?:the |its )?\#(names) down\b"#, "less $1"),
-                (#"\b(?:lots|a lot|plenty|tons) of (?=\#(names)\b)"#, "much "), (#"\b(more|less|higher|lower|high|low|increase|raise|boost|reduce|decrease) \#(names) (?:and|&) (?=\#(names)\b)"#, "$1 $2 and $1 "), (#"\btinted\b"#, "tint"),
+                (#"\b(?:lots|a lot|plenty|tons) of (?=\#(names)\b)"#, "much "), (#"\ba (?:little|(?:little )?bit of|touch of|hint of) (?=\#(names)\b)|\b(?:soft|subtle|gentle|slight|mild) (?=warmth\b)"#, "a little more "), (#"\b(more|less|higher|lower|high|low|increase|raise|boost|reduce|decrease) \#(names) (?:and|&) (?=\#(names)\b)"#, "$1 $2 and $1 "), (#"\btinted\b"#, "tint"),
                 (#"\b(?:twice|double) the (brightness|exposure|contrast|saturation)\b"#, "$1 200 percent"), (#"\bhalf (?:the )?(brightness|exposure|contrast|saturation)\b"#, "$1 -50"),
                 (#"\b(blu|purpl)e?-?ish\b"#, "$1e"), (#"\b(red|green|yellow|pink|orange|brown)d?-?ish\b"#, "$1"), (" {2,}", " ")]
         return (count + ways).reduce(s) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
@@ -1410,9 +1420,9 @@ enum Style {
 
     /// A part in words: “warm → the look Honey Hour”. What only means itself, like “warmer”, is said once.
     private static func what(_ p: Part) -> String {
-        if [.grade, .turn].contains(p.kind), Easing.key(p.words) == Easing.key(p.name) { return full(p) }
+        if [.grade, .turn].contains(p.kind), p.also.isEmpty, Easing.key(p.words) == Easing.key(p.name) { return full(p) }
         let cut = p.ops.first?["op"] == "add_transition"
-        return "\(p.words) → \([.grade, .turn].contains(p.kind) ? "" : "the \(cut ? "transition" : p.kind == .stack ? "effects" : p.kind == .motion ? "movement" : p.kind.rawValue) ")\(full(p))"
+        return "\(([p.words] + p.also).joined(separator: " and ")) → \([.grade, .turn].contains(p.kind) ? "" : "the \(cut ? "transition" : p.kind == .stack ? "effects" : p.kind == .motion ? "movement" : p.kind.rawValue) ")\(full(p))"
     }
     private static func full(_ p: Part) -> String { p.name + (p.details.isEmpty ? "" : " with \(Read.list(p.details))") + (p.lacks.isEmpty ? "" : " without \(Read.list(p.lacks))") + (p.came.isEmpty ? "" : ", \(p.came)") }
 
@@ -1773,7 +1783,8 @@ enum Style {
             var left: [Int] = []
             for i in looks where i != main && parts[i].tone == nil {
                 let n = parts[i].look ?? ""
-                if fit.contains(where: \.kind.isVisual) { call.warn("A clip has one look, so “\(n)” was left out. To have it instead: \(Show.call("apply_look", ["clip": Plan.ids(all ? [] : fit), "look": .string(n)])).") }
+                // (“Vintage, old postcard” is one look with two names.)
+                if let main, n == name { parts[main].also.append(parts[i].words) } else if fit.contains(where: \.kind.isVisual) { call.warn("A clip has one look, so “\(n)” was left out. To have it instead: \(Show.call("apply_look", ["clip": Plan.ids(all ? [] : fit), "look": .string(n)])).") }
                 left.append(i)
             }
             var groups: [(main: Bool, was: String?, clips: [Clip])] = []
@@ -1782,7 +1793,7 @@ enum Style {
                 if let i = groups.firstIndex(where: { $0.main != stays && $0.was == was }) { groups[i].clips.append(k) } else { groups.append((!stays, was, [k])) }
             }
             for g in groups {
-                var sum: [String: Double] = [:], by: [String: Int] = [:]
+                var sum: [String: Double] = [:], by: [String: Int] = [:], more: Set<String> = []
                 if g.main, let main {
                     var o = parts[main].ops.first { $0["look"] != nil } ?? [:]
                     o["op"] = nil
@@ -1798,7 +1809,7 @@ enum Style {
                                 func part(_ j: String?) -> Double? { j.flatMap { try? JSON.parse($0) }.map { ChimeraFX.amount(of: n, in: $0) } }
                                 let usual = part(Words.look(name ?? "")?.json) ?? 0, now = has ? part(there(ChimeraFX.effect, g.clips[0])?.params["look"]?.value.text) ?? usual : usual
                                 let d = boost.much == .more ? v * (boost.bit ? 0.5 : 1) : usual + v - now
-                                if d * v > abs(v) / 2 { sum[n, default: 0] += d.rounded() }
+                                if d * v > abs(v) / 2 { sum[n, default: 0] += d.rounded(); more.insert(n) }
                             }
                             p.came = t.name
                         } else {
@@ -1828,6 +1839,7 @@ enum Style {
                         let lack = g.clips.filter { k in g.main && g.was != name || (there(ChimeraFX.effect, k)?.params["look"].flatMap { try? JSON.parse($0.value.text) }.map { abs(ChimeraFX.amount(of: n, in: $0) - (v.double ?? 0)) > 0.5 } ?? true) }
                         if !lack.isEmpty { send("apply_look", lack, [n: Effects.exact(v)]) }
                         for k in g.clips { came[i].append((k, Style.what(parts[i]), lack.contains { $0.id == k.id })) }
+                        more.insert(n)
                         continue
                     }
                     let p = parts[i].tone ?? parts[i], times = parts[i].boost.map { $0.much == .more ? 1 : $0.much == .twice ? 2 : 1.7 } ?? 1
@@ -1836,11 +1848,28 @@ enum Style {
                         // The later one of two opposites counts.
                         if let old = sum[n], old * v < 0, let j = by[n] { call.warn("“\(parts[j].words)” and “\(parts[i].words)” are opposites, so only the second was done."); came[j].removeAll { c in g.clips.contains { $0.id == c.clip.id } }; sum[n] = v } else { sum[n, default: 0] += v }
                         by[n] = i
+                        if !parts[i].isState { more.insert(n) }
                     }
                     for k in g.clips { came[i].append((k, Style.what(p), true)) }
                 }
-                if !sum.isEmpty { send("apply_look", g.clips, sum.mapValues { .string(($0 < 0 ? "-=" : "+=") + "\(abs($0).tidy)%") }) }
-                if !g.main, let was = g.was, let main, let n = name, came[main].contains(where: { $0.clip.id == g.clips[0].id }) { call.warn("\(Finder.some(g.clips)) \(g.clips.count == 1 ? "keeps its" : "keep their") \(was == "Grade" ? "grade" : "look “\(was)”"), and “\(parts[main].words)” changes it. To have “\(n)” instead: \(Show.call("apply_look", ["clip": Plan.ids(g.clips), "look": .string(n)])).") }
+                // (What is as warm already as “warm” makes it isn't made warmer by saying so again.)
+                func value(_ n: String, _ j: String?) -> Double { j.flatMap { try? JSON.parse($0) }.map { ChimeraFX.amount(of: n, in: $0) } ?? 0 }
+                let plain = LookStore.shared.all.first { $0.name == (g.main ? name : g.was) }?.json
+                var adds: [(amounts: [String: Double], clips: [Clip])] = []
+                for k in g.clips {
+                    let old = g.main && g.was != name ? plain : there(ChimeraFX.effect, k)?.params["look"]?.value.text
+                    let own = sum.reduce(into: [String: Double]()) { l, s in
+                        let d = more.contains(s.key) ? s.value : (value(s.key, plain) + s.value).clamped(-100, 100) - value(s.key, old)
+                        if d * s.value > 0, abs(d) > 0.5 { l[s.key] = d }
+                    }
+                    if let i = adds.firstIndex(where: { $0.amounts == own }) { adds[i].clips.append(k) } else { adds.append((own, [k])) }
+                    for i in list where i != main || !g.main {
+                        guard !parts[i].isValue, let j = came[i].firstIndex(where: { $0.clip.id == k.id && $0.new }), let p = parts[i].tone ?? parts[i] as Part?, !p.ops[0].contains(where: { own[$0.key] != nil }) else { continue }
+                        came[i][j] = (k, ([p.words] + p.also).joined(separator: " and "), false)
+                    }
+                }
+                for a in adds where !a.amounts.isEmpty { send("apply_look", a.clips, a.amounts.mapValues { .string(($0 < 0 ? "-=" : "+=") + "\(abs($0).tidy)%") }) }
+                if !g.main, let was = g.was, let main, let n = name, came[main].contains(where: { $0.clip.id == g.clips[0].id && $0.new }) { call.warn("\(Finder.some(g.clips)) \(g.clips.count == 1 ? "keeps its" : "keep their") \(was == "Grade" ? "grade" : "look “\(was)”"), and “\(parts[main].words)” changes it. To have “\(n)” instead: \(Show.call("apply_look", ["clip": Plan.ids(g.clips), "look": .string(n)])).") }
             }
             for i in left { if let p = parts[i].leaving(out: [], look: true) { parts[i] = p } else { parts[i].ops = [] } }
         }

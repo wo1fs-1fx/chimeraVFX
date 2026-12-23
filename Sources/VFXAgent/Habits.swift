@@ -15,6 +15,35 @@ enum Habits {
         return (name == "delete_clips" ? taking(word, op) : about(word, op), "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
     }
 
+    /// "fade" joins two clips, or all of them, unless it says which end is meant: {"in": 1, "out": 2}, {"type": "out"}. Then the clip fades there, or the
+    /// whole video when none is named.
+    static func fade(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
+        let key = Easing.key(word), both = ["fadeinout", "fadeinandout", "addfadeinout", "fadeinfadeout"].contains(key)
+        guard both || ["fade", "addfade", "applyfade", "fadeclip", "fadevideo"].contains(key) else { return nil }
+        var o = given
+        for box in ["arguments", "args", "input", "parameters", "params", "settings"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
+        var ends = Motion.fades(&o)
+        if ends.isEmpty, both { ends = [(false, nil), (true, nil)] }
+        guard !ends.isEmpty else { return nil }
+        if o.keys.contains(where: { ["clip", "clips", "clipid", "clipids", "id", "ids", "target"].contains(Easing.key($0)) }) {
+            o["motion"] = ends.count == 2 ? "fade" : ends[0].out ? "fade out" : "fade in"
+            if ends.count == 2 { for e in ends { o[e.out ? "out" : "in"] = e.long ?? true } } else if let l = ends[0].long { o["duration"] = o["duration"] ?? l }
+            given = o
+            return Op.find("apply_motion").map { ($0, "“\(word)” is called apply_motion here, with \"motion\": \"fade in\" or \"fade out\".") }
+        }
+        func at(_ out: Bool) -> JSON { out ? "end" : 0 }
+        let note = "“\(word)” is called add_transition here, with \"at\": 0 for the start of the video and \"end\" for its end."
+        if ends.count == 2, ends[0].long != ends[1].long, o["duration"] == nil {
+            let steps = ends.map { e in JSON.object(o.merging(["op": "add_transition", "at": at(e.out), "duration": e.long ?? .null]) { $1 }) }
+            given = ["ops": .array(steps)]
+            return Op.find("batch").map { ($0, note) }
+        }
+        o["at"] = ends.count == 2 ? "0, end" : at(ends[0].out)
+        if let l = ends[0].long { o["duration"] = o["duration"] ?? l }
+        given = o
+        return Op.find("add_transition").map { ($0, note) }
+    }
+
     /// Only which command it would be.
     static func op(_ word: String) -> Op? { var none: [String: JSON] = [:]; return command(word, &none)?.op }
 
@@ -34,10 +63,10 @@ enum Habits {
             if way == nil || sides.values.allSatisfy({ $0.bool == false }) { for k in sides.keys { given[k] = nil } }
             return ("set", ["flip": way ?? (sides.isEmpty ? "horizontal" : .object(sides))])
         case "flipvertical": return ("set", ["flip": "vertical"])
-        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo":
+        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo", "timelapse", "hyperlapse":
             // "factor": 2 is twice as slow for the one and twice as fast for the other.
             let slow = key.hasPrefix("slow"), much = given.keys.first { ["factor", "rate", "multiplier", "amount", "times", "by", "value", "ratio"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.flatMap(Read.number)
-            let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? 2
+            let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? (key.hasSuffix("lapse") ? 8 : 2)
             // (Slow motion is smooth: see `Setter.slowMotion`.)
             if slow, let own = given.keys.first(where: { Easing.key($0) == "speed" }) { given["slowMotion"] = given.removeValue(forKey: own) }
             return ("set", [slow ? "slowMotion" : "speed": .number(((k > 1) == slow ? 1 / k : k).tidy)])
@@ -60,6 +89,8 @@ enum Habits {
         case "rename", "renameclip": return valued("name", &given)
         case "center", "centerclip": return ("set", ["position": "center"])
         case "setportrait", "makeportrait", "setvertical", "makevertical", "converttovertical", "setsquare", "makesquare", "setlandscape", "makelandscape": return ("update_project", ["format": .string(["portrait", "vertical", "square"].first(where: key.hasSuffix) ?? "landscape")])
+        case _ where ["croptosquare", "cropsquare", "converttosquare", "converttoportrait", "converttolandscape", "resizecanvas", "canvassize", "reframe", "reframevideo", "autoreframe"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"):
+            return ("update_project", ["square", "portrait", "landscape"].first(where: key.hasSuffix).map { ["format": .string($0)] } ?? [:])
         case "setframerate", "setvideoframerate", "changeframerate": return ("update_project", given.keys.first { ["value", "rate", "to"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.map { ["fps": $0] } ?? [:])
         // (“Remove noise” is about the picture of a video.)
         case "denoiseaudio", "cleanaudio", "cleanupaudio", "removebackgroundnoise", "reducebackgroundnoise": return ("add_effect", ["effect": "voiceIsolation"])
@@ -77,6 +108,8 @@ enum Habits {
         case "crop", "cropclip", "cropvideo":
             // {"left": 10, "right": 10}: how much goes at each side.
             let sides = given.filter { ["left", "right", "top", "bottom"].contains(Easing.key($0.key)) }
+            // {"aspect": "1:1"} without a clip is about the whole video.
+            if sides.isEmpty, has("aspect", "aspectratio", "ratio", "format"), !has("clip", "clips", "clipid", "clipids", "id", "target") { return ("update_project", [:]) }
             guard !sides.isEmpty else { return nil }
             for k in sides.keys { given[k] = nil }
             return ("set", ["crop": .object(Dictionary(sides.map { (Easing.key($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }))])
