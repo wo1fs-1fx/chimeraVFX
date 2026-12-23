@@ -16,6 +16,9 @@ struct Echo {
     private(set) var project: ID? { didSet { if project != oldValue { told = false } } }
     var told = false
 
+    /// The files brought into a project last, as they were written. Whoever begins it anew needs them again.
+    private var brought: (project: ID, files: [String])?
+
     /// Commands that do something once more each time.
     private static let making: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator"]
     private static let adding = making.union(["add_effect", "add_mask", "apply_stack", "copy_effects", "style", "duplicate", "delete_range", "insert_time", "freeze_frame", "cut_to_beat", "reverse", "slip"])
@@ -58,6 +61,10 @@ struct Echo {
             if r.ok, op.use == .changes { changes += 1 }
             return r
         }
+        if op.name == "import_media", r.ok, let id = r.project, let files = args.first(where: { op.arg($0.key)?.name == "files" }).flatMap({ Call.unpacked($0.value).strings }) {
+            let had = brought?.project == id ? brought?.files ?? [] : []
+            brought = (id, had + files.filter { !had.contains($0) })
+        }
         let key = op.name + JSON.object(args.filter { $0.key != "op" }).string(), old = past[key], reads = op.use != .changes && op.name != "batch"
         let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, times = same ? (old?.times ?? 0) + 1 : 1
         let still = old?.at == changes
@@ -95,10 +102,23 @@ struct Echo {
             guard still else { return r }
             let now = (r.project ?? project).map(read), empty = now?.data["clips"]?.double == 0
             if op.name == "create_project" {
+                // The files of the one before, which the answer names: with them as a call five of twelve went on, and one of twelve without.
+                if empty, let id = r.project, let b = brought, b.project != id, r.warnings.contains(where: { $0.contains(b.project) }) {
+                    out.message = "The project is finished. Next: \(Show.call("import_media", ["project": .string(id), "files": .list(b.files)]))."
+                    out.warnings = []
+                    return out
+                }
                 guard times > 2, let id = r.project else { return r }
                 // The next step as a call, and nothing that sounds like a mistake: that would be a reason to begin once more.
                 let next = now?.data["next"]?.text ?? "", fill = next.hasPrefix("Next: ") ? "The next step is to fill it. Call \(next.dropFirst(6))" : "The next step is to fill it. Call add_generator with \(Show.call("add_generator", ["project": .string(id), "generator": "aurora", "duration": 5]).drop { $0 != "{" }), or another generator (gradient, starfield, synthHorizon, neonTunnel…). Files go on it with add_clip."
                 out.message = "Creating the project is finished: \(id) is ready. \(empty ? fill : "Go on with a change: add_clip, set, add_title…")"
+                return out
+            }
+            // Files that lie there unused: the next step is a call, and nothing is said beside it. "You are finished" was no answer to that, and the
+            // same file was imported nine times in a row. (Tried out: five of seven went on importing, and none after this.)
+            if op.name == "import_media", let next = r.message.range(of: "Next: ", options: .backwards) {
+                out.message = "The import is finished. \(r.message[next.lowerBound...])"
+                out.warnings = []
                 return out
             }
             let on = [.effects, .transitions, .motion].contains(op.group) && op.use == .none ? "Take one of them and use it: add_effect, add_transition or apply_motion with its id."

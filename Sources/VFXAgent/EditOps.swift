@@ -67,7 +67,12 @@ extension Op {
             guard var a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: ["from": last, "to": "end", "comp": given["comp"] ?? .null], note: whole ? "All clips can't end at the same time, so this was read as the end of the video." : "No “clip” was named, so this is about the whole video.") }
             var b = end
             if let x = second(a), let y = second(b), y > 0, x > y { swap(&a, &b) }
-            throw CommandError("trim needs “clip”: which one to make shorter. To let the whole video end at \(end.text ?? "that"): \(Show.call("delete_range", ["from": last, "to": "end"])). To take \(a.text ?? "that") to \(b.text ?? "that") out of it: \(Show.call("delete_range", ["from": a, "to": b])).")
+            // (Nothing goes from "end-2" to a time that is counted from the front, and nothing has to be done for a video that ends at its end.)
+            func late(_ j: JSON) -> Bool { j.text.map { Easing.key($0).hasPrefix("end") && !$0.lowercased().contains("end of") } ?? false }
+            var ways: [String] = []
+            if !late(end) { ways.append("To let the whole video end at \(end.text ?? "that"): \(Show.call("delete_range", ["from": last, "to": "end"])).") }
+            if !late(a) || late(end) { ways.append("To take \(a.text ?? "that") to \(b.text ?? "that") out of it: \(Show.call("delete_range", ["from": a, "to": b])).") }
+            throw CommandError("trim needs “clip”: which one to make shorter. \(ways.joined(separator: " "))")
         }, run: Editing.trim),
         Op("move", .clips, .changes, "Moves clips to another time, place in the row or lane", [
             .clips, Arg("to", .time, "New start on the timeline", aliases: ["at", "start", "time", "position", "start_time"]), Arg("by", .text, "Seconds later; negative is earlier", aliases: ["offset", "delta", "shift"]),
@@ -654,6 +659,8 @@ enum Editing {
             let f = try call.finder(p), keep = try f.kept()
             guard let a = try f.moment("from"), let b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
             guard a < f.comp.duration - 1e-6 else { throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).") }
+            // ("from": "end-2", "to": 12 can only be about the end of the video.)
+            if b < a, call["from"]?.text?.lowercased().hasPrefix("end") ?? false { throw CommandError("“to” is before “from”, which is at \(Show.time(a)). To let the video end at \(Show.time(b)): \(Show.call("delete_range", ["from": .number(b.tidy), "to": "end"])).") }
             guard b > a else { throw CommandError("“to” has to be after “from”.\(a > b ? " \(Show.call("delete_range", ["from": .number(b.tidy), "to": .number(a.tidy)]))" : "")") }
             let end = min(b, f.comp.duration), locked = f.comp.clips.filter { ($0.locked || f.comp.lane($0.lane).locked) && $0.start < end && $0.end > a && !keep.contains($0.id) }
             if !locked.isEmpty { throw CommandError("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and in that stretch. Unlock \(locked.count == 1 ? "it" : "them"), or name \(locked.count == 1 ? "it" : "them") in “keep”.") }
