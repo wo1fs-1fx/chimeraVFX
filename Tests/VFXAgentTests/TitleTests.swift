@@ -130,6 +130,10 @@ import VFXEffects
         #expect(b.ok(["op": "set", "clip": "c3", "lane": 0]).warnings.contains { $0.contains("so it lies above the main lane") } && lanes() == up)
         let copy = b.ok(["op": "duplicate", "clip": "c2", "lane": -1]).clips.map { b.k($0) }
         #expect(copy.map(\.lane) == below && copy.map(\.start) == all.map { b.k($0).start } && b.k("c5").start == 0)
+        // Where its lanes are taken down there it goes further down, not up through the main lane.
+        b.ok(["op": "duplicate", "clip": .string(copy[0].id), "to": .number(copy.map(\.end).max() ?? 0)])
+        let down = b.ok(["op": "set", "clip": .string(copy[0].id), "start": .number(copy[0].start + 1)])
+        #expect(copy.map { b.k($0.id).lane } == [-8, -7, -6, -5] && down.warnings.contains("There was no room on its lanes, so the title went down by 4 lanes."), "\(down.all)")
         // One that is put there from the first is where it can be, and says so.
         let low = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada", "Poet"], "at": 6, "duration": 3, "lane": -1])
         #expect(low.clips.map { b.k($0).lane } == up && low.warnings.contains("A title goes above the main lane, so it is on lanes 1 to 4."), "\(low.all)")

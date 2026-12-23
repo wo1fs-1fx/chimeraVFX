@@ -275,10 +275,10 @@ enum Titles {
         if let k = zip(parts, now).first(where: { $1.end < $1.start + c.frame * 0.5 })?.0 {
             throw CommandError("\(Show.seconds(long)) is too short for this title: its “\(k.name)” only comes after \(Show.seconds(k.start - from)).")
         }
-        // All of it goes up together where a lane has no room.
-        let ids = Set(parts.map(\.id))
+        // All of it goes up together where a lane has no room, or down below the main lane.
+        let ids = Set(parts.map(\.id)), step = parts.allSatisfy { $0.lane < 0 } ? -1 : 1
         var up = 0
-        while zip(parts, now).contains(where: { !Timeline.isFree($0.lane + up, $1.start, $1.end, in: c, except: ids) || c.lane($0.lane + up).locked }) { up += 1 }
+        while zip(parts, now).contains(where: { !Timeline.isFree($0.lane + up, $1.start, $1.end, in: c, except: ids) || c.lane($0.lane + up).locked }) { up += step }
         for (k, n) in zip(parts, now) {
             Edits.change(k.id, comp, in: &p) { x in
                 if let d = plan?[k.id] { x = d }
@@ -287,7 +287,7 @@ enum Titles {
             }
         }
         p.edit(comp) { Timeline.pack(&$0) }
-        if up > 0 { call.warn("There was no room on its lanes, so the title went up by \(Read.count(up, "lane")).") }
+        if up != 0 { call.warn("There was no room on its lanes, so the title went \(up > 0 ? "up" : "down") by \(Read.count(abs(up), "lane")).") }
         return "\(abs(more) > 1e-6 ? "\(Show.seconds(to - from)) → \(Show.seconds(long)) long" : "moved") (\(Show.span(from + by, from + by + long)))"
     }
 
