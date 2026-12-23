@@ -978,19 +978,15 @@ enum Motion {
         func fits(_ m: MotionPreset) -> Bool { m.group == .leave ? clock.contains { abs($0 - k.duration) < min(long ?? m.duration, k.duration / 2) + 0.1 } : isFirst }
         if fits(m) || all.contains(where: fits) { return nil }
         let said = "“at” was left out: \(m.name) \(m.whole ? "goes on over the whole clip" : m.group == .enter ? "is how a clip arrives, so it is at its start" : "is how a clip leaves, so it is at its end")."
-        let room = k.duration - t, out = m.name.contains("Out"), n = k.kind == .audio ? "volume" : "opacity"
-        guard undo, all.count == 1, !isFirst, room > 0.1 else { return said }
-        var args: [String: JSON] = ["clip": clip, "start": .number(t.tidy), "duration": .number(min(long ?? (m.whole ? 1 : m.duration), room).tidy)], what = "a zoom"
-        if ["Zoom In", "Zoom Out", "Slow Push In", "Slow Pull Out"].contains(m.name), case let s = k.prop("scale"), !s.isAnimated, s.value.point.x == s.value.point.y, s.value.point.x > 0 {
-            let own = s.value.point.x, near = (own * 1.2).tidy
-            args.merge(["property": "scale", "from": .number(out ? near : own), "to": .number(out ? own : near)]) { $1 }
-        } else if isFade(m), case let s = k.prop(n), !s.isAnimated {
-            what = "a fade"
-            args.merge(["property": .string(n), "from": out ? s.value.json : 0, "to": out ? 0 : s.value.json]) { $1 }
-        } else if ["Pop", "Soft Pop", "Elastic", "Bounce Drop"].contains(m.name) {
-            return said + " For an accent \(Show.seconds(t)) into the clip: undo, then \(Show.call("apply_motion", ["clip": clip, "motion": "Pulse", "at": .number(t.tidy)]))."
-        } else { return said }
-        return said + " For \(what) \(Show.seconds(t)) into the clip: undo, then \(Show.call("animate", .object(args)))."
+        let room = k.duration - t, out = m.name.contains("Out"), zooms = ["Zoom In", "Zoom Out", "Slow Push In", "Slow Pull Out"].contains(m.name), n = zooms ? "scale" : isFade(m) ? k.kind == .audio ? "volume" : "opacity" : nil
+        // (One call for several has to be right for each of them.)
+        let clips = (try? call.finder(call.project()).editable()) ?? []
+        guard undo, all.count == 1, !isFirst, room > 0.1, clips.count < 2 || clips.allSatisfy({ x in x.duration > t + 0.1 && n.map { x.prop($0) == k.prop($0) } ?? true }) else { return said }
+        let into = "\(Show.seconds(t)) into the clip: undo, then"
+        if ["Pop", "Soft Pop", "Elastic", "Bounce Drop"].contains(m.name) { return said + " For an accent \(into) \(Show.call("apply_motion", ["clip": clip, "motion": "Pulse", "at": .number(t.tidy)]))." }
+        guard let n, case let own = k.prop(n), !own.isAnimated, !zooms || own.value.point.x == own.value.point.y && own.value.point.x > 0 else { return said }
+        let full = zooms ? JSON.number(own.value.point.x) : own.value.json, far: JSON = zooms ? .number((own.value.point.x * 1.2).tidy) : 0, ends = zooms != out ? (full, far) : (far, full)
+        return said + " For a \(zooms ? "zoom" : "fade") \(into) \(Show.call("animate", ["clip": clip, "property": .string(n), "from": ends.0, "to": ends.1, "start": .number(t.tidy), "duration": .number(min(long ?? (m.whole ? 1 : m.duration), room).tidy)]))."
     }
 
     /// Puts a ready-made movement on a clip and says what it did. `new` are the clips that this command makes: undo would take them away again.

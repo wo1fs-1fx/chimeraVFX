@@ -154,6 +154,10 @@ import VFXCore
         // Two clocks: the text is there from 1 to 4. Where it is anyway nothing is said, and a time is only read for what uses it.
         for (motion, at) in [("zoom in", 1), ("pop", 0), ("fade out", 2.5), ("fade out", 3.6), ("fade in, fade out", 1), ("fade in, pulse", 2)] as [(String, Double)] { #expect(!apply(text, motion, at).contains { $0.contains("“at”") }, "\(motion) \(at)") }
         #expect(apply(text, "slide in", 3.4) == ["“at” was left out: Slide from Left is how a clip arrives, so it is at its start."])
+        // One call for both would take the smaller one its size.
+        #expect(apply("\(id), \(text)", "zoom in", 2).contains { $0.contains("undo, then animate") })
+        b.ok(["op": "set", "clip": .string(text), "scale": 50])
+        #expect(apply("\(id), \(text)", "zoom in", 2) == ["“at” was left out: Zoom In is how a clip arrives, so it is at its start."])
         let r = b.ok(["op": "batch", "commands": [["op": "apply_motion", "clip": .string(id), "motion": "zoom in", "at": 3]]])
         #expect(r.warnings.contains { $0.hasSuffix("“at” was left out: Zoom In is how a clip arrives, so it is at its start.") }, "\(r.all)")
     }

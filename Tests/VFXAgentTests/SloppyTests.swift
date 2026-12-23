@@ -185,10 +185,11 @@ import VFXCore
         #expect(try put(["x": 320, "y": 180]).at == .zero)
         #expect(try put(["position": "center"]).at == .zero)
         b.no(["op": "set", "clip": "c6", "position": 5], "two numbers")
+        #expect(b.no(["op": "set", "clip": "c6", "position": 0.5], "two numbers").warnings.isEmpty)
         // Parts of the frame, as many tools count them. Whole numbers alone are pixels, and what says so is, too.
         for (said, x, y) in [(["position": [0.5, 0.85]], 0, 126), (["x": 0.25, "y": 1], -160, 180), (["position": "0.5, 0.25"], 0, -90), (["position": ["x": "center", "y": 0.75]], 0, 90), (["y": 0.85], 7, 126)] as [(JSON, Double, Double)] {
             let r = try put(said)
-            #expect((r.at - Vec2(x, y)).length < 1e-6 && r.notes.contains { $0.contains("as part of the frame, from its ") }, "\(said): \(r)")
+            #expect((r.at - Vec2(x, y)).length < 1e-6 && r.notes.contains { $0.contains("as parts of the frame, from its ") }, "\(said): \(r)")
         }
         for (said, x, y) in [(["position": [1, 1]], 1, 1), (["position": [0, 1]], 0, 1), (["x": 1], 1, 7), (["position": ["0.5px", "0.5px"]], 0.5, 0.5), (["x": "+=0.5"], 7.5, 7), (["position": [0.5, 40]], 0.5, 40)] as [(JSON, Double, Double)] {
             let r = try put(said)
