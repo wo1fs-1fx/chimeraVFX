@@ -448,7 +448,7 @@ import VFXRender
             #expect(r.contains("You did exactly this before and took it back.") && r.contains("It came out the same this time.") == same, "\(r)")
         }
         // Both are done with set, and are two things all the same.
-        #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: scale.x is -100%"))
+        #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: mirrored left to right, so scale.x is -100% now"))
         // The second half of "undo, then delete_range".
         _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
         #expect(t.call("ripple_delete", ["project": "trip", "from": 2.5, "to": 3.5]).text.contains("taken back first"))
