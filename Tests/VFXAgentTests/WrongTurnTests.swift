@@ -364,7 +364,7 @@ import VFXRender
 
     /// What goes on with every call is counted, and the undo that is offered leads back to where it was done once.
     @Test func doneOnceMoreEachTime() throws {
-        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
+        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("move", ["clip": "c1, c2", "by": 3]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
         for (name, more) in calls {
             let b = try Bench.colors(), t = Talk(b), args = JSON.object(more.merging(["project": "trip"]) { a, _ in a })
             // (The text was made last, and “last” to delete is only certain without it.)
