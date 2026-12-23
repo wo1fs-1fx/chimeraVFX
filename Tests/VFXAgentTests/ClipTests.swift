@@ -259,6 +259,9 @@ import VFXCore
         #expect(row.all.contains(#"“in” and “start” say different things, so “start” was left out. To play 3 s of it from 0:01.00 on: set {"clip": "\#(k)", "set": {"duration": 3, "in": 1}}."#), "\(row.all)")
         #expect(b.ok(["op": "trim", "clip": .string(k), "in": 0, "out": 2, "end": 5]).all.contains("“out” and “end” say different things, so “end” was left out."))
         #expect(!b.ok(["op": "trim", "clip": .string(k), "in": 1, "out": 2, "start": 0, "end": 1]).all.contains("left out"))
+        // The file ends before the length that is asked for: it is as long as it can be already, so there is nothing to offer.
+        let most = b.ok(["op": "trim", "clip": .string(k), "in": 0.5, "start": 3, "duration": 20])
+        #expect(try b.clip(k).duration == 5.5 && most.all.contains("so “start” was left out.") && !most.all.contains("To play"), "\(most.all)")
     }
 
     /// An end and a length say when a clip starts. In the row of the main lane the length counts, and the answer has one length before and one after.

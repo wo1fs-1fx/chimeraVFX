@@ -987,7 +987,8 @@ enum Editing {
                 let rest = ((long ?? .infinity) - (i ?? 0)) / k.speed, want = min(d ?? place ?? got, rest), names = isLate ? (k.reversed ? "out" : "in", "start") : (k.reversed ? "in" : "out", "end")
                 let said = isLate && isLong ? "“in” and “out” say something else than “start” and “end”, so “start” and “end” were left out." : "“\(names.0)” and “\(names.1)” say different things, so “\(names.1)” was left out."
                 var way = ""
-                if let i, let s = first, !k.reversed, !k.hasTimeCurve, want > f.comp.frame / 2, !inRow || abs(want - got) > e {
+                // (The file can end before both of them. Then it gets that long anyway.)
+                if let i, let s = first, !k.reversed, !k.hasTimeCurve, want > f.comp.frame / 2, !inRow || abs(want - min(got, rest)) > e {
                     let part: [String: JSON] = ["in": .number(i.tidy), "duration": .number(want.tidy)]
                     way = inRow ? " To play \(Show.seconds(want)) of it from \(Show.time(i)) on: \(Show.call("set", ["clip": .string(k.id), "set": .object(part)]))."
                         : " To play it from \(Show.time(i)) of its file at \(Show.span(s, s + want)): \(Show.call("set", ["clip": .string(k.id), "set": .object(part.merging(["start": .number(s.tidy)]) { $1 })]))."
