@@ -235,6 +235,7 @@ extension Op {
                     if ["all", "none", "off", "everything", ""].contains(r.lowercased()) { if c.rangeIn != nil || c.rangeOut != nil { c.rangeIn = nil; c.rangeOut = nil; said.append("range: everything") } } else if case let (a, b) = try range(r, f), a != c.rangeIn || b != c.rangeOut {
                         c.rangeIn = a; c.rangeOut = b
                         said.append("range \(Show.span(a, b))")
+                        if !c.clips.isEmpty, a > c.duration - c.frame { call.warn("The video ends at \(Show.time(c.duration)), so there is nothing in that part yet.") }
                     }
                 }
                 p.mainComp = c
