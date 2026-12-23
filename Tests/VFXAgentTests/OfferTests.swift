@@ -178,6 +178,12 @@ import VFXCore
         b.ok(["op": "set", "clip": .string(sound), "set": ["locked": true]])
         var seen: Set<String> = []
         #expect(try follow("delete_range", ["project": "trip", "comp": "One", "from": 1, "to": 5], on: b.project, &seen, rest: rest) > 0)
+        // How a call was read is said of the group, too.
+        b.ok(["op": "set", "clip": .string(sound), "set": ["locked": false]])
+        for (call, says) in [(["op": "trim", "comp": "One", "end": 6], "so this is about all of “One”."), (["op": "trim", "comp": "One", "clip": "all", "end": 5], "read as the end of “One”."), (["op": "delete_range", "comp": "One", "from": "end-1"], "read as the end of “One”.")] as [(JSON, String)] {
+            let r = b.ok(call)
+            #expect(r.all.contains(says), "\(r.all)")
+        }
     }
 
     /// Mistakes whose answers offered what couldn't work: times in the wrong order or outside of the video, all of it, a title too short for its words.

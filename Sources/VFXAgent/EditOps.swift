@@ -77,8 +77,9 @@ extension Op {
             let from = given["duration"].flatMap(second).flatMap { d in second(end).flatMap { $0 > d ? JSON.number(($0 - d).tidy) : nil } }
             // ("except": "song" is what isn't cut.)
             let stay = given["except"] ?? rest["keep"] ?? .null
+            let group = given["comp"]?.text.map { "“\($0)”" }
             // (Both ends are told by `Editing.part`, which knows how long the video is.)
-            guard let a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: rest.merging(["from": last, "to": "end", "keep": stay, "comp": given["comp"] ?? .null]) { $1 }, note: whole ? "All clips can't end at the same time, so this was read as the end of the video." : "No “clip” was named, so this is about the whole video.") }
+            guard let a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: rest.merging(["from": last, "to": "end", "keep": stay, "comp": given["comp"] ?? .null]) { $1 }, note: whole ? "All clips can't end at the same time, so this was read as the end of \(group ?? "the video")." : "No “clip” was named, so this is about \(group.map { "all of \($0)" } ?? "the whole video").") }
         }, run: Editing.trim),
         Op("move", .clips, .changes, "Moves clips to another time, place in the row or lane", [
             .clips, Arg("to", .time, "New start on the timeline", aliases: ["at", "start", "time", "position", "start_time"]), Arg("by", .text, "Seconds later; negative is earlier", aliases: ["offset", "delta", "shift"]),
@@ -1496,7 +1497,7 @@ enum Editing {
         }
         Edits.tellMet(old, c, call)
         // A video that has to be shorter is often meant to keep all of its clips.
-        if next.isEmpty, !whole.isEmpty, a > 1, main.count > 1, call.draft == nil, !call.has("keep") { call.warn("For a video of \(Show.seconds(a)) with all of its clips, take this back with undo, then: \(Show.call("trim", ["clip": .string(main.map(\.id).joined(separator: ", ")), "duration": .number((a / Double(main.count)).tidy)])).") }
+        if next.isEmpty, !whole.isEmpty, a > 1, main.count > 1, call.draft == nil, !call.has("keep") { call.warn("For \(c.id == p.main ? "a video" : "“\(c.name)”") of \(Show.seconds(a)) with all of its clips, take this back with undo, then: \(Show.call("trim", ["clip": .string(main.map(\.id).joined(separator: ", ")), "duration": .number((a / Double(main.count)).tidy)])).") }
         if !soft.isEmpty { said += " \(soft.joined(separator: "; "))." }
         return CommandResult("\(said) \(called(c, p)) is \(Show.time(c.duration)) long now.", data: ["duration": .number(c.duration.tidy), "deleted": .list(lost.map(\.id)), "clips": .list(next.map(\.id))])
     }

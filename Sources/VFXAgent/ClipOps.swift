@@ -640,12 +640,13 @@ public enum Adding {
             // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
             let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
             let isPlaced = more.contains { ["scale", "size", "position", "pos", "x", "y", "width", "height"].contains(Easing.key($0.name)) }
-            // Before a clip all of them end together. (Each can have a length of its own.)
-            var long: Double?
+            // Before a clip all of them end together, or it makes room for each. (Each can have a length of its own.)
+            var long: Double?, next: ID?
             if call.has("before"), others.count > 1 {
                 var q = p
                 let told = call.warnings, asked = call["duration"], each = asked.map(Read.several) ?? []
                 defer { if let asked { call.put(asked, as: "duration") }; call.hush(to: told) }
+                next = try ["insert", nil].contains(Spot.way(call)) ? call["before"].flatMap { try? f.clip($0).id } : nil
                 for (i, x) in items.enumerated() where others.contains(where: { $0.id == x.id && $0.path == x.path }) {
                     if each.count == items.count { call.put(each[i], as: "duration") }
                     let m = Edits.media(x, in: &q)
@@ -685,9 +686,10 @@ public enum Adding {
                     // The next ones follow the first, wherever that went.
                     k.lane = was.lane; k.start = was.end
                     let replaces = try Spot.way(call) == "overwrite" && !Spot.isBelow(m.kind == .audio ? .sound : .main, call.lane(f.comp), (call["after"] ?? call["before"]).flatMap { try? f.clip($0) })
-                    if k.lane > 0, !call.has("lane"), !replaces, let c = p.comp(comp) { k.lane = max(k.lane, Edits.front(k.start, k.start + k.duration, p, c)) }
+                    let goesIn = next.flatMap { f.comp.clip($0) }.map { Titles.asOne($0, f.comp) }.map { $0.lane == k.lane && abs($0.start - k.start) < f.comp.frame / 2 } ?? false
+                    if k.lane > 0, !call.has("lane"), !replaces, !goesIn, let c = p.comp(comp) { k.lane = max(k.lane, Edits.front(k.start, k.start + k.duration, p, c)) }
                     // (On other lanes than the main one nothing gives way, unless that was asked for: captions stay with their pictures.)
-                    let free = try k.lane != 0 && ["connect", nil].contains(Spot.way(call)) || k.lane != 0 && Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
+                    let free = try !goesIn && k.lane != 0 && (["connect", nil].contains(Spot.way(call)) || Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp))
                     placed = try replaces ? Spot.overwrite(k, call, f, in: &p) : p.edit(comp) { Timeline.place(k, free ? .free : .insert, in: &$0) } ?? k
                     if hides, m.kind != .audio, placed.lane != was.lane || !call.has("lane") { Spot.slideUnder(ids + [placed.id], from: call.has("lane") ? was.lane : 1, call.has("lane") ? .on : .front, call, comp, in: &p); placed = p.comp(comp)?.clip(placed.id) ?? placed }
                 } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, long: long, call, f, in: &p) }

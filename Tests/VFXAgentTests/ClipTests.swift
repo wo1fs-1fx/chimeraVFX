@@ -78,6 +78,12 @@ import VFXCore
             #expect(new.map(\.start) == [at, at + 0.5] && new.allSatisfy { $0.lane == lane } && c3.start == (at == 4 ? 5 : 4) && c3.duration == 2, "\(call): \(r.all)")
             b.ok(["op": "undo"])
         }
+        // One of their own lane makes room for all of them.
+        for what: JSON in [["op": "add_solid", "color": "red", "at": 7, "duration": 1, "lane": 1], ["op": "add_text", "text": "Low", "at": 7, "duration": 1, "lane": 1], ["op": "add_clip", "media": .string(Material.voice.path), "at": 7, "duration": 1]] {
+            let there = b.ok(what).clip, r = b.ok(["op": "add_clip", "media": what["media"] == nil ? films : sounds, "duration": 0.5, "before": .string(there)]), new = try r.clips.map(b.clip), old = try b.clip(there)
+            #expect(new.map(\.start) == [7, 7.5] && new.allSatisfy { $0.lane == old.lane } && old.start == 8, "\(r.all)")
+            b.ok(["op": "undo", "steps": 2])
+        }
         _ = try play(["op": "add_generator", "media": .null, "generator": "aurora", "at": 4, "how": "insert"], "0: c1 0-2, c2 2-4, x 4-5, c3 5-7, c4 7-9, c5 9-11")
         // Why it is somewhere else is what it says, and the call puts it there.
         #expect(try play(["at": 3, "how": "append"], "0: \(row), x 10-11").contains("“append” puts it at the end, so it starts at 0:10.00. To have it over the others at 0:03.00: move {"))
