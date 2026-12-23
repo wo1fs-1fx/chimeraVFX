@@ -162,7 +162,7 @@ enum MediaReading {
         guard !t.isEmpty else { throw without("sound", item, a, project) }
         let end = t.compactMap { ($0.now("timeRange") as NSValue?)?.timeRangeValue.end.seconds }.filter(\.isFinite).max() ?? 0
         // macOS' reader ends some seconds before a damaged place, as it reads ahead. Small pieces lead up to it and past it, and grow again behind it.
-        var at = Int((from * rate).rounded()), next = from, piece = Double.infinity, skip = 0.25, isHeard = false
+        var at = Int((from * rate).rounded()), next = from, piece = Double.infinity, skip = 0.25, isHeard = false, isHard = false
         while true {
             let r = try AVAssetReader(asset: a), was = at
             guard try listen(a, t, r, rate, next, next + piece, &at, use) else { return }
@@ -171,6 +171,12 @@ enum MediaReading {
                 next += piece
                 piece = min(60, piece * 2)
                 skip = 0.25
+            } else if !isHard, let u = Places.file(item, project: project), let sound = try? SoundTracks(u), sound.tracks.allSatisfy({ $0.packets != nil }) {
+                // Mostly it is macOS that can't take a packet, and nothing is damaged. Silence there would pass for a pause between two words.
+                isHard = true
+                guard try listen(sound, rate, &at, use) else { return }
+                isHeard = isHeard || at > was
+                next = max(next, Double(at) / rate)
             } else {
                 next = max(next, Double(at) / rate)
                 if piece > 0.5 { piece = 0.5 } else { next += skip; skip *= 2 }
@@ -182,6 +188,21 @@ enum MediaReading {
                 return
             }
         }
+    }
+
+    /// Reads the rest of it packet by packet, as far as it is there, and counts the samples in `at`. False when somebody has heard enough.
+    private static func listen(_ t: SoundTracks, _ rate: Double, _ at: inout Int, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws -> Bool {
+        let end = Int((Double(t.frames) / 48_000 * rate).rounded(.down)), from = at
+        guard let readers = try? t.tracks.map({ try TrackReader($0, of: t.asset, from: from, byPacket: true, to: Int(rate)) }) else { return true }
+        while at < end {
+            let part = Stereo(min(end - at, Int(rate)))
+            do { for r in readers { try r.add(part.count, to: part) } } catch { return true }
+            var half: Float = 0.5
+            vDSP_vasm(part.l, 1, part.r, 1, &half, part.l, 1, vDSP_Length(part.count))
+            at += part.count
+            if try !use(UnsafeBufferPointer(start: part.l, count: part.count)) { return false }
+        }
+        return true
     }
 
     /// Reads a stretch of it and counts the samples in `at`. False when somebody has heard enough.

@@ -91,7 +91,7 @@ public final class SoundStore: @unchecked Sendable {
 /// rest of the file. The samples go to a file that is mapped into memory, so whatever is there can be read at any position at once.
 public final class DecodedSound: SampleSource, @unchecked Sendable {
     /// Counts up when the same file would be decoded differently.
-    static let version = 2
+    static let version = 3
     /// Samples in a chunk: 2.7 seconds.
     static let chunk = 1 << 17
     private static let missing: UInt8 = 0, there: UInt8 = 1, lost: UInt8 = 2
@@ -117,6 +117,8 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     private var tracks: SoundTracks?
     /// Open readers and the chunk they are at.
     private var readers: (list: [TrackReader], at: Int)?
+    /// macOS' reader has given up in this file.
+    private var isHard = false
     private var unsaved = 0
     private var failures = 0
 
@@ -280,18 +282,20 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     private func read(_ c: Int, _ t: SoundTracks) throws -> Stereo {
         let start = c * DecodedSound.chunk, part = Stereo(DecodedSound.chunk)
         do {
-            if readers?.at != c { readers = (try t.tracks.map { try TrackReader($0, of: t.asset, from: start) }, c) }
+            if readers?.at != c { readers = (try t.tracks.map { try TrackReader($0, of: t.asset, from: start, byPacket: isHard) }, c) }
             for r in readers?.list ?? [] { try r.add(DecodedSound.chunk, to: part) }
             readers?.at = c + 1
         } catch {
-            // macOS reads ahead, and gives up many seconds before the place that is damaged or missing. Asked for a third of a second at a time, it gets close.
             readers = nil
+            // macOS reads ahead, and gives up many seconds before the packet it can't take. By packet, only what is damaged gets lost, and that can be nothing.
+            if !isHard, t.tracks.contains(where: { $0.packets != nil }) { isHard = true; return try read(c, t) }
+            // In other kinds of files it gets close when it is asked for a third of a second at a time.
             part.clear()
             let n = DecodedSound.chunk / 8
             var lost = 0
             for k in 0..<8 {
                 let piece = Stereo(n)
-                do { for one in t.tracks { try TrackReader(one, of: t.asset, from: start + k * n, count: n).add(n, to: piece) } } catch { lost += 1; continue }
+                do { for one in t.tracks { try TrackReader(one, of: t.asset, from: start + k * n, count: n, byPacket: isHard).add(n, to: piece) } } catch { lost += 1; continue }
                 (part.l + k * n).copy(piece.l, n)
                 (part.r + k * n).copy(piece.r, n)
             }

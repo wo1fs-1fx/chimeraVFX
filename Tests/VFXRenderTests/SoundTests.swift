@@ -103,6 +103,59 @@ enum Studio {
         return url
     }
 
+    /// Channels of sound as AAC, once as macOS writes it, and once with every ninth packet filled up until macOS doesn't take it any more, like some that FFmpeg writes for voices.
+    static func packets(_ name: String, _ channels: [[Float]], rate: Double) async throws -> (plain: URL, large: URL) {
+        let plain = folder.appendingPathComponent(name + ".m4a"), large = folder.appendingPathComponent(name + " large.m4a"), n = channels[0].count
+        try autoreleasepool {
+            let f = try AVAudioFile(forWriting: plain, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels.count, AVEncoderBitRateKey: 48_000 * channels.count], commonFormat: .pcmFormatFloat32, interleaved: false)
+            let b = try #require(AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(n)))
+            b.frameLength = AVAudioFrameCount(n)
+            for (c, x) in channels.enumerated() { b.floatChannelData?[c].update(from: x, count: n) }
+            try f.write(from: b)
+        }
+        let asset = AVURLAsset(url: plain), track = try #require(try await asset.loadTracks(withMediaType: .audio).first), format = try await track.load(.formatDescriptions).first
+        let reader = try AVAssetReader(asset: asset), output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        let writer = try AVAssetWriter(outputURL: large, fileType: .m4a), input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format)
+        reader.add(output); writer.add(input)
+        #expect(reader.startReading() && writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var k = 0
+        while let b = output.copyNextSampleBuffer() {
+            guard b.numSamples > 0, let all = try b.dataBuffer?.dataBytes() else { continue }
+            var bytes: [UInt8] = [], about: [AudioStreamPacketDescription] = [], block: CMBlockBuffer?, new: CMSampleBuffer?
+            for p in try b.audioStreamPacketDescriptions() {
+                let one = [UInt8](all[Int(p.mStartOffset)..<Int(p.mStartOffset) + Int(p.mDataByteSize)])
+                k += 1
+                let x = k % 9 == 0 ? filled(one, 5 * channels.count) : one
+                about.append(AudioStreamPacketDescription(mStartOffset: Int64(bytes.count), mVariableFramesInPacket: 0, mDataByteSize: UInt32(x.count)))
+                bytes += x
+            }
+            CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes.count, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes.count, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+            let data = try #require(block)
+            CMBlockBufferReplaceDataBytes(with: bytes, blockBuffer: data, offsetIntoDestination: 0, dataLength: bytes.count)
+            CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: data, formatDescription: try #require(b.formatDescription), sampleCount: about.count, presentationTimeStamp: b.presentationTimeStamp, packetDescriptions: about, sampleBufferOut: &new)
+            let s = try #require(new)
+            CMPropagateAttachments(b, destination: s)
+            for _ in 0..<5000 where !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(input.append(s))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        #expect(writer.status == .completed, "\(String(describing: writer.error))")
+        return (plain, large)
+    }
+
+    /// A packet of AAC with pieces of nothing before its end, 270 bytes each.
+    private static func filled(_ packet: [UInt8], _ pieces: Int) -> [UInt8] {
+        var bits = packet.flatMap { b in (0..<8).map { b >> (7 - $0) & 1 } }
+        while bits.last == 0 { bits.removeLast() }
+        bits.removeLast(3)
+        for _ in 0..<pieces { bits += [1, 1, 0] + [UInt8](repeating: 1, count: 12) + [UInt8](repeating: 0, count: 269 * 8) }
+        bits += [1, 1, 1]
+        while bits.count % 8 != 0 { bits.append(0) }
+        return stride(from: 0, to: bits.count, by: 8).map { i in bits[i..<i + 8].reduce(0) { $0 << 1 | $1 } }
+    }
+
     /// A small picture, one of thirty a second.
     private static func frame(_ i: Int) throws -> CMSampleBuffer {
         var pixels: CVPixelBuffer?, format: CMFormatDescription?, sample: CMSampleBuffer?
@@ -332,7 +385,7 @@ enum Studio {
         #expect(throws: CommandError.self) { try Studio.store.sound(Studio.folder.appendingPathComponent("gone.wav")) }
     }
 
-    /// What is damaged or missing is silent, and all the rest is heard, in its place. macOS' reader gives up many seconds before it.
+    /// What is damaged or missing is silent (some hundredths of a second here), and all the rest is heard, in its place. macOS' reader gives up many seconds before it.
     @Test func damagedSounds() async throws {
         // Noise in the first half of every second.
         var x = Studio.noise(60)
@@ -344,7 +397,7 @@ enum Studio {
             try MediaReading.sound(MediaItem(id: "m", name: "m", kind: .audio, path: u.path), project: "p", rate: 48_000, from: from) { all.append(contentsOf: $0); return true }
             return all
         }
-        /// The seconds in which it isn't heard as it should be. (Where the decoder gets over a damaged place by itself, what follows comes early by what was lost.)
+        /// The seconds in which it isn't heard as it should be.
         func wrong(_ x: [Float], _ seconds: Int = 60) -> [Int] {
             (0..<seconds).filter { s in
                 let a = s * 48_000
@@ -370,7 +423,7 @@ enum Studio {
         for (who, listen) in [("player", sound), ("listener", { try listen($0) })] as [(String, (URL) throws -> [Float])] {
             let (short, some) = (try wrong(listen(cut)), try wrong(listen(holes)))
             #expect((35...36).contains(short.first ?? 0), "\(who): \(short)")
-            #expect(some.count < 7 && some.allSatisfy { s in [12, 30, 48].contains { abs($0 - s) < 2 } }, "\(who): \(some)")
+            #expect(some.allSatisfy { [12, 30, 48].contains($0) }, "\(who): \(some)")
         }
         // Damaged in the first seconds, where everybody begins to listen: the rest comes, whatever is asked for first.
         for (i, second) in [0, 3, 6].enumerated() {
@@ -381,7 +434,30 @@ enum Studio {
             let s = try Studio.store.sound(early), n = DecodedSound.chunk
             #expect(within(30) { for c in [0, 1, 2, 1, 3] { _ = s.samples(from: c * n, count: n) } }, "damaged at \(second) s")
             let some = s.isComplete || within(30, { _ = s.samples(from: 0, count: 60 * 48_000) }) ? wrong(s.samples(from: 0, count: 60 * 48_000).left) : [-1]
-            #expect(some.count < 4 && some.allSatisfy { abs($0 - second) < 3 }, "damaged at \(second) s: \(some)")
+            #expect(some.allSatisfy { $0 == second }, "damaged at \(second) s: \(some)")
+        }
+    }
+
+    /// FFmpeg writes packets that are larger than macOS takes, mostly for voices. Nothing is damaged there, so nothing is silent: not for the player, and not for those who look for pauses.
+    @Test func packetsThatMacOSRefuses() async throws {
+        /// Quiet in the second half of every 30,000 samples.
+        func spoken(_ x: [Float]) -> [Float] { x.indices.map { $0 % 30_000 < 15_000 ? x[$0] : 0 } }
+        for (name, rate, channels) in [("small voice", 22_050.0, [Studio.noise(9)]), ("song", 44_100.0, [Studio.noise(9, seed: 5), Studio.noise(9, seed: 6)])] {
+            let (plain, large) = try await Studio.packets(name, channels.map(spoken), rate: rate), t = try SoundTracks(large), track = try #require(t.tracks.first)
+            #expect(track.packets?.channels == channels.count)
+            let (a, b) = (try Studio.store.sound(plain), try Studio.store.sound(large)), n = try a.length()
+            #expect(abs(try b.length() - n) < 100)
+            let (x, y) = (a.samples(from: 0, count: n), b.samples(from: 0, count: n))
+            for (x, y) in [(x.left, y.left), (x.right, y.right)] {
+                let off = zip(x, y).map { abs($0 - $1) }
+                #expect((off.max() ?? 1) < 0.002, "\(name): \(off.max() ?? 1) at \((off.firstIndex { $0 >= 0.002 } ?? 0)) of \(n)")
+            }
+            func listen(_ u: URL, _ rate: Double) throws -> [Float] { try MediaReading.sound(MediaItem(id: "m", name: "m", kind: .audio, path: u.path), project: "p", rate: rate) }
+            for rate in [16_000, 22_050, 48_000.0] {
+                let (x, y) = (try listen(plain, rate), try listen(large, rate)), n = Int(rate / 20)
+                let loud = [x, y].map { x in stride(from: 0, to: x.count - n, by: n).map { Studio.rms(x[$0..<$0 + n]) } }, off = zip(loud[0], loud[1]).map { abs($0 - $1) }.max() ?? 1
+                #expect(abs(x.count - y.count) < 100 && off < 0.2 * (loud[0].max() ?? 0), "\(name) at \(rate): \(off) of \(loud[0].max() ?? 0), \(x.count) and \(y.count)")
+            }
         }
     }
 

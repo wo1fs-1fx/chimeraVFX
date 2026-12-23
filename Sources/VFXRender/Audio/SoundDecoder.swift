@@ -4,32 +4,32 @@ import AudioToolbox
 import Foundation
 import VFXCore
 
-/// Changes a sample rate to 48,000 exactly in place: sample n is the input at n * rate / 48,000, without delay.
+/// Changes a sample rate (mostly to 48,000) exactly in place: sample n is the input at n * rate / 48,000, without delay.
 final class RateConverter {
     private let up: Int, down: Int
     private let taps: Int
     private let rows: [Float]
 
     private static let lock = NSLock()
-    private static var made: [Int: RateConverter] = [:]
+    private static var made: [[Int]: RateConverter] = [:]
 
-    static func from(_ rate: Int) -> RateConverter {
+    static func from(_ rate: Int, to: Int = 48_000) -> RateConverter {
         lock.lock(); defer { lock.unlock() }
-        if let c = made[rate] { return c }
-        let c = RateConverter(rate)
-        made[rate] = c
+        if let c = made[[rate, to]] { return c }
+        let c = RateConverter(rate, to)
+        made[[rate, to]] = c
         return c
     }
 
-    private init(_ rate: Int) {
+    private init(_ rate: Int, _ to: Int) {
         func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
-        let g = gcd(48_000, rate)
-        up = 48_000 / g; down = rate / g
+        let g = gcd(to, rate)
+        up = to / g; down = rate / g
         // Going down in rate, the filter gets longer and leaves out what the new rate can't carry.
-        let ratio = max(1, Double(rate) / 48_000), taps = 2 * Int((32 * ratio).rounded(.up))
+        let ratio = max(1, Double(rate) / Double(to)), taps = 2 * Int((32 * ratio).rounded(.up))
         self.taps = taps
         let up = up
-        rows = up == 1 && rate == 48_000 ? [] : (0..<up).flatMap { sincRow(fraction: Double($0) / Double(up), taps: taps, cutoff: 1 / ratio, beta: 9) }
+        rows = rate == to ? [] : (0..<up).flatMap { sincRow(fraction: Double($0) / Double(up), taps: taps, cutoff: 1 / ratio, beta: 9) }
     }
 
     /// The input samples needed for `count` output samples from `from` on.
@@ -113,6 +113,8 @@ final class SoundTracks {
         let track: AVAssetTrack
         /// Samples (of its own rate) it belongs later than the decoder puts it.
         let shift: Int
+        /// How to read it packet by packet, where that is possible.
+        let packets: PacketReader.Plan?
     }
     let asset: AVAsset
     let tracks: [Track]
@@ -167,7 +169,7 @@ final class SoundTracks {
                 end -= Double(gap.before + gap.after) / a.mSampleRate
             }
             last = max(last, end)
-            return Track(track: f.track, shift: shift)
+            return Track(track: f.track, shift: shift, packets: PacketReader.Plan(d, f.segments))
         }
         frames = Int((last * 48_000 - 1e-3).rounded(.up))
         guard !tracks.isEmpty, frames > 0 else { throw CommandError("“\(name)” has no sound that this Mac can read. If it should have, convert the file to MP4, MOV, M4A or WAV and add it again.") }
@@ -229,9 +231,10 @@ struct MP3Gap {
     }
 }
 
-/// Reads one track from a position on, as 48 kHz stereo.
+/// Reads one track from a position on, as 48 kHz stereo (or at another rate).
 final class TrackReader {
-    private let reader: AVAssetReader, output: AVAssetReaderTrackOutput
+    private let reader: AVAssetReader?, output: AVAssetReaderTrackOutput?
+    private let packets: PacketReader?
     private let rate: Int, shift: Int
     private let converter: RateConverter
     /// Samples at the track's own rate: the first one is number `base`, decoded up to `end`.
@@ -243,31 +246,47 @@ final class TrackReader {
     private var waiting: CMSampleBuffer?
     private var isDone = false
 
-    /// - Parameter count: how many samples (48 kHz) it is needed for, when not for all that follow.
-    init(_ t: SoundTracks.Track, of asset: AVAsset, from first: Int, count: Int? = nil) throws {
+    /// - Parameters:
+    ///   - count: how many samples (48 kHz) it is needed for, when not for all that follow.
+    ///   - byPacket: not with macOS' reader where that is possible, because it has given up.
+    init(_ t: SoundTracks.Track, of asset: AVAsset, from first: Int, count: Int? = nil, byPacket: Bool = false, to out: Int = 48_000) throws {
         shift = t.shift; next = first
-        reader = try AVAssetReader(asset: asset)
-        output = AVAssetReaderTrackOutput(track: t.track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        // Decoders need a moment before they are exact, so it starts a little early: at a 25th of a second, which is a whole
+        // number of samples at every usual rate.
+        let second = Double(out), from = max(0, (Double(first) / second - 0.27) * 25), to = count.map { CMTime(value: CMTimeValue((Double(first + $0) / second + 0.1) * 25) + 1, timescale: 25) }
+        let range = from >= 1 || to != nil ? CMTimeRange(start: CMTime(value: CMTimeValue(from), timescale: 25), end: to ?? .positiveInfinity) : nil
+        if byPacket, let p = t.packets {
+            packets = try PacketReader(t.track, p, of: asset, range)
+            (reader, output, rate) = (nil, nil, p.rate)
+            converter = .from(rate, to: out)
+            base = converter.span(first, 1).lowerBound
+            end = base
+            held = Stereo(rate)
+            gains = (p.channels, p.channels == 1 ? [(1, 1)] : [(1, 0), (0, 1)])
+            return
+        }
+        packets = nil
+        let reader = try AVAssetReader(asset: asset)
+        self.reader = reader
+        let output = AVAssetReaderTrackOutput(track: t.track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        self.output = output
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw CommandError("This Mac can't decode the sound.") }
         reader.add(output)
-        // Decoders need a moment before they are exact, so it starts a little early: at a 25th of a second, which is a whole
-        // number of samples at every usual rate.
-        let from = max(0, (Double(first) / 48_000 - 0.27) * 25), to = count.map { CMTime(value: CMTimeValue((Double(first + $0) / 48_000 + 0.1) * 25) + 1, timescale: 25) }
-        if from >= 1 || to != nil { reader.timeRange = CMTimeRange(start: CMTime(value: CMTimeValue(from), timescale: 25), end: to ?? .positiveInfinity) }
+        if let range { reader.timeRange = range }
         guard reader.startReading() else { throw reader.error ?? CommandError("This Mac can't decode the sound.") }
         // The rate comes from what is decoded: files can say half of it (HE-AAC).
         waiting = output.copyNextSampleBuffer()
         let format = waiting.flatMap(CMSampleBufferGetFormatDescription).flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }
         rate = max(1000, Int((format?.mSampleRate ?? 48_000).rounded()))
-        converter = .from(rate)
+        converter = .from(rate, to: out)
         base = converter.span(first, 1).lowerBound
         end = base
         held = Stereo(rate)
     }
-    deinit { reader.cancelReading() }
+    deinit { reader?.cancelReading() }
 
-    /// Adds the next `count` samples (48 kHz) to `out`.
+    /// Adds the next `count` samples to `out`.
     func add(_ count: Int, to out: Stereo) throws {
         let need = converter.span(next, count)
         try fill(to: need.upperBound)
@@ -291,36 +310,42 @@ final class TrackReader {
 
     private func fill(to last: Int) throws {
         while end < last, !isDone {
-            let next = waiting ?? output.copyNextSampleBuffer()
+            if let packets {
+                guard let p = try packets.read() else { isDone = true; return }
+                put(p.samples, packets.stride, p.count, at: p.at + shift)
+                continue
+            }
+            let next = waiting ?? output?.copyNextSampleBuffer()
             waiting = nil
             guard let b = next else {
                 isDone = true
-                if reader.status == .failed { throw reader.error ?? CommandError("The sound can't be decoded.") }
+                if reader?.status == .failed { throw reader?.error ?? CommandError("The sound can't be decoded.") }
                 return
             }
             let n = CMSampleBufferGetNumSamples(b)
             guard n > 0, let format = CMSampleBufferGetFormatDescription(b), let a = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee else { continue }
             let channels = Int(a.mChannelsPerFrame)
             if gains?.channels != channels { gains = (channels, Downmix.gains(format, channels: channels)) }
-            var at = Int((CMSampleBufferGetPresentationTimeStamp(b).seconds * Double(rate)).rounded()) + shift
-            // Times in the file can be coarse: what nearly follows the last piece does follow it.
-            if end > base, abs(at - end) <= rate / 1000 { at = end }
-            guard at + n > base else { continue }
             var list = AudioBufferList(), block: CMBlockBuffer?
             let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(b, bufferListSizeNeededOut: nil, bufferListOut: &list, bufferListSize: MemoryLayout<AudioBufferList>.size,
                                                                                  blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, blockBufferOut: &block)
             guard status == noErr, let data = list.mBuffers.mData, Int(list.mBuffers.mDataByteSize) >= n * channels * 4 else { throw CommandError("The sound can't be decoded.") }
-            let skip = max(0, base - at), from = at + skip - base, count = n - skip
-            reserve(from + count)
-            let x = data.assumingMemoryBound(to: Float.self) + skip * channels
-            withExtendedLifetime(block) {
-                for (c, g) in (gains?.list ?? []).enumerated() {
-                    if g.0 != 0 { var k = g.0; vDSP_vsma(x + c, channels, &k, held.l + from, 1, held.l + from, 1, vDSP_Length(count)) }
-                    if g.1 != 0 { var k = g.1; vDSP_vsma(x + c, channels, &k, held.r + from, 1, held.r + from, 1, vDSP_Length(count)) }
-                }
-            }
-            end = max(end, at + n)
+            withExtendedLifetime(block) { put(data.assumingMemoryBound(to: Float.self), channels, n, at: Int((CMSampleBufferGetPresentationTimeStamp(b).seconds * Double(rate)).rounded()) + shift) }
         }
+    }
+
+    /// Takes over `n` decoded samples with so many values each.
+    private func put(_ x: UnsafePointer<Float>, _ stride: Int, _ n: Int, at: Int) {
+        // Times in the file can be coarse: what nearly follows the last piece does follow it.
+        let at = end > base && abs(at - end) <= rate / 1000 ? end : at
+        guard at + n > base else { return }
+        let skip = max(0, base - at), from = at + skip - base, count = n - skip, x = x + skip * stride
+        reserve(from + count)
+        for (c, g) in (gains?.list ?? []).enumerated() {
+            if g.0 != 0 { var k = g.0; vDSP_vsma(x + c, stride, &k, held.l + from, 1, held.l + from, 1, vDSP_Length(count)) }
+            if g.1 != 0 { var k = g.1; vDSP_vsma(x + c, stride, &k, held.r + from, 1, held.r + from, 1, vDSP_Length(count)) }
+        }
+        end = max(end, at + n)
     }
 }
 
