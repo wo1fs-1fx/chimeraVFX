@@ -145,7 +145,7 @@ final class Call {
 
     func text(_ name: String) throws -> String? {
         guard let j = self[name] else { return nil }
-        guard let s = j.text else { throw CommandError("“\(name)” should be text. \(example(without: [name]))") }
+        guard let s = j.text else { throw CommandError("“\(name)” should be text. \(example(without: name))") }
         return s
     }
 
@@ -244,10 +244,10 @@ final class Call {
         return handed(to: x.command, without: arg, more, "“\(x.name)” is \(x.what), so \(x.command) was used.")
     }
 
-    /// This call as it would be right, with what is in the project; in words when nothing there fits. `with`: what it lacks, though it could do without.
-    func example(without wrong: [String] = [], with more: [String] = []) -> String {
+    /// This call as it would be right, with what is in the project; in words when nothing there fits.
+    func example(without wrong: String...) -> String {
         do {
-            let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, given.filter { !wrong.contains($0.key) }, also: more, f)
+            let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, given.filter { !wrong.contains($0.key) }, f)
             // Which clip is meant only the one who asks can know.
             let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.sorted { $0.start < $1.start })). " : nil } ?? ""
             return "\(choice)Example: \(e)"

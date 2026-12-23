@@ -212,7 +212,7 @@ enum Motion {
     static func animate(_ call: Call) throws -> CommandResult {
         let names = try call.names("property")
         guard !names.isEmpty else { throw CommandError("Say which property.") }
-        guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. \(call.example(with: ["from", "to"]))") }
+        guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. \(call.example())") }
         let usual = try curve(of: call) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()

@@ -50,13 +50,19 @@ enum Missing {
         (["remove_transition"], "has a transition", { k, _ in k.transitionIn != nil || k.transitionOut != nil }),
     ]
 
+    /// What some commands can't do without though each of it can be left out: one of these, and what the example takes when there is none.
+    private static let either: [String: (one: [String], say: [String])] = [
+        "animate": (["from", "to", "keyframes"], ["from", "to"]), "ease": (["ease", "influence", "speed"], ["ease"]),
+        "set_effect": (["settings", "preset", "enabled", "mask", "called"], ["settings"]), "add_markers": (["at", "markers"], ["at"]),
+    ]
+
     /// A property of a clip that has keyframes.
     private static func moving(_ k: Clip) -> String? { k.props.filter { $0.value.keys.count > 1 && $0.key != "timeRemap" }.keys.sorted().first }
 
     /// The call as it would be right, to copy: small models copy an example as it stands, so what it names has to be there. What was given stays, and
     /// only what is missing is taken from the command's own example, a clip and a file of this project instead of those in it. An error in words
     /// when there is nothing that fits.
-    static func example(_ op: Op, _ given: [String: JSON], also: [String] = [], _ f: Finder?) throws -> String {
+    static func example(_ op: Op, _ given: [String: JSON], _ f: Finder?) throws -> String {
         let usual = op.example.object ?? [:], needed = op.args.filter(\.required).map(\.name)
         var args = given.filter { $0.key != "project" }
         // With nothing beyond what is needed, the example's own rest shows what else there is to say.
@@ -66,7 +72,8 @@ enum Missing {
         func isClip(_ a: Arg) -> Bool { a.kind == .clip || a.kind == .clips || op.name == "set_matte" && a.name == "by" }
         // A clip or a file that isn't there is as good as none.
         for a in op.args { if let v = args[a.name], isClip(a) ? (try? f.clips(v)) == nil : a.kind == .media && (try? f.media(v)) == nil && !(v.text ?? "").contains("/") { args[a.name] = nil } }
-        let bare = !more.contains { args[$0] != nil }, want = op.args.filter { args[$0.name] == nil && ($0.required || also.contains($0.name) || bare && usual[$0.name] != nil) }
+        let bare = !more.contains { args[$0] != nil }, also = either[op.name].flatMap { e in e.one.contains { args[$0] != nil } ? nil : e.say } ?? []
+        let want = op.args.filter { args[$0.name] == nil && ($0.required || also.contains($0.name) || bare && usual[$0.name] != nil) }
         // What people locked stays out of it.
         let c = f.comp, free = c.clips.filter { !$0.locked && !c.lane($0.lane).locked && !Timeline.isGap($0) }.sorted { ($0.lane == 0 ? 0 : 1, $0.start) < ($1.lane == 0 ? 0 : 1, $1.start) }
         let need = needs.first { $0.ops.contains(op.name) }, seen = [.motion, .effects, .transitions].contains(op.group)
@@ -77,9 +84,9 @@ enum Missing {
         for a in want where isClip(a) {
             if a.name == main?.name {
                 if ["delete_clips"].contains(op.name) { throw CommandError(f.roster()) }
-                let wish = args["effect"]?.text.map(Easing.key), item = args["media"].flatMap { try? f.media($0) }?.first
+                let wish = args["effect"]?.text.map(Easing.key), way = need == nil ? nil : args["property"]?.text, item = args["media"].flatMap { try? f.media($0) }?.first
                 let fit = free.filter { k in !others.contains(k.id) && (need?.fits(k, p) ?? (!seen || k.kind.isVisual)) && item.map { ($0.kind == .audio) == (k.kind == .audio) } ?? true }
-                guard let k = fit.first(where: { k in wish.map { w in k.effects.contains { [$0.id, Easing.key($0.type)].contains(w) } } ?? false }) ?? fit.first else {
+                guard let k = fit.first(where: { k in wish.map { w in k.effects.contains { [$0.id, Easing.key($0.type)].contains(w) } } ?? way.map { k.prop($0).keys.count > 1 } ?? false }) ?? fit.first else {
                     throw CommandError(free.isEmpty ? f.roster() : "No clip here \(need?.words ?? "can be seen"). \(f.roster())")
                 }
                 on = k
@@ -114,8 +121,12 @@ enum Missing {
                 args[a.name] = kind?.kind == .color ? (start ? "black" : "white") : kind?.kind == .point && kind?.isLinked == false ? (start ? [-200, 0] : [0, 0]) : v
             case (_, "effect") where need != nil && on != nil: args[a.name] = .str(on?.effects.last?.id)
             case (_, "settings") where op.name == "set_effect":
-                let s = on?.effects.last.flatMap { EffectRegistry.shared[$0.type] }?.params.first { $0.kind == .number }
+                let e = on.flatMap { k in args["effect"]?.text.flatMap { Finder.effect($0, k) } ?? k.effects.last }, s = e.flatMap { EffectRegistry.shared[$0.type] }?.params.first { $0.kind == .number }
                 if let s { args[a.name] = .object([s.id: .number(s.def.number)]) } else { args["enabled"] = true }
+            case (_, "settings") where args["effect"] != usual["effect"]:
+                // Another effect has settings of its own.
+                let s = args["effect"]?.text.flatMap { Words.find($0) }?.params.first { $0.kind == .number }
+                if let s { args[a.name] = .object([s.id: .number(s.def.number)]) }
             case (_, "markers") where op.name == "remove_markers":
                 guard let m = c.markers.first else { throw CommandError("There are no markers here.") }
                 args[a.name] = c.markers.contains { $0.kind == .beat } ? v : .string(m.id)

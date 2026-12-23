@@ -134,6 +134,19 @@ import VFXCore
         #expect(many.contains(" Clips: ") && many.contains("c53 “sunset”, c55 “tower”"), "\(many)")
     }
 
+    /// However little was said, the example has all that it takes, and no settings of something else.
+    @Test func examplesAreWhole() throws {
+        for o in Op.all where o.use != .none && !["undo", "redo", "show", "delete_project", "export_video", "relink_media"].contains(o.name) {
+            for (n, v) in o.example.object ?? [:] where n != "project" {
+                let b = try nine(), given = try JSON.parse(v.string().replacingOccurrences(of: #"\bc(\d+)\b"#, with: "c5$1", options: .regularExpression).replacingOccurrences(of: #""m(\d+)""#, with: "\"m7$1\"", options: .regularExpression))
+                let r = b.run(["op": .string(o.name), n: given])
+                guard !r.ok, let e = try shown(r.message) else { continue }
+                let done = b.run(e)
+                #expect(done.ok && !done.warnings.contains { $0.contains("doesn't take") || $0.contains("has no setting") }, "\(o.name) with “\(n)”: \(e.string()) → \(done.all)")
+            }
+        }
+    }
+
     /// Where there is nothing yet, no example makes up a clip or a file.
     @Test func nothingIsMadeUpInAnEmptyProject() throws {
         for o in Op.all where o.use != .none {
