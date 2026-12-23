@@ -373,6 +373,11 @@ import VFXRender
             _ = t.call("undo", ["project": "trip", "steps": 2])
             #expect(try b.comp == once, "\(name)")
         }
+        // What somebody else did in between isn't to go with it.
+        let d = try Bench.colors(), v = Talk(d), add: JSON = ["project": "trip", "color": "teal", "duration": 1]
+        for _ in 0..<2 { _ = v.call("add_solid", add) }
+        d.ok(["op": "add_text", "text": "Mine", "at": 5])
+        #expect(v.call("add_solid", add).text.contains("3 times now, and it was done each time. If once was meant, take this one back with undo."))
         // A copy can't be taken back with undo.
         let b = try Bench.colors(), t = Talk(b)
         _ = t.call("duplicate_project", ["project": "trip"])

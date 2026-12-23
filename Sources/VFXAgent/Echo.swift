@@ -241,10 +241,11 @@ struct Echo {
             } else if done > 1, !["create_project", "import_media"].contains(op.name), !r.warnings.contains(where: { $0.contains("took their place") }) {
                 // The last clip, deleted twice, was two clips. (One way to put it right. With another one beside it both are taken, and nothing is left.)
                 out.warnings.removeAll { $0.contains(" twice now") || $0.contains(" times now") }
-                let steps = Show.call("undo", ["project": .str(id), "steps": .num(min(done - 1, 30))])
+                // (What somebody else changed in between would go with several steps.)
+                let more = min(done - 1, 30), alone = more > 1 && Set((id.flatMap { read($0).data["authors"]?.strings } ?? []).suffix(more)).count == 1
                 out.warnings.insert(op.name == "duplicate_project" || makes ? "You sent exactly this just before, so there is one \(makes ? "project" : "copy") more now. One is enough: go on with \(r.project ?? "it")."
-                    : done == 2 ? "You sent exactly this just before, so it was done twice. If once was meant, take this one back with undo."
-                    : "You sent exactly this \(done) times now, and it was done each time. If once was meant: \(steps).", at: 0)
+                    : (done == 2 ? "You sent exactly this just before, so it was done twice." : "You sent exactly this \(done) times now, and it was done each time.")
+                    + (alone ? " If once was meant: \(Show.call("undo", ["project": .str(id), "steps": .num(more)]))." : " If once was meant, take this one back with undo."), at: 0)
             }
             return out
         }
