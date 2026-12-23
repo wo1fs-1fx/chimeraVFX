@@ -200,7 +200,9 @@ extension Op {
         ], aliases: ["show_project", "get_project", "outline", "timeline", "read", "read_timeline", "get_timeline"], example: ["project": "trip"]) { call in
             let p = try call.project(), f = try call.finder(p).here()
             let full = try call.choice("detail", ["normal", "full"], also: ["true": "full", "high": "full", "all": "full", "brief": "normal", "false": "normal", "json": "full", "outline": "normal"]) == "full"
-            let o = Summary(full: full, from: try call["from"].map { try f.time($0, "from") }, to: try call["to"].map { try f.time($0, "to") }, limit: full ? 40 : 60)
+            // (Times before the start count from the end, as they do for trim.)
+            func at(_ name: String) throws -> Double? { try call[name].map { try f.time($0, name) }.map { $0 < 0 ? max(0, f.comp.duration + $0) : $0 } }
+            let o = Summary(full: full, from: try at("from"), to: try at("to"), limit: full ? 40 : 60)
             let bad = Check.structure(p).filter { $0.level == .problem }.prefix(6).map(\.line)
             var text = o.text(p, comp: call.has("comp") ? f.comp.id : nil)
             if let s = f.open { text += "\nopen in the app at \(Show.time(s.playhead))\(s.selection.isEmpty ? "" : ", selected: \(s.selection.joined(separator: ", "))")" }

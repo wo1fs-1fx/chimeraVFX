@@ -283,6 +283,31 @@ import VFXCore
         #expect(b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "Gold Dust"], "has no preset “Gold Dust”").message.contains("of its own") == false)
     }
 
+    /// The answers write a stretch as “2–4 s”, so it comes back that way. As a moment it was reckoned out: two minus four.
+    @Test func aStretchInThePlaceOfAMoment() throws {
+        for s in ["3–4.5 s", "0:03.00–0:04.50", "3-4.5", "3 to 4.5", "3 s – 4.5 s", "3..4.5"] {
+            let b = try Bench.colors(), t = try b.clip(b.ok(["op": "add_text", "text": "Now", "at": .string(s)]).clip)
+            #expect(t.start == 3 && t.duration == 1.5, "\(s)")
+        }
+        // Without the ends of a range it is what it was: ten minus two.
+        let five = try Bench.colors()
+        #expect(try five.clip(five.ok(["op": "add_text", "text": "Now", "at": "5-2"]).clip).start == 3)
+        #expect(try five.clip(five.ok(["op": "add_text", "text": "Now", "at": "end-2"]).clip).start == 8)
+        for c in [["from": "2–4 s"], ["from": "2–4 s", "to": "2–4 s"], ["to": "2–4 s"], ["range": "2–4 s"], ["from": "2", "to": "2–4 s"]] as [[String: JSON]] {
+            let b = try Bench.colors()
+            b.ok(.object(c.merging(["op": "delete_range"]) { $1 }))
+            #expect(b.c.clip("c2") == nil && b.c.duration == 8, "\(c)")
+        }
+        let b = try Bench.colors(), seen = b.ok(["op": "read_project", "from": "2–4 s"]).message
+        #expect(seen.contains("c2 ") && !seen.contains("c3 ") && !seen.contains("gap"), "\(seen)")
+        #expect(b.ok(["op": "read_project", "from": -2]).message.contains("c5 ") && !b.ok(["op": "read_project", "from": -2]).message.contains("c3 "))
+        #expect(b.ok(["op": "render_frame", "at": "3–5 s"]).all.contains("“at” is one moment, so the start of “3–5 s” was taken."))
+        b.ok(["op": "split", "at": "2.5–3.5 s"])
+        #expect(b.c.clips.filter { $0.lane == 0 }.map(\.start).sorted() == [0, 2, 2.5, 3.5, 4, 6, 8])
+        b.ok(["op": "trim", "clip": "c5", "duration": "8–9.5 s"])
+        #expect(try b.clip("c5").duration == 1.5)
+    }
+
     /// Seen 35 times in a row: “say which clip” was answered with a clip in each point.
     @Test func aClipInItsPoints() throws {
         func run(_ c: JSON) throws -> Clip { let b = Bench(); b.ok(["op": "create_project", "name": "Trip"]); b.ok(["op": "add_clip", "media": .string(Material.beach.path)]); b.ok(c); return try #require(b.c.clip("c2")) }

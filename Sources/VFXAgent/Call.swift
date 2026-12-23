@@ -108,6 +108,7 @@ final class Call {
         }
         // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
         if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.list((but.array ?? [but]).map(Read.quoted))).") }
+        stretches()
         // ("from": "end-2" are its last two seconds.)
         if op.name == "delete_range", given["to"] == nil, given["from"]?.text?.lowercased().hasPrefix("end-") ?? false { given["to"] = "end"; warn("No “to” was given, so it was read as the end of the video.") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
@@ -147,6 +148,40 @@ final class Call {
         return .string(s.replacingOccurrences(of: #"(?i)(\d)\s*(percent|per cent|pct)\b"#, with: "$1%", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\s+(at|with|by)\s+(\d+(\.\d+)?\s*%)"#, with: " $2", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)^\s*(\d+(\.\d+)?\s*%)\s+(of\s+)?([^,;%]+?)\s*$"#, with: "$4 $1", options: .regularExpression))
+    }
+
+    /// "2–4.5 s" is how the answers write a stretch, and "2-4.5" is one as well: "5-2" can be reckoned out, but nothing is at −2.5 seconds.
+    static func stretch(_ j: JSON?) -> (from: String, to: String)? {
+        let t = #"(\d+(?:\.\d+)?|(?:\d+:)?\d+:\d\d(?:\.\d+)?)\s*(s|secs?|seconds?|ms|f|frames?|min|minutes?|%)?"#
+        guard case .string(let s)? = j, let r = try? Regex(#"(?i)^\s*(?:from\s+)?"# + t + #"\s*(?:–|—|-|\bto\b|\buntil\b|\.\.\.?|…)\s*"# + t + #"\s*$"#), let m = try? r.wholeMatch(in: s) else { return nil }
+        let p = (1...4).map { m.output[$0].substring.map(String.init) ?? "" }, a = p[0] + (p[1].isEmpty && !p[0].contains(":") ? p[3] : p[1]), b = p[2] + p[3]
+        func second(_ x: String) -> Double { TimeText.read(.string(x), rate: FrameRate(30), length: 100) ?? 0 }
+        return second(a) < second(b) ? (a, b) : nil
+    }
+
+    /// "at": "3–4.5 s" and "from": "2–4 s", copied from an answer: where one moment is asked for, a stretch says where it starts, and its end goes where an end belongs.
+    private func stretches() {
+        for (a, b) in [("from", "to"), ("start", "end"), ("in", "out")] {
+            guard let x = op.arg(a), let y = op.arg(b), x.name == a, y.name == b, x.kind == .time, y.kind == .time else { continue }
+            let first = Call.stretch(given[a]), last = Call.stretch(given[b])
+            guard let one = first ?? last else { continue }
+            if first != nil || given[a] == nil { given[a] = .string(one.from) }
+            // (Its length says where it ends as well.)
+            if let last { given[b] = .string(last.to) } else if given[b] == nil, !["duration", "length"].contains(where: { op.arg($0) != nil && given[$0] != nil }) { given[b] = .string(one.to) }
+        }
+        if let d = op.arg("duration"), d.kind == .time, let s = Call.stretch(given[d.name]) { given[d.name] = Call.length(s) }
+        for name in ["at", "time", "to"] {
+            guard let a = op.arg(name), a.name == name, let s = Call.stretch(given[name]) else { continue }
+            if op.name == "split" { given[name] = .string("\(s.from), \(s.to)"); continue }
+            let was = Read.quoted(given[name] ?? .null)
+            given[name] = .string(s.from)
+            if name == "at", let d = op.arg("duration"), d.kind == .time, given["duration"] == nil, !["end", "out"].contains(where: { given[$0] != nil }), op.name != "add_transition" { given["duration"] = Call.length(s) } else if name != "to" { warn("“\(name)” is one moment, so the start of \(was) was taken.") }
+        }
+    }
+
+    private static func length(_ s: (from: String, to: String)) -> JSON {
+        func second(_ x: String) -> Double { TimeText.read(.string(x), rate: FrameRate(30), length: 100) ?? 0 }
+        return .number((second(s.to) - second(s.from)).tidy)
     }
 
     /// "from": 2, "duration": 3 is from 2 to 5, where a command only knows the two ends.
