@@ -438,7 +438,7 @@ enum Montage {
         }
 
         let c = r.project.mainComp, clips = r.ids.compactMap { c.clip($0) }, end = clips.last?.end ?? 0, files = Set(clips.compactMap(\.media)).count
-        let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)”\(beats.isEmpty ? "" : " (\(Int((s.bpm ?? 0).rounded())) bpm)"), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
+        let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)” (\([r.music, beats.isEmpty ? nil : "\(Int((s.bpm ?? 0).rounded())) bpm"].compactMap { $0 }.joined(separator: ", "))), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
         let copies = clips.filter(\.blursBars).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
         notes.forEach(call.warn)

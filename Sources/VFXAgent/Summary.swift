@@ -30,6 +30,20 @@ extension MediaItem {
 
 /// How things are written in answers: short, and in words people and small models read easily.
 enum Show {
+    /// Ids that follow each other as "c8–c31", the way a clip argument takes them, too.
+    static func ids(_ list: [ID]) -> String {
+        var runs: [(from: Int, to: Int)] = []
+        let n = list.compactMap { Int($0.dropFirst()) }.sorted(), a = list.first?.prefix(1) ?? ""
+        guard n.count == list.count else { return Read.list(list) }
+        for i in n { if let l = runs.last, i == l.to + 1 { runs[runs.count - 1].to = i } else { runs.append((i, i)) } }
+        return Read.list(runs.flatMap { $0.to > $0.from + 1 ? ["\(a)\($0.from)–\(a)\($0.to)"] : ($0.from...$0.to).map { "\(a)\($0)" } }, "and")
+    }
+
+    /// Effects that were put on clips, for the next call: "e3, e4", or with more than one clip "e3, e4 on c1; e5, e6 on c2".
+    static func made(_ fx: [(clip: ID, ids: [ID])]) -> String {
+        fx.count == 1 ? fx[0].ids.joined(separator: ", ") : fx.prefix(12).map { "\($0.ids.joined(separator: ", ")) on \($0.clip)" }.joined(separator: "; ") + (fx.count > 12 ? "…" : "")
+    }
+
     /// An effect in a list: "e5 Glow", "e7 Glow 2", and "e8 “Bounce” (Controls)" for one with a name of its own.
     static func effect(_ e: Effect, _ k: Clip) -> String { let n = names(e, k); return n.kind.map { "\(e.id) “\(n.name)” (\($0))" } ?? "\(e.id) \(n.name)" }
     /// And in a sentence: "Glow (e5)", "“Bounce” (e8, Controls)".

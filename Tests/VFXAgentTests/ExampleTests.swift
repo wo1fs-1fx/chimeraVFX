@@ -5,29 +5,59 @@ import VFXCore
 
 /// The examples are what small models copy, so every one of them has to work.
 @Lane1 struct ExampleTests {
+    /// The example of a command, with a project it can be used on.
+    private func ready(_ o: Op) throws -> (b: Bench, call: JSON) {
+        let b = try Bench.full()
+        var j = try JSON.parse(o.exampleJSON).object ?? [:]
+        // Paths and ids that only exist in the example.
+        switch o.name {
+        case "import_media": j["files"] = .list([Material.folder.path, Material.voice.path])
+        case "relink_media": j["file"] = .string(Material.street.path)
+        case "export_video": j["file"] = .string(b.folder.appendingPathComponent("trip.mp4").path); j["to"] = 0.2
+        case "delete_custom_effect": b.ok(try JSON.parse(try #require(Op.find("create_effect")).exampleJSON))
+        case "redo": b.ok(["op": "add_markers", "at": 1]); b.ok(["op": "undo"])
+        case "undo": b.ok(["op": "add_markers", "at": 1])
+        case "bake_expression": b.ok(["op": "set_expression", "clip": "c3", "property": "rotation", "expression": "wiggle(1, 5)"])
+        case "rove": b.ok(["op": "animate", "clip": "c3", "property": "position", "keyframes": [["time": 0, "value": [0, 0]], ["time": 0.5, "value": [300, 0]], ["time": 2, "value": [300, 200]]]])
+        default: break
+        }
+        return (b, .object(j))
+    }
+
     @Test func everyExampleWorks() throws {
         for o in Op.all where !["export_status", "cancel_export", "show"].contains(o.name) {
-            let b = try Bench.full()
-            var j = try JSON.parse(o.exampleJSON).object ?? [:]
-            // Paths and ids that only exist in the example.
-            switch o.name {
-            case "import_media": j["files"] = .list([Material.folder.path, Material.voice.path])
-            case "relink_media": j["file"] = .string(Material.street.path)
-            case "export_video": j["file"] = .string(b.folder.appendingPathComponent("trip.mp4").path); j["to"] = 0.2
-            case "delete_custom_effect": b.ok(try JSON.parse(try #require(Op.find("create_effect")).exampleJSON))
-            case "redo": b.ok(["op": "add_markers", "at": 1]); b.ok(["op": "undo"])
-            case "undo": b.ok(["op": "add_markers", "at": 1])
-            case "bake_expression": b.ok(["op": "set_expression", "clip": "c3", "property": "rotation", "expression": "wiggle(1, 5)"])
-            case "rove": b.ok(["op": "animate", "clip": "c3", "property": "position", "keyframes": [["time": 0, "value": [0, 0]], ["time": 0.5, "value": [300, 0]], ["time": 2, "value": [300, 200]]]])
-            default: break
-            }
-            let r = b.run(.object(j))
+            let (b, j) = try ready(o), r = b.run(j)
             #expect(r.ok, "\(o.name): \(r.message)")
             #expect(!r.message.isEmpty)
             #expect(!r.warnings.contains { $0.contains("doesn't take") || $0.contains("had no effect here") || $0.contains("has no setting") }, "\(o.name): \(r.warnings)")
         }
         _ = CommandEngine.library
         try? CustomEffects.delete("warmLight")
+    }
+
+    /// The next call is made of the ids in an answer. So everything that is new is named in it, and nothing is that isn't there.
+    @Test func answersNameWhatIsThere() throws {
+        /// Everything in a project that has an id. (Beats are found by the hundred.) What a new clip has comes with that clip and goes by its id.
+        func ids(_ b: Bench) throws -> Set<ID> {
+            let p = try b.project, clips = p.comps.flatMap(\.clips)
+            var all: [ID] = p.media.map(\.id) + p.comps.map(\.id)
+            all += clips.flatMap { k in [k.id] + k.effects.map(\.id) + k.masks.map(\.id) }
+            all += p.comps.flatMap(\.markers).filter { $0.kind != .beat }.map(\.id)
+            return Set(all)
+        }
+        var made = 0
+        for o in Op.all where o.use == .changes && !["undo", "redo", "delete_project", "show"].contains(o.name) {
+            let (b, j) = try ready(o), old = try ids(b), r = b.run(j), now = try ids(b)
+            var said = Set(r.all.matches(of: #/\b(c|e|k|m|comp)\d+\b/#).map { String($0.output.0) })
+            for id in said { #expect(old.contains(id) || now.contains(id), "\(o.name) speaks of \(id), which isn't there: \(r.all)") }
+            // "c8–c12" is all of them.
+            for x in r.all.matches(of: #/\bc(\d+)–c(\d+)\b/#) { if let a = Int(x.output.1), let z = Int(x.output.2), a <= z { said.formUnion((a...z).map { "c\($0)" }) } }
+            let own = try b.project.comps.flatMap(\.clips).filter { !old.contains($0.id) }.flatMap { $0.effects.map(\.id) + $0.masks.map(\.id) }
+            let new = now.subtracting(old).subtracting(own)
+            made += new.isEmpty ? 0 : 1
+            #expect(new.isSubset(of: said), "\(o.name) doesn't name \(new.subtracting(said).sorted().joined(separator: ", ")): \(r.message)")
+        }
+        #expect(made > 20, "\(made)")
     }
 
     /// What is said when a command is sent twice is true: that it was done twice, or that nothing new came of it.

@@ -623,6 +623,8 @@ enum Editing {
         var said = "Took out \(Show.span(a, b)) (\(Show.seconds(b - a)))."
         if !lost.isEmpty { said += " \(Finder.some(lost, 6)) \(lost.count == 1 ? "was" : "were") all in there, so \(lost.count == 1 ? "it is" : "they are") gone." }
         // (The end of a clip that was cut in two is a new clip.)
+        let parts = c.clips.filter { k in old.clip(k.id) == nil && !next.prefix(4).contains { $0.id == k.id } }
+        if !parts.isEmpty { said += " New, because it was cut in two: \(Finder.some(parts, 6))." }
         if !next.isEmpty { said += " After the cut: \(next.prefix(4).map { "\($0.label)\(old.clip($0.id) == nil ? " (new)" : "") \(Show.span($0))" }.joined(separator: ", "))\(next.count > 4 ? "…" : "")." }
         // A video that has to be shorter is often meant to keep all of its clips.
         let main = Timeline.lane(0, of: old), whole = lost.filter { $0.lane == 0 && !Timeline.isGap($0) }

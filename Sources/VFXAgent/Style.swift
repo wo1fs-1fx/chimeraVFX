@@ -386,7 +386,11 @@ enum Style {
         }
         if let comp { ops = ops.map { o in .object((o.object ?? [:]).merging(["comp": comp]) { a, _ in a }) } }
         try call.engine.together(ops, call, label: "Style: \(parts.map(\.name).joined(separator: ", "))")
-        return CommandResult("\(Finder.some(clips)): \(parts.map(what).joined(separator: "; ")).", data: .object(data.merging(["clips": ids]) { a, _ in a }))
+        // (The steps have said what they made, and nobody sees their answers.)
+        let now = (try? call.project())?.comp(f.comp.id), old = Set(f.comp.clips.flatMap { [$0.id] + $0.effects.map(\.id) }), over = now?.clips.filter { !old.contains($0.id) } ?? []
+        let fx = clips.map { k in (clip: k.id, ids: now?.clip(k.id)?.effects.map(\.id).filter { !old.contains($0) } ?? []) }.filter { !$0.ids.isEmpty }
+        let made = [fx.isEmpty ? nil : "the effect\(fx.count == 1 && fx[0].ids.count == 1 ? "" : "s") \(Show.made(fx))", over.isEmpty ? nil : Finder.some(over)].compactMap { $0 }
+        return CommandResult("\(Finder.some(clips)): \(parts.map(what).joined(separator: "; ")).\(made.isEmpty ? "" : " New: \(made.joined(separator: " and ")).")", data: .object(data.merging(["clips": ids]) { a, _ in a }))
     }
 
     /// Every phrase of the table with what it stands for, for a test that all of it exists.
