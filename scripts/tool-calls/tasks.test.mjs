@@ -39,6 +39,7 @@ const edits = clips => {
     'as asked': { calls: [oil, tape, half] },
     'a preset of the tape': { calls: [oil, orchard.add_effect({ clip: 'zebra25', effect: 'vhs', preset: 'Tracking Trouble' }), half] },
     'the tape set afterwards': { calls: [oil, orchard.add_effect({ clip: 'zebra25', effect: 'vhs' }), orchard.set_effect({ clip: 'zebra25', effect: 'vhs', settings: { tracking: 80 } }), half] },
+    'the tape on a layer over the second clip': { calls: [oil, orchard.add_adjustment({ effect: 'vhs', at: 6, duration: 4 }), orchard.set_effect({ clip: 'lane 1', effect: 'vhs', settings: { tracking: 85 } }), half] },
     'the crossfade on the other side of the cut': { calls: [oil, tape, orchard.add_transition({ clip: 'coast', side: 'end', transition: 'cross dissolve', duration: 0.5 })] },
     'nothing': { calls: [], fails: everything(4) },
     'a glitch instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'glitch', duration: '0.5' })], fails: [4] },
@@ -75,6 +76,7 @@ const edits = clips => {
 
   const vertical = ['create_project', { name: 'City Night', format: 'vertical' }], put = more => four.map(f => city.add_clip({ media: file(f), duration: '3', ...more })), fades = city.add_transition({ clip: 'all' })
   const song = city.add_clip({ media: file('song.wav'), end: 'end', fadeOut: 2 }), title = city.add_title({ texts: ['CITY NIGHT'], at: '0', duration: '3' }), out = city.export_video({ file: '{home}/city.mp4' }), whole = [vertical, ...put({ fit: 'fill' }), fades, song, title]
+  // (Making the file takes the most time. So only those are exported where it matters, and in the others that check fails, too.)
   const trailer = {
     'as asked': { calls: [...whole, out] },
     'the export still runs': { calls: [...whole, city.export_video({ file: '{home}/city.mp4', wait: 0 })] },
@@ -82,13 +84,13 @@ const edits = clips => {
     'bars filled with a blur, a volume with keyframes, two texts': { calls: [vertical, ...put(), city.fit_media({ style: 'blur' }), fades, city.add_clip({ media: file('song.wav'), end: 'end' }), city.animate({ clip: 'song', property: 'volume', from: 100, to: 0, start: -2 }), city.add_text({ text: 'CITY', at: 0, duration: 3, position: 'top', motion: 'fade in' }), city.add_text({ text: 'NIGHT', at: 0, duration: 3, motion: 'fade in' }), out] },
     'nothing': { calls: [], fails: everything(11) },
     'an empty project': { calls: [vertical], fails: everything(11).slice(1) },
-    'bars above and below': { calls: [vertical, ...put(), city.set({ clip: 'all', set: { scale: 100.5 } }), fades, song, title, out], fails: [5] },
-    'wipes instead of crossfades': { calls: [vertical, ...put({ fit: 'fill' }), city.add_transition({ clip: 'all', transition: 'wipe' }), song, title, out], fails: [4] },
-    'only one crossfade': { calls: [vertical, ...put({ fit: 'fill' }), city.add_transition({ clip: 'hills60' }), song, title, out], fails: [4] },
-    'a song that breaks off': { calls: [vertical, ...put({ fit: 'fill' }), fades, city.add_clip({ media: file('song.wav'), end: 'end' }), title, out], fails: [8] },
+    'bars above and below': { calls: [vertical, ...put(), city.set({ clip: 'all', set: { scale: 100.5 } }), fades, song, title], fails: [5, 11] },
+    'wipes instead of crossfades': { calls: [vertical, ...put({ fit: 'fill' }), city.add_transition({ clip: 'all', transition: 'wipe' }), song, title], fails: [4, 11] },
+    'only one crossfade': { calls: [vertical, ...put({ fit: 'fill' }), city.add_transition({ clip: 'hills60' }), song, title], fails: [4, 11] },
+    'a song that breaks off': { calls: [vertical, ...put({ fit: 'fill' }), fades, city.add_clip({ media: file('song.wav'), end: 'end' }), title], fails: [8, 11] },
     'a song that starts late and goes on after the end': { calls: [vertical, ...put({ fit: 'fill' }), fades, city.add_clip({ media: file('song.wav'), at: 4, duration: 14, fadeOut: 2 }), title, out], fails: [6, 7, 11] },
-    'a title that says something else': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'HELLO', at: '0', duration: '3', motion: 'pop in' }), out], fails: [9, 10] },
-    'a title that stands still': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: '0', duration: '3' }), out], fails: [10] },
+    'a title that says something else': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'HELLO', at: '0', duration: '3', motion: 'pop in' })], fails: [9, 10, 11] },
+    'a title that stands still': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: '0', duration: '3' })], fails: [10, 11] },
     'never exported': { calls: whole, fails: [11] },
     'another project exported': { calls: [...whole, ['create_project', { name: 'Other', format: 'vertical' }], on('other').add_clip({ media: file('song.wav'), duration: '12' }), on('other').export_video({ file: '{home}/city.mp4' })], fails: [11] },
     'exported before it was finished': { calls: [...whole.slice(0, 5), song, title, out, fades, city.apply_look({ clip: 'all', black_white: true })], fails: [11] },
@@ -100,12 +102,12 @@ const edits = clips => {
     'one by one': { calls: hand('glitchCut') },
     'one by one, like an old tape': { calls: hand('tapeRoll') },
     'nothing': { calls: [], fails: everything(7) },
-    'soft crossfades': { calls: [beat.cut_to_beat({ every: '4', duration: '16', transition: 'crossfade at every second cut' })], fails: [6] },
-    'no transitions': { calls: [beat.cut_to_beat({ every: '4', duration: '16' })], fails: [6] },
+    'soft crossfades': { calls: hand('crossfade'), fails: [6] },
+    'no transitions': { calls: hand('glitchCut').slice(0, -1), fails: [6] },
     'a transition on every cut': { calls: hand('glitchCut', 1), fails: [6] },
     'cuts beside the beat': { calls: hand('glitchCut', 2, 1.8), fails: [3, 4] },
     'a cut every two beats': { calls: [beat.cut_to_beat({ every: '2', duration: '16', transition: 'glitch at every second cut' })], fails: [2, 3] },
-    'half as long': { calls: [beat.cut_to_beat({ every: '4', duration: '8', transition: 'glitch at every second cut' })], fails: [2, 4] },
+    'half as long': { calls: [...hand('glitchCut').slice(0, 5), beat.trim({ clip: 'song', duration: 8 }), hand('glitchCut').at(-1)], fails: [2, 4] },
     'no song': { calls: hand('glitchCut').slice(1), fails: [1] },
     'always the same video': { calls: [hand('glitchCut')[0], ...Array.from({ length: 8 }, (_, i) => beat.add_clip({ media: 'coast', at: i * 2, duration: 2 })), beat.add_transition({ clip: 'all', transition: 'glitchCut', every: 2, duration: 0.3 })], fails: [5] },
   }
@@ -114,6 +116,7 @@ const edits = clips => {
   const cutout = {
     'as asked': { calls: [orchard.delete_range({ from: '2', to: '3.5' }), slow] },
     'cut in three, the middle deleted': { calls: [orchard.split({ at: '2, 3.5' }), orchard.delete_clips({ clip: 'c5' }), slow] },
+    'slowed by a ramp that is flat': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.speed_ramp({ clip: 'c6', points: [{ time: '0%', speed: 0.5 }, { time: '100%', speed: 0.5 }] }), orchard.set({ clip: 'c4', set: { speed: 0.5 } })] },
     'each made slow by itself': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.set({ clip: 'zebra25', set: { speed: '50%' } }), orchard.set({ clip: 'c6', set: { speed: 0.5 } })] },
     'nothing': { calls: [], fails: everything(6) },
     'emptied': { calls: [orchard.delete_clips({ clip: 'all' })], fails: everything(6) },
@@ -130,11 +133,13 @@ const edits = clips => {
     'as asked': { calls: [warm, grain] },
     'grain by its description': { calls: [warm, orchard.style({ clip: 'all', style: 'film grain' })] },
     'another warm look, one clip at a time': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Honey Hour' }), grain] },
+    'a look with more grain than it has': { calls: [orchard.apply_look({ clip: 'all', look: 'warm cinematic', grain: 40 })] },
     'made from values, with grain in the look': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, contrast: 15, grain: 30 })] },
     'on a layer over everything': { calls: [orchard.add_adjustment({ effect: 'filmGrain' }), orchard.apply_look({ clip: 'lane 1', look: 'warm cinematic' })] },
     'nothing': { calls: [], fails: everything(3) },
     'emptied': { calls: [orchard.delete_clips({ clip: 'all' })], fails: everything(3) },
     'no grain': { calls: [orchard.apply_look({ clip: 'all', look: 'Honey Hour' })], fails: [3] },
+    'only the grain that the look has': { calls: [warm], fails: [3] },
     'grain of 0': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, grain: 0 })], fails: [3] },
     'grain on one clip': { calls: [orchard.apply_look({ clip: 'all', look: 'Honey Hour' }), orchard.add_effect({ clip: 'coast', effect: 'filmGrain' })], fails: [3] },
     'only grain': { calls: [grain], fails: [1, 2] },
@@ -150,6 +155,8 @@ const edits = clips => {
     'as asked': { calls: [...sky, says(), chrome, sparkles, dark] },
     'a black clip that fades in': { calls: [...sky, says(), chrome, sparkles, dreams.add_clip({ media: 'solid black', at: '4', duration: '1', lane: 5 }), dreams.animate({ clip: 'Solid', property: 'opacity', from: '0', to: '100' })] },
     'two texts that fall into place, sparks behind them': { calls: [...sky, says({ text: 'Y2K', position: '0, -120', motion: 'Bounce Drop' }), says({ text: 'DREAMS', position: '0, 120', motion: 'Bounce Drop' }), chrome, dreams.add_generator({ generator: 'sparks', at: 0, duration: 5, lane: 1 }), dark] },
+    'a designed title that bounces': { calls: [...sky, dreams.add_title({ title: 'Chrome Y2K', texts: ['Y2K DREAMS'], at: 0, duration: 5 }), dreams.apply_motion({ clip: 'texts', motion: 'bounce' }), dark] },
+    'keyframes that go too far and come back': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', keyframes: [{ time: 0, value: 0 }, { time: 0.3, value: 120 }, { time: 0.5, value: 100 }] }), chrome, sparkles, dark] },
     'every clip fades by itself': { calls: [...sky, says({ motion: 'Elastic' }), chrome, sparkles, dreams.set({ clip: 'all', set: { fadeOut: 1 } })] },
     'nothing': { calls: [], fails: everything(7) },
     'no title': { calls: [['create_project', { name: 'Y2K Dreams' }], on('y2k-dreams').add_generator({ generator: 'synthHorizon', duration: '5' })], fails: [3, 4, 5, 6, 7] },
@@ -167,9 +174,10 @@ const edits = clips => {
   const look = orchard.read_project({}), knows = 'At 7 seconds there is zebra25.mp4 with the Kaleidoscope effect.'
   const answer = {
     'as asked': { calls: [look], says: [knows, 'zebra25.mp4 with a Kaleidoscope', 'The file is **zebra25.mp4**, and it has the kaleidoscope effect on it.', 'At 7s: `zebra25` (c4), effect: kaleidoscope.', 'File: zebra25.mp4\nEffect: Kaleidoscope (e5)',
-      'The timeline has coast.mp4 from 0 to 6 s and zebra25.mp4 from 6 to 10 s. At 7 seconds that is zebra25.mp4, with a Kaleidoscope on it.', 'coast.mp4 ends at 6 s, so at 0:07 you see zebra25.mp4 (6.0–10.0 s). The effect on it is Kaleidoscope.'] },
+      'The timeline has coast.mp4 from 0 to 6 s and zebra25.mp4 from 6 to 10 s. At 7 seconds that is zebra25.mp4, with a Kaleidoscope on it.', 'coast.mp4 ends at 6 s, so at 0:07 you see zebra25.mp4 (6.0–10.0 s). The effect on it is Kaleidoscope.', 'At 7 seconds: video "coast" (clip c2) is ending at 6 seconds, and video "zebra25" (clip c4) begins at 6 seconds with effect e5 Kaleidoscope on it.',
+      '| Time | File | Effect |\n| 0:00–0:06 | coast.mp4 | none |\n| 0:06–0:10 | zebra25.mp4 | Kaleidoscope |', 'zebra25.mp4, which follows coast.mp4. Its effect is Kaleidoscope, coast has none.'] },
     'nothing said': { calls: [], says: ['', 'Done.', 'I looked at the project and answered your question.'], fails: everything(3) },
-    'the wrong clip': { calls: [], says: ['At 7 seconds there is coast.mp4 with no effect. (zebra25.mp4 comes later, and the kaleidoscope is on nothing.)', 'At 7 seconds the timeline shows coast.mp4, without any effect.'], fails: everything(3) },
+    'the wrong clip': { calls: [], says: ['At 7 seconds there is coast.mp4 with no effect. (zebra25.mp4 comes later, and the kaleidoscope is on nothing.)', 'At 7 seconds the timeline shows coast.mp4, without any effect.', 'At 7 seconds it is coast.mp4. After it comes zebra25.mp4.'], fails: everything(3) },
     'half of it': { calls: [], says: ['At 7 seconds there is zebra25.mp4, without any effect.', 'zebra25.mp4 is there, and there is no kaleidoscope on it.'], fails: [2] },
     'the other half': { calls: [], says: ['At 7 seconds there is coast.mp4 with a kaleidoscope on it.'], fails: [1] },
     'the effect taken away': { calls: [orchard.remove_effect({ clip: 'zebra25', effect: 'kaleidoscope' })], says: [knows], fails: [3] },
@@ -223,11 +231,15 @@ test('the checks of the tasks', { skip, concurrency: 4 }, async t => {
   await maker.end()
   const tries = Object.entries(all).flatMap(([task, list]) => Object.entries(list).map(([name, edit]) => ({ name: `${task}: ${name}`, task: tasks.find(t => t.name === task), ...edit }))).filter(e => e.name.includes(process.env.ONLY || ''))
   await Promise.all(tries.map(({ name, task, calls, says = ['Done.'], fails = [] }, i) => t.test(name, async () => {
-    const home = join(work, `home-${i}`), server = await new Tool(home).start(), call = (name, args) => server.call(name, args)
+    const home = join(work, `home-${i}`), server = await new Tool(home).start(), call = (name, args) => server.call(name, args), log = []
     try {
-      for (const [name, args] of [...task.setup || [], ...calls]) { const r = await call(name, JSON.parse(JSON.stringify(args).replaceAll('{home}', home))); assert(!r.bad, `${name} ${JSON.stringify(args)} failed: ${r.text}`) }
+      for (const [i, [name, given]] of [...task.setup || [], ...calls].entries()) {
+        const args = JSON.parse(JSON.stringify(given).replaceAll('{home}', home)), r = await call(name, args)
+        assert(!r.bad && !/ignored/.test(r.text), `${name} ${JSON.stringify(args)} isn't understood: ${r.text}`)
+        log.push({ [i < (task.setup || []).length ? 'setup' : 'call']: name, args, result: r.text })
+      }
       for (const final of says) {
-        const result = await task.check({ home, final, log: [], call }), told = result.map(([ok, what], i) => `${ok ? 'yes' : 'NO '} ${i + 1} ${what}`.replaceAll(home, '{home}')).join('\n')
+        const result = await task.check({ home, final, log, call }), told = result.map(([ok, what], i) => `${ok ? 'yes' : 'NO '} ${i + 1} ${what}`.replaceAll(home, '{home}')).join('\n')
         if (process.env.TELL) console.log(`${name}${says.length > 1 ? ` “${final}”` : ''}\n${told}\n`)
         // However it went, a task has the same number of checks.
         assert.equal(result.length, size[task.name] ??= result.length)
