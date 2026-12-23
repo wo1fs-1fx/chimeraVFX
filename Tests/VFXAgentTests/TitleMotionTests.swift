@@ -211,6 +211,12 @@ import simd
         let sink = e.ok(["op": "apply_motion", "clip": "c3", "motion": "letters sink"]), once = e.c
         e.ok(["op": "apply_motion", "clip": "c3", "motion": "letters sink"])
         #expect(sink.message.contains(" instead of Fade Out and Slide to Left") && e.c == once, "\(sink)")
+        // So does the sun of a design that fades in and rises.
+        let sun = try bench("retro sunset"), slide: JSON = ["op": "apply_motion", "clip": "title", "motion": "slide from left"]
+        sun.ok(slide)
+        let day = sun.c
+        sun.ok(slide)
+        #expect(sun.c == day)
         let c = try bench(), t = Talk(c), blur: JSON = ["project": "trip", "clip": "title", "motion": "blur in"], said = [t.call("apply_motion", blur).text, t.call("apply_motion", blur).text]
         #expect(said[0].hasPrefix("The title c1–c4") && said[1].hasPrefix("The same again changed nothing more. The title c1–c4"), "\(said)")
         // What somebody gave one of its clips stays there, and there alone.
