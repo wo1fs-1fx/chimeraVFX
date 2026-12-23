@@ -367,7 +367,8 @@ import VFXCore
         let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
         for (names, effects, opacity) in [("vhs and glow", ["vhs", "glow"], []), ("film grain and vignette", ["filmGrain", "vignette"], []), ("black and white", ["blackWhite"], []), ("reverse, vhs + fade in", ["vhs"], [0, 100]), ("fade, vhs", ["vhs"], [0, 100]),
                                           ("fade in and out", [], [0, 100, 100, 0]), ("vhs, vhs", ["vhs"], []), ("brightness, contrast", ["colorAdjust"], []), ("black and white and grain", ["blackWhite", "filmGrain"], []), ("slide in and fade out", [], [100, 0]),
-                                          ("fade in and blur", ["gaussianBlur"], [0, 100]), ("glow with fade in", ["glow"], [0, 100]), ("fade in and zoom in", [], [0, 100])] as [(String, [String], [Double])] {
+                                          ("fade in and blur", ["gaussianBlur"], [0, 100]), ("glow with fade in", ["glow"], [0, 100]), ("fade in and zoom in", [], [0, 100]),
+                                          ("strong vhs and glow", ["vhs", "glow"], []), ("golden glow and grain", ["glow", "filmGrain"], []), ("Golden Reel and vhs", ["chimeraFX", "vhs"], []), ("warm and golden", ["chimeraFX"], []), ("vintage and faded", ["chimeraFX"], [])] as [(String, [String], [Double])] {
             let r = b.ok(["op": "add_effect", "clip": .string(k), "effect": .string(names), "settings": names == "brightness, contrast" ? ["brightness": 20, "contrast": 10] : [:]]), c = try b.clip(k)
             #expect(c.effects.map(\.type) == effects && c.prop("opacity").keys.map(\.v.number) == opacity && c.reversed == names.hasPrefix("reverse"), "\(names): \(r.all)")
             #expect(!r.all.contains("already") && r.all.contains("was put on once") == (names == "vhs, vhs"), "\(r.all)")
@@ -411,6 +412,36 @@ import VFXCore
         // What isn't there can't go off, and a name is for one.
         b.no(["op": "set_effect", "clip": clip, "effect": "vhs and blur", "enabled": false], "has no effect “blur”")
         #expect(b.ok(["op": "add_effect", "clip": clip, "effect": "blur, grain", "called": "soft"]).all.contains("so “soft” was ignored"))
+    }
+
+    /// “Strong vhs”, “golden glow” and “vhs with strong noise” are an effect and how it should be, wherever its name stands.
+    @Test func howItShouldBeStandsInTheName() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, clip = JSON.string(k)
+        func now(_ k: String) throws -> [[String: Double]] { try b.clip(k).effects.map { $0.params.compactMapValues(\.value.number) } }
+        for op in ["add_effect", "set_effect"] {
+            for (name, params) in [("vhs with strong noise", [["noise": 70]]), ("glow with a radius of 20", [["radius": 20]]), ("strong vhs with noise 80%", [["noise": 80, "wear": 75]]), ("more contrast and less saturation", [["contrast": 35, "saturation": -40]]), ("strong vhs and glow", [["wear": 75], [:]])] as [(String, [[String: Double]])] {
+                let r = b.ok(["op": .string(op), "clip": clip, "effect": .string(name)])
+                #expect(try now(k) == params, "\(op) \(name): \(r.all)")
+                b.ok(["op": "undo"])
+            }
+        }
+        // The same on what is there.
+        b.ok(["op": "add_effect", "clip": clip, "effect": "Golden Reel, vhs, glow"])
+        b.ok(["op": "set_effect", "clip": clip, "effect": "strong vhs and golden glow"]); b.ok(["op": "set_effect", "clip": clip, "effect": "Golden Reel 50%"]); b.ok(["op": "set_effect", "clip": clip, "effect": "vhs with low noise"])
+        #expect(try now(k)[0]["strength"] == 50 && now(k)[1] == ["wear": 75, "noise": 24] && now(k)[2]["radius"] == 80)
+        #expect(b.ok(["op": "set_effect", "clip": clip, "effect": "subtle vhs", "preset": "Third Copy"]).all.contains("“subtle” in “subtle vhs” was left out, as “preset” is “Third Copy”"))
+        // A look isn't all that such a name says, and what isn't there is told.
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "Golden Reel and strong vhs"])
+        #expect(try b.clip(k).effects.map(\.type) == ["glow"])
+        b.ok(["op": "add_effect", "clip": clip, "effect": "Honey Hour"])
+        b.no(["op": "remove_effect", "clip": clip, "effect": "Honey Hour and vhs"], "has no effect “vhs”. It has: ")
+        // “Contrast” and “warmer” are the tool for colors and what is meant of it, from where it is.
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "all"]); b.ok(["op": "add_effect", "clip": clip, "effect": "colorAdjust", "settings": ["contrast": 20]])
+        b.ok(["op": "set_effect", "clip": clip, "effect": "contrast", "value": 40]); b.ok(["op": "set_effect", "clip": clip, "effect": "more contrast"]); b.ok(["op": "set_effect", "clip": clip, "effect": "cool", "settings": ["amount": 30]])
+        #expect(try now(k) == [["contrast": 75, "temperature": -30]])
+        b.no(["op": "set_effect", "clip": clip, "effect": "contrast"], "like set_effect {\"project\": \"trip\", \"clip\": \"\(k)\", \"effect\": \"contrast\", \"settings\": {\"contrast\": 20}}")
+        // New clips and words read it as well.
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "effect": "vhs and strong glow"]).clip).effects.map(\.type) == ["vhs", "glow"])
     }
 
     /// What add_effect made a movement or a property of comes off with remove_effect as well.
