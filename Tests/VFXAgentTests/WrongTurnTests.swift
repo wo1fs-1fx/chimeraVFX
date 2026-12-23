@@ -670,6 +670,33 @@ import VFXRender
         #expect(b.ok(["op": "create_project", "format": "1920x1080", "name": "Trip"]).warnings.contains { $0.contains("It is 1080×1920, not 1920×1080") })
     }
 
+    /// The app with a project on the screen.
+    private final class Screen: CommandHost, @unchecked Sendable {
+        let files: FileHost, on: ID
+        init(_ files: FileHost, _ on: ID) { self.files = files; self.on = on }
+        var store: ProjectStore { files.store }
+        var open: OpenState? { OpenState(project: on, comp: "main", playhead: 0, selection: []) }
+        func projects() throws -> [ProjectInfo] { try files.projects() }
+        func load(_ id: ID) throws -> Project { try files.load(id) }
+        func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R { try files.edit(id, who: who, change) }
+        func create(_ p: Project, who: String) throws { try files.create(p, who: who) }
+        func remove(_ id: ID, who: String) throws -> ProjectStore.Removed { try files.remove(id, who: who) }
+        func undo(_ id: ID, redo: Bool, who: String) throws -> String? { try files.undo(id, redo: redo, who: who) }
+        func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws {}
+    }
+
+    /// The same with a project somebody else made. Is it on the screen, a second one of its name would be an empty video beside the one that is meant.
+    @Test func theProjectOnTheScreen() throws {
+        let b = try Bench.colors(), app = CommandEngine(host: Screen(FileHost(store: b.store), "trip"))
+        let r = app.run(["op": "create_project", "name": "Trip", "format": "vertical"], who: "hydra")
+        #expect(!r.ok && r.message.contains(#"open in the app, so nothing new was made. It is project trip, 640×360, 0:10.00 long, with 6 clips. To change that one: update_project {"project": "trip", "format": "1080x1920"}. For a new video use another name: create_project {"name": "Trip 2", "format": "vertical"}."#), "\(r.message)")
+        #expect(b.store.list().count == 1 && app.run(["op": "create_project", "name": "Trip 2"], who: "hydra").ok)
+        // One that isn't on the screen stays what it is, and the new one is told apart by its id: asked which is meant, a model that was to make
+        // a new video worked on the old one.
+        let other = CommandEngine(host: Screen(FileHost(store: b.store), "trip-2")).run(["op": "create_project", "name": "Trip"], who: "hydra")
+        #expect(other.ok && other.warnings.contains { $0.contains("This is a second one") }, "\(other.message)")
+    }
+
     /// The last bracket of the list is missing. As it was sent, twice.
     @Test func aLostBracket() throws {
         let b = try Bench.colors(), list = #"[{"start":0,"end":2,"text":"We drove [all] night"},{"start":2,"end":5,"text":"The sea was waiting"},{"start":6,"end":9,"text":"And then the stripes"}"#

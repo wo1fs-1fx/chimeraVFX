@@ -147,6 +147,11 @@ extension Op {
             // Models like to repeat themselves: a project with this name that is empty, or that they made a moment ago, is the one they mean.
             let same = try call.engine.host.projects().filter { Easing.key($0.name) == Easing.key(name) } + (call.draft?.new ?? []).filter { Easing.key($0.name) == Easing.key(name) }.map { ProjectInfo($0) }
             if let e = same.first(where: { $0.clips == 0 }) ?? (call.draft == nil ? same.first(where: { isTheirs($0.id, call) }) : nil), let old = try? call.engine.host.load(e.id) { return try again(old, p, call) }
+            // Somebody who sits in front of it means the one on the screen, most of the time, and would look for the changes there in vain.
+            if call.draft == nil, let o = same.first(where: { $0.id == call.engine.host.open?.project }) {
+                let other = (o.width, o.height) != (size.w, size.h) && (size.w, size.h) != (1920, 1080), change = Show.call("update_project", ["project": .string(o.id), "format": .string("\(size.w)x\(size.h)")])
+                throw CommandError("“\(o.name)” is open in the app, so nothing new was made. It is project \(o.id), \(o.width)×\(o.height), \(Show.time(o.duration)) long, with \(Read.count(o.clips, "clip")). To change that one: \(other ? change : "go on with \"project\": \"\(o.id)\""). For a new video use another name: \(call.again(["name": .string("\(name) 2")])).")
+            }
             if !same.isEmpty { call.warn("There already is a project called “\(name)” (\(same.map(\.id).joined(separator: ", "))). This is a second one; use its id.") }
             let store = call.engine.host.store
             for _ in 0..<50 {
