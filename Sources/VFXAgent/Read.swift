@@ -551,8 +551,10 @@ enum Read {
         }
         // (“+0.5” is so much more than now.)
         func plain(_ j: JSON) -> Double? { number(j).flatMap { $0.unit.isEmpty ? j.text?.contains("+") ?? false ? .infinity : $0.value : nil } }
-        let flat = all.map(sides), n = flat.joined().compactMap(plain), own = sides(j), range: ClosedRange<Double> = both || own.count == 2 ? -1...2 : 0...1
-        guard n.contains(where: { $0 != $0.rounded() }), n.allSatisfy(range.contains), flat.allSatisfy({ $0.count < 2 || $0.compactMap(plain).contains(where: (0...1).contains) }), !flat.joined().contains(where: { number($0)?.unit == "px" }), own.count == 2 || own.count == 1 && j.object == nil && !Setter.isPoint(name) else { return j }
+        let flat = all.map(sides), n = flat.joined().compactMap(plain), own = sides(j)
+        // (A shake made by hand goes a pixel or two to all sides, in many steps.)
+        let few = all.count < (both ? 5 : 3), range: ClosedRange<Double> = own.count == 2 || both && few ? -1...2 : 0...1
+        guard n.contains(where: { $0 != $0.rounded() }), n.allSatisfy(range.contains), few || flat.allSatisfy({ p in p.count < 2 || p.contains { plain($0).map((0...1).contains) ?? true } }), !flat.joined().contains(where: { number($0)?.unit == "px" }), own.count == 2 || own.count == 1 && j.object == nil && !Setter.isPoint(name) else { return j }
         if let one = flat.first(where: { $0.contains { plain($0).map { $0 != $0.rounded() } ?? false } }), case let v = one.compactMap(plain) {
             let k = Easing.key(name), from = one.count > 1 ? "top left corner" : k.contains("y") || k == "top" ? "top edge" : "left edge"
             note("“\(name)” counts in pixels from the middle of the frame. Parts of 1 were read as parts of the frame, from its \(from): \(v.map(\.short).joined(separator: ", ")) is \(v.map { ($0 * 100).tidy.short }.joined(separator: ", "))%.")

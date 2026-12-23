@@ -188,8 +188,8 @@ import VFXCore
         #expect(b.no(["op": "set", "clip": "c6", "position": 0.5], "two numbers").warnings.isEmpty)
         // Parts of the frame, as many tools count them. Whole numbers alone are pixels, and what says so is, too.
         for (said, x, y) in [(["position": [0.5, 0.85]], 0, 126), (["x": 0.25, "y": 1], -160, 180), (["position": "0.5, 0.25"], 0, -90), (["position": ["x": "center", "y": 0.75]], 0, 90), (["y": 0.85], 7, 126),
-                             // One of two can be a little outside.
-                             (["position": [0.5, 1.1]], 0, 216), (["position": "-0.25, 0.5"], -480, 0), (["x": 0.5, "y": 1.25], 0, 270)] as [(JSON, Double, Double)] {
+                             // It can be a little outside.
+                             (["position": [0.5, 1.1]], 0, 216), (["position": "-0.25, 0.5"], -480, 0), (["x": 0.5, "y": 1.25], 0, 270), (["position": [-0.25, 1.25]], -480, 270)] as [(JSON, Double, Double)] {
             let r = try put(said)
             #expect((r.at - Vec2(x, y)).length < 1e-6 && r.notes.contains { $0.contains("as parts of the frame, from its ") }, "\(said): \(r)")
         }
@@ -223,6 +223,9 @@ import VFXCore
         #expect(try goes(["property": "position", "from": [0.5, 1.2], "to": [0.5, 0.85]]) == [Vec2(0, 252), Vec2(0, 126)])
         #expect(try goes(["from": ["x": -0.3, "y": 0.5], "to": ["x": 0.5, "y": 0.5]]) == [Vec2(-512, 0), .zero])
         #expect(try goes(["property": "position", "keyframes": [[0, [0.5, 1.2]], [1, [0.5, 1]]]]) == [Vec2(0, 252), Vec2(0, 180)])
+        #expect(try goes(["property": "position", "from": ["50%", "50%"], "to": [0.5, 0.75]]) == [.zero, Vec2(0, 90)])
+        // A shake made by hand is one in pixels.
+        #expect(try goes(["property": "position", "keyframes": [[0, [0, 0]], [0.1, [1.5, -1]], [0.2, [0.5, 0.5]], [0.3, [0, 0]]]]) == [.zero, Vec2(1.5, -1), Vec2(0.5, 0.5), .zero])
         b.ok(["op": "set", "clip": "c6", "at": 1, "set": ["position": [0.75, 0.5]]])
         #expect(try b.clip("c6").prop("position").keys.map(\.v.point) == [.zero, Vec2(160, 0)])
         // A title goes there as a whole.
