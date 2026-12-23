@@ -84,6 +84,11 @@ extension Op {
             .clips, Arg("to", .time, "New start on the timeline", aliases: ["at", "start", "time", "position", "start_time"]), Arg("by", .text, "Seconds later; negative is earlier", aliases: ["offset", "delta", "shift"]),
             .after, .before, .lane, .comp,
         ], aliases: ["move_clip", "reorder_clips", "reorder", "shift_clip"], order: ["clip", "to"], example: ["clip": "c3", "after": "c1"], reading: { given, rest in
+            // "clip": "c2 to 5", "c3 before c2"
+            if ["to", "by", "after", "before"].allSatisfy({ given[$0] == nil }), let s = given["clip"]?.text, let r = s.range(of: #"\s+(to\s+[\d:.]+\s*(s|sec|seconds?)?|(after|before)\s+[cC]\d+)\s*$"#, options: [.regularExpression, .caseInsensitive]), Stretch.isID(String(s[..<r.lowerBound])) {
+                let w = s[r].split(maxSplits: 1, whereSeparator: \.isWhitespace).map(String.init)
+                (given["clip"], given[w[0].lowercased()]) = (.string(String(s[..<r.lowerBound])), .string(w[1]))
+            }
             // "order": ["c6", "c2", "c4"] is the row as it should be. (One number would be a lane.)
             if let k = rest.keys.first(where: { ["order", "neworder", "cliporder", "sequence"].contains(Easing.key($0)) }), let v = rest[k], case let u = Call.unpacked(v), (u.array?.count ?? 0) > 1 || u.text?.contains(",") ?? false {
                 (rest[k], rest["neworder"]) = (nil, u)
@@ -1363,7 +1368,8 @@ enum Editing {
             // (On the main lane it makes room for itself. Elsewhere it goes to a free one.)
             if lane != nil || first.lane == 0 { try Finder.open(lane ?? 0, c, p) }
             // A copy for another lane is meant to lie over the original, or under it.
-            let time = try f.moment("to"), over = time == nil && n == 1 && dl != 0
+            let later = call["to"]?.text?.trimmingCharacters(in: .whitespaces).hasPrefix("+") ?? false, time = try f.moment("to").map { later ? first.start + $0 : $0 }, over = time == nil && n == 1 && dl != 0
+            if later, let time { call.warn("“to”: \(Read.quoted(call["to"] ?? .null)) was read as \(Show.seconds(time - first.start)) later than \(first.label).") }
             // A picture with its sound (which would only play twice right over the original).
             let linked = Timeline.linked(Set(asked.filter { $0.kind != .audio }.map(\.id)), in: c)
             let clips = c.clips.filter { own.contains($0.id) || (linked.contains($0.id) && !(over && $0.kind == .audio)) }.sorted { $0.start < $1.start }

@@ -821,6 +821,9 @@ import VFXCore
         #expect(try b.clip("c6").start == 0.5 && r.warnings.contains { $0.contains("No time is before 0") }, "\(r.warnings)")
         let later = b.ok(["op": "move", "clip": "c6", "to": "+1.5"])
         #expect(try b.clip("c6").start == 2 && later.warnings == ["“to”: “+1.5” was read as “by”: 1.5 s later."], "\(later.warnings)")
+        let copy = b.ok(["op": "duplicate", "clip": "c6", "to": "+1"])
+        #expect(copy.message.contains("0:03.00–") && copy.warnings.contains("“to”: “+1” was read as 1 s later than c6 “Hello”."), "\(copy.all)")
+        b.ok(["op": "undo"])
     }
 
     @Test func trimsOfEverything() throws {
