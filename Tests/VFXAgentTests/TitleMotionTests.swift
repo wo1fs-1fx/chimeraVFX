@@ -405,6 +405,13 @@ import simd
         }
         #expect(b.ok(["op": "trim", "clip": "c1", "duration": 4]).message.hasPrefix("c1 “Line”, c2 “Window”, c4 “Mathematician”: 5 s → 4 s long (0:01.00–0:05.00)"))
         b.ok(["op": "undo"])
+        // A cut would tear it apart, and what is named beside it is cut nevertheless.
+        for who in ["title", "c1"] { b.no(["op": "split", "clip": .string(who), "at": 3], "The title c1–c4 can't be cut while c3 “Ada Lovelace” in it is locked. " + unlock) }
+        let cut = b.ok(["op": "split", "clip": "all", "at": 3])
+        #expect(b.k("c3") == was && b.k("c1").duration == 5 && cut.message.hasPrefix("Cut once: c5 “Solid” ") && cut.warnings.contains { $0.contains("The title c1–c4 can't be cut") }, "\(cut)")
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "add_transition", "clip": "c1", "transition": "crossfade"]).warnings.contains("c3 “Ada Lovelace” is locked, so it was left out.") && b.k("c3") == was)
+        b.ok(["op": "undo"])
         // What the same call unlocks goes along, and a line that nothing hangs on stays alone.
         b.ok(["op": "set", "clip": "title", "set": ["locked": false, "position": "center"]])
         #expect(!b.k("c3").locked && b.k("c3").props != was.props)

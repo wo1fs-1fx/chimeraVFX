@@ -265,7 +265,7 @@ import VFXCore
                              (["op": "apply_motion", "clip": "c6", "motion": "fade in 0.4s, fade out 0.6 seconds"], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["op": "apply_motion", "clip": "c6", "motion": "slide in over 0.4s and fade out for 0.6s"], ["Slide from Left 0.4 s", "Fade Out 0.6 s"]),
                              (["op": "apply_motion", "clip": "c6", "motion": "fade in and out 0.3s"], ["Fade In 0.3 s", "Fade Out 0.3 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["in": "fade", "out": "slide"]], ["Fade In 0.5 s", "Slide to Left 0.7 s"]),
                              (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "duration": 0.3]], ["Fade In 0.3 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["in": "fade", "out": "fade", "duration": 0.4]], ["Fade In 0.4 s", "Fade Out 0.4 s"]),
-                             (["op": "apply_motion", "clip": "c6", "motion": ["in": ["type": "fade", "duration": 0.3], "out": "slide", "duration": 0.4]], ["Fade In 0.3 s", "Slide to Left 0.4 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "in": 0.4, "out": 0.6]], ["Fade In 0.4 s", "Fade Out 0.6 s"]),
+                             (["op": "apply_motion", "clip": "c6", "motion": ["in": ["type": "fade", "duration": 0.3], "out": "slide", "duration": 0.4]], ["Fade In 0.3 s", "Slide to Left 0.4 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "in": 0.4, "out": 0.6]], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["op": "apply_motion", "clip": "c6", "motion": ["type": "fade", "in": 0, "out": 0.6]], ["Fade Out 0.6 s"]),
                              (["op": "apply_motion", "clip": "c6", "motion": ["name": "fade", "at": "end"]], ["Fade Out 0.5 s"]), (["op": "animate", "clip": "c6", "motion": "fade in 0.4s"], ["Fade In 0.4 s"]), (["op": "set", "clip": "c6", "animation": ["in": "fade", "out": "fade"]], ["Fade In 0.5 s", "Fade Out 0.5 s"]),
                              (["op": "set", "clip": "c6", "fade": true], ["Fade In 0.5 s", "Fade Out 0.5 s"]), (["op": "set", "clip": "c6", "fade": "out"], ["Fade Out 0.5 s"])] as [(JSON, [String])] {
             let r = b.ok(call), now = try of("c6")
@@ -347,8 +347,10 @@ import VFXCore
         b.ok(["op": "undo"])
         let r = b.ok(["op": "apply_motion", "clip": "all", "motion": "fade out 0.5s"])
         #expect(fades() == [[0, 0.5], [0, 0.5]] && r.warnings.isEmpty && b.k("c1").prop("opacity").keys.count == 2, "\(r)")
-        // What only pictures can do is still told.
+        // What only pictures can do is still told, and what a sound got of it is no “stayed as it was”.
         #expect(b.ok(["op": "apply_motion", "clip": "all", "motion": "zoom in"]).warnings.contains { $0.contains("can't move like that and stayed as they were") })
+        let part = b.ok(["op": "apply_motion", "clip": .list(["c6", two[0]]), "motion": "slide in 0.8s, fade in 0.4s"])
+        #expect(b.k(two[0]).prop("fadeIn").value.number == 0.4 && part.warnings == ["\(b.k(two[0]).label) can't do all of that, so it got only what is told above."], "\(part)")
     }
 
     @Test func everySecondCut() throws {

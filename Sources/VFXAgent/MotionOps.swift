@@ -220,7 +220,7 @@ enum Motion {
             let sides = o.compactMap { k, v in ends[Easing.key(k)].flatMap { ["in", "out"].contains($0) && !["at", "duration"].contains(k) ? (way: $0, value: v) : nil } }.sorted { $0.way < $1.way }
             let name = o.first { ["type", "name", "motion", "preset", "animation", "effect", "style"].contains(Easing.key($0.key)) }?.value.text
             // ({"type": "fade", "in": 1, "out": 1}: there it is how long each side takes.)
-            if !sides.isEmpty { for s in sides where s.value.flag != false { if let name, s.value.flag == true || seconds(s.value) != nil { add("\(name) \(s.way)", s.value.flag == nil ? seconds(s.value) : long) } else { read(s.value, s.way, long) } }; return }
+            if !sides.isEmpty { for s in sides where s.value.flag != false && (name == nil || Read.number(s.value)?.value != 0) { if let name, s.value.flag == true || seconds(s.value) != nil { add("\(name) \(s.way)", s.value.flag == nil ? seconds(s.value) : long) } else { read(s.value, s.way, long) } }; return }
             guard let n = name else { isOdd = true; return }
             let side = o.first { ["direction", "side", "when", "at", "way"].contains(Easing.key($0.key)) }?.value.text, end = side.flatMap { ends[Easing.key($0)] } ?? way
             add([n, end.isEmpty ? side ?? "" : Set(Op.words(n)).isDisjoint(with: ["in", "out"]) ? end : ""].filter { !$0.isEmpty }.joined(separator: " "), long)
@@ -738,7 +738,8 @@ enum Motion {
                 var list: [Slot] = []
                 // (One without it is no reason to leave the others as they are.)
                 do { list = try chosen(k, names, f).filter { $0.prop(k).keys.count > 1 } } catch { if all.count < 2 { throw error }; if failed == nil || failed is UnknownProperty { failed = error } }
-                if list.isEmpty { still.append(asked(k, clips, f.comp)); continue }
+                // (The clip that moves a title as a whole is nothing that anybody sees: its own clips are told.)
+                if list.isEmpty { if !Carrier.isOne(k) || all.count < 2 { still.append(asked(k, clips, f.comp)) }; continue }
                 for s in list {
                     var q = s.prop(k)
                     let path = q.followsPath(s.spec), n = q.keys.count
@@ -894,7 +895,7 @@ enum Motion {
                     p = before
                     // (That of a clip which has it says more.)
                     if failed == nil || failed is UnknownProperty { failed = error }
-                    still.append(Motion.asked(k, clips, f.comp))
+                    if !Carrier.isOne(k) { still.append(Motion.asked(k, clips, f.comp)) }
                     continue
                 }
                 let own = all && !said.isEmpty ? title.filter { x in !Carrier.isOne(x) && !f.comp.isLocked(x) && p.comp(f.comp.id)?.clip(x.id).map { !moving($0).isEmpty } ?? false }.map(\.id) : []
@@ -1090,7 +1091,9 @@ enum Motion {
                 let at = try call["at"].map { try time($0, "at", k, f, note: call.warn) }
                 return try list.map { try apply($0, to: k.id, f.comp.id, duration: pace[Easing.key($0)] ?? long, amount: amount, at: at, call, in: &p) }
             }
-            if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't move like that and stayed as \(odd.count == 1 ? "it was" : "they were").") }
+            let some = odd.filter { k in done.contains { $0.clip == k.id } }, none = odd.filter { k in !some.contains { $0.id == k.id } }
+            if !none.isEmpty { call.warn("\(Finder.some(none)) can't move like that and stayed as \(none.count == 1 ? "it was" : "they were").") }
+            if !some.isEmpty { call.warn("\(Finder.some(some)) can't do all of that, so \(some.count == 1 ? "it" : "they") got only what is told above.") }
             if done.isEmpty { throw CommandError("None of these clips can move like that. \(try preset(names[0]).name) is for \(Read.list(try preset(names[0]).kinds.map(\.rawValue).sorted(), "or")) clips.") }
             return ((done, f.comp.id, p), "\(names.joined(separator: ", ").prefix(1).uppercased() + names.joined(separator: ", ").dropFirst()) on \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }

@@ -340,6 +340,8 @@ enum Transitions {
                 if e.start, let o = other { Edits.change(o.id, c.id, in: &p) { $0.transitionOut = nil } }
                 if let (a, b) = pair { joined += 1; said.append("\(a.id) → \(b.id) at \(Show.time(b.start))"); continue }
                 let title = Titles.parts(k.id, c), all = title.isEmpty ? [k] : title
+                // (What is locked in it has none, and is told.)
+                if title.contains(where: c.isLocked) { _ = try f.unlocked(title) }
                 if light { let n = title.isEmpty ? k.label : "the title \(Titles.ids(title))"; if !along.contains(n) { along.append(n) }; continue }
                 let from = e.start ? all.map(\.start).min() ?? k.start : (all.map(\.end).max() ?? k.end) - dur
                 let end = "the \(e.start ? "start" : "end") of \(title.isEmpty ? k.id : "the title \(Titles.ids(title))") (\(Show.span(from, from + dur)))"

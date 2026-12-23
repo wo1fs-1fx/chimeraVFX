@@ -618,6 +618,13 @@ enum Editing {
                 } else { at = on }
                 here += at.map { ($0, i) }
             }
+            // (Cut around what is locked in it a title would come apart.)
+            for (title, _) in Titles.each(clips.indices.filter { i in here.contains { $0.clip == i } }.map { clips[$0] }, c) where title.contains(where: c.isLocked) {
+                here.removeAll { h in title.contains { $0.id == clips[h.clip].id } }
+                let why = Titles.held(title, title.filter(c.isLocked), "be cut", f)
+                if here.isEmpty { throw why }
+                call.warn(Show.error(why))
+            }
             // From the left to the right through all of them: linked clips that are cut at the same time stay together on both sides.
             var parts = clips.map { [$0.id] }
             let old = Set(all.map(\.id))
