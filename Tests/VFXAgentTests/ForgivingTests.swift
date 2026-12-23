@@ -214,6 +214,12 @@ import VFXCore
         // Without a value it is asked for, and the times stay in the call.
         b.no(["op": "add_effect", "clip": "c1", "effect": "zoom", "settings": ["duration": 1, "ease": "linear"]], "\"property\": \"scale\", \"to\": 120, \"duration\": 1, \"ease\": \"linear\"}")
         b.no(["op": "add_effect", "clip": "c1", "effect": "opacity", "settings": ["start": 0.5, "end": 1.5]], "\"to\": 50, \"start\": 0.5, \"end\": 1.5}")
+        // The example is another value than now, and what the clip can't have is no example.
+        b.no(["op": "add_effect", "clip": "c1", "effect": "position"], "\"position\": [100, 50]}"); b.no(["op": "add_effect", "clip": "c1", "effect": "duration"], "\"duration\": 3}")
+        for (c, e, why) in [("c1", "volume", "is a solid clip and has no “volume”"), ("c6", "louder", "is a text clip and has no “volume”"), ("c1", "reverse", "can play backwards"), ("c6", "slowmotion", "have a speed")] {
+            let r = b.no(["op": "add_effect", "clip": .string(c), "effect": .string(e)], why)
+            #expect(!r.all.contains("every clip has") && r.warnings.isEmpty, "\(r.all)")
+        }
         // What else was given goes along, for the clips that were named.
         b.ok(["op": "add_effect", "clip": "all", "except": "c2", "effect": "opacity", "settings": ["opacity": 30, "blend": "screen"]])
         let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "zoom", "settings": ["scale": 120, "duration": 1, "blend": "add", "sparkle": 3]])
@@ -223,6 +229,21 @@ import VFXCore
         #expect(try t.clip(k).speed == 2)
         t.ok(["op": "set", "clip": .string(k), "muted": true]); t.ok(["op": "set_effect", "clip": .string(k), "effect": "mute", "enabled": false])
         #expect(try !t.clip(k).muted)
+    }
+
+    /// What add_effect made a movement or a property of comes off with remove_effect as well.
+    @Test func whatWentOnAsAnEffectComesOffAsOne() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, clip = JSON.string(k)
+        b.ok(["op": "add_effect", "clip": clip, "effect": "fade in"]); b.ok(["op": "add_effect", "clip": clip, "effect": "fade out"]); b.ok(["op": "add_effect", "clip": clip, "effect": "reverse"])
+        b.no(["op": "remove_effect", "clip": clip, "effect": "pop"], "has no effect “pop”")
+        #expect(b.ok(["op": "remove_effect", "clip": clip, "effect": "fade out"]).message.contains("leaves without Fade Out"))
+        #expect(try b.clip(k).prop("opacity").keys.map(\.v.number) == [0, 100] && b.clip(k).reversed)
+        // It is at 100% when it has come, so only the movement has to go.
+        b.no(["op": "remove_effect", "clip": clip, "effect": "opacity"], "clear_animation {\"project\": \"trip\", \"clip\": \"\(k)\", \"property\": \"opacity\"}")
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "fade"]); b.ok(["op": "remove_effect", "clip": clip, "effect": "reverse"])
+        #expect(try b.clip(k).prop("opacity").keys.isEmpty && !b.clip(k).reversed)
+        b.ok(["op": "set", "clip": clip, "speed": 0.5, "blend": "screen", "scale": 150])
+        for (e, call) in ["slow motion": "{\"speed\": 1}}", "blend": "{\"blend\": \"normal\"}}", "zoom": "{\"scale\": 100}}"] { b.no(["op": "remove_effect", "clip": clip, "effect": .string(e)], "To set it back: set {", call) }
     }
 
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
@@ -342,6 +363,13 @@ import VFXCore
         b.ok(["op": "set_effect", "clip": "c1", "effect": "vhs.mix", "value": 14]); b.ok(["op": "set_effect", "clip": "c1", "settings": ["vhs.noise": 15, "glow.mix": 16]])
         #expect(try now("mix") == [14, 16] && now("noise") == [15, nil])
         b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["vhs.mix": 85]], "“effect” says “glow”", "\"effect\": \"vhs\", \"settings\": {\"mix\": 85}}", "\"effect\": \"glow\", \"settings\": {\"mix\": 85}}")
+        let only = b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["vhs.noise": 85]], "For vhs: set_effect {").message
+        #expect(!only.contains("For glow"), "\(only)")
+        // Settings for both, and what stands beside the name is about that one.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "Tight", "settings": ["amount": 21, "vhs.wear": 22]])
+        #expect(try now("amount") == [nil, 21] && now("radius") == [nil, 12] && now("wear") == [22, nil])
+        let none = b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "Blorp", "settings": ["vhs.wear": 23]], "has no preset “Blorp”")
+        #expect(try now("wear") == [22, nil] && !["tep ", "batch", "was set"].contains(where: none.all.contains), "\(none.all)")
         // Without a name: the last one, unless it hasn't got it.
         b.ok(["op": "set_effect", "clip": "c1", "mix": 17]); #expect(b.ok(["op": "set_effect", "clip": "c1", "settings": ["noise": 90]]).all.contains("“noise” is a setting of VHS Tape (\(vhs)), so that effect was taken"))
         #expect(try now("mix") == [14, 17] && now("noise") == [90, nil])
