@@ -183,6 +183,11 @@ import VFXCore
             let r = v.ok(["op": "clear_animation", "clip": .string(film)])
             #expect(try v.clip(film).prop("scale").value == .point(Vec2(100, 100)) && v.clip(film).props.values.allSatisfy { !$0.isAnimated } && r.message.contains(said), "\(m): \(r.all)")
         }
+        // Without its zoom Ken Burns still goes to the side, and an edge was seen on the way.
+        v.ok(["op": "apply_motion", "clip": .string(film), "motion": "Ken Burns"])
+        let large = v.ok(["op": "clear_animation", "clip": .string(film), "property": "scale"]), k = try v.clip(film)
+        #expect(k.prop("scale").value.point.x > 110 && !k.prop("scale").isAnimated && k.prop("position").isAnimated && large.message.contains(", so that it fills the frame while it moves"), "\(large.all)")
+        v.ok(["op": "undo", "steps": 2])
         // What was larger by itself stays so.
         v.ok(["op": "set", "clip": .string(film), "scale": 140]); v.ok(["op": "apply_motion", "clip": .string(film), "motion": "Pan Left"]); v.ok(["op": "clear_animation", "clip": .string(film)])
         #expect(try v.clip(film).prop("scale").value == .point(Vec2(140, 140)))

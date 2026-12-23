@@ -483,7 +483,7 @@ public enum Adding {
                 continue
             }
             do {
-                let said = try ids.map { try Motion.apply(n, to: $0, comp, new: ids, call, in: &p) }
+                let said = try ids.map { try Motion.apply(n, to: $0, comp, duration: call.pace[Easing.key(n)], new: ids, call, in: &p) }
                 if let s = said.first, !s.isEmpty { call.got.append(Motion.does(s)) }
             } catch { try keep(error) }
         }
@@ -861,7 +861,7 @@ public enum Adding {
             if bare { Edits.change(k.id, f.comp.id, in: &p) { x in for w in ways { if let m = try? Motion.preset(w) { MotionPreset.remove(m.group, from: &x, comp: f.comp, size: Sizing.natural(k, now, f.comp)) } } } }
             // (A fade it has already changes nothing, though it is put on once more, and neither does a movement. As they are saved: times are rounded then.)
             guard more.allSatisfy({ x in do { _ = try s.set(k.id, x.name, x.value, in: &p); return true } catch { return false } }) else { return false }
-            return ways.allSatisfy { (try? Motion.apply($0, to: k.id, f.comp.id, call, in: &p)) != nil } && p.comp(f.comp.id)?.clip(k.id).map { JSON.from($0) == JSON.from(k) } ?? false
+            return ways.allSatisfy { (try? Motion.apply($0, to: k.id, f.comp.id, duration: call.pace[Easing.key($0)], call, in: &p)) != nil } && p.comp(f.comp.id)?.clip(k.id).map { JSON.from($0) == JSON.from(k) } ?? false
         }
         /// Whether it has this effect. (With settings it is only the same with these.)
         func has(_ w: Effects.Wanted, _ k: Clip) -> Bool {
@@ -1219,7 +1219,7 @@ public enum Adding {
             for w in ways {
                 guard let c = p.comp(f.comp.id) else { break }
                 do {
-                    let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { Motion.does(try Motion.apply($0, to: k.id, c.id, new: ids, call, in: &p)) } }.done
+                    let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { Motion.does(try Motion.apply($0, to: k.id, c.id, duration: call.pace[Easing.key($0)], new: ids, call, in: &p)) } }.done
                     if let d = done.first { moves += d.changes } else { odd.append("“\(w)” is nothing for this title, so it was left out.") }
                 } catch {
                     // (An effect is for its words, as with “title” in add_effect.)

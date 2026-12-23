@@ -289,6 +289,15 @@ import VFXCore
         #expect(try b.clip(t.clip).transitionOut == nil)
     }
 
+    /// “None” for a fade is 0 with each kind of clip. Of a video it is the sound, and its picture can still fade.
+    @Test func noFadeIsNoneForSoundToo() throws {
+        let b = try film(), beach = try id("beach", b), song = try id("song", b)
+        b.ok(["op": "set", "clip": .string(song), "set": ["fadeOut": 2]])
+        b.ok(["op": "apply_motion", "clip": .string(beach), "motion": "fade out"])
+        let r = b.ok(["op": "set", "clip": "all", "set": ["fadeOut": "none"]])
+        #expect(try b.clip(song).prop("fadeOut").value.number == 0 && r.warnings == [#"“fadeOut” is about the sound of \#(beach), and its picture still fades out. To take that off: clear_animation {"clip": "\#(beach)", "property": "opacity"}."#], "\(r.all)")
+    }
+
     /// “Each clip 3 seconds” with "all" made 3 seconds of the song as well.
     @Test func theSongLastsAsLongAsThePictures() throws {
         let b = try film(words: false)
