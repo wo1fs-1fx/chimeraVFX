@@ -171,6 +171,11 @@ export default () => [
       assert.match(r.text, /PASS/)
       assert.deepEqual(r.asked.map(b => [b.reasoning_effort, b.chat_template_kwargs.enable_thinking]), [['none', false], [undefined, false], [undefined, false]])
     })
+    test('the example, with calls that go wrong', async () => {
+      const r = await run([lisbon, calls('get_weather', {}), calls('get_weather', { city: 'Rome' }), calls('get_weather', { city: 'Lisbon' }), done], { more: ['--server', `"${process.execPath}" "${join(here, 'example/server.mjs')}"`, '--tasks', join(here, 'example/tasks.mjs')] })
+      assert.deepEqual(r.log.filter(m => m.call).map(m => m.result), ['There is no tool “weather”. There is: get_weather', 'Which city? Send its name as “city”: {"city": "Lisbon"}', 'Nothing is known about “Rome”. There is: Lisbon', 'Lisbon: sunny, 21 °C'])
+      assert.match(r.text, /PASS  weather: 2 of 2 checks, 4 calls \(3 errors\)/)
+    })
     test('options that make no sense', async () => {
       const wrong = [[['--only', 'wether'], /no task “wether”\. There are: weather, first/], [['--repeat', 'many'], /needs a number/], [['--steps', '0'], /needs a number/], [['--modle', 'x'], /no option “--modle”/], [['--read', 'nowhere.json'], /no file nowhere\.json/]]
       for (const [r, words] of await Promise.all(wrong.map(async ([more, words]) => [await run([done], { more }), words]))) { assert.match(r.text, words); assert.equal(r.code, 2) }
