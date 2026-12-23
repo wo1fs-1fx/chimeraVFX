@@ -9,7 +9,7 @@ extension Arg {
 
 extension Op {
     static let editOps: [Op] = [
-        Op("set", .clips, .changes, "Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed, start, duration, lane, muted, enabled, parent…", [
+        Op("set", .clips, .changes, "Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed (0.5: slow motion), start, duration, lane, muted, enabled, parent…", [
             .clips,
             Arg("set", .object, "What to change, like {\"scale\": 120, \"opacity\": 50, \"blend\": \"screen\"}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
             Arg("at", .time, "Sets keyframes at this second of the clip instead of one value for all of it", aliases: ["keyframe_at", "at_time"]), .comp,
@@ -98,7 +98,7 @@ extension Op {
         ], aliases: ["freeze", "hold_frame", "still"], order: ["clip", "at", "duration"], example: ["clip": "c1", "at": 3, "duration": 1.5], run: Editing.freeze),
         Op("reverse", .clips, .changes, "Plays clips backwards, or forwards again", [.clips, Arg("on", .flag, "true is backwards, false forwards; the other way round without it", aliases: ["reversed", "backwards"]), .comp],
            aliases: ["reverse_clip", "play_backwards"], order: ["clip"], example: ["clip": "c2"], run: Editing.reverse),
-        Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, slow motion, fast again. (One speed all through is set with \"speed\": 0.5)", [
+        Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, slow, fast again. Slow motion all through is set with \"speed\": 0.5", [
             .clip, Arg("style", .choice(["hero", "slow_down", "speed_up", "pulse"]), "hero: fast, slow in the middle, fast; slow_down: from fast to slow", aliases: ["preset", "type"]),
             Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
             Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"),

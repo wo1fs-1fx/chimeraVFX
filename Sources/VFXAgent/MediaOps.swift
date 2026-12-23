@@ -133,7 +133,7 @@ enum Media {
             if known.count > 1 { throw CommandError("“\(w)” fits \(known.count) media items: \(known.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
             guard w.contains("/") || w.hasPrefix("~") else {
                 let old = f.project.comps.flatMap(\.clips).first { $0.id == w }
-                if clips, let m = f.project.item(old?.media) { return [m] }
+                if clips || looks, let m = f.project.item(old?.media) { return [m] }
                 throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             let found = try probe(try Tools.files([w]).files, call)
@@ -285,7 +285,11 @@ enum Media {
         }
         if m.kind == .image || call.has("time") {
             let t = call["time"].flatMap { TimeText.read($0, rate: FrameRate(m.fps), length: m.duration) } ?? 0
-            if m.kind == .video, t > m.duration { throw CommandError("\(m.label) is only \(Show.time(m.duration)) long.") }
+            // (Often the video that is being made is meant, and not one of its files.)
+            if m.kind == .video, t > m.duration {
+                let there = p.mainComp.clips.filter { $0.kind.isVisual && $0.enabled && $0.contains(t) }
+                throw CommandError("\(m.label) is only \(Show.time(m.duration)) long.\(there.isEmpty ? "" : " At \(Show.time(t)) of the timeline there is \(Finder.some(there, 4)): \(Show.call("render_frame", ["project": .string(p.id), "at": .number(t.tidy)])).")")
+            }
             let i = try tools.picture(of: m, project: p.id, at: min(t, max(0, m.duration - 0.01)), side: 960), w = words(Analysis.see(i), colors: true)
             return CommandResult("\(m.label)\(m.kind == .video ? " at \(Show.time(t))" : ""), \(m.width)×\(m.height).\(w.isEmpty ? "" : " It shows: \(w).")", data: ["media": .string(m.id)], picture: try Tools.encode(i))
         }

@@ -474,4 +474,14 @@ import VFXRender
             if named, let p = r.data["file"]?.text { try? FileManager.default.removeItem(atPath: p) }
         }
     }
+
+    /// Asked what is there at second 7: a clip stands for its file, and a moment behind the file's end is one of the video.
+    @Test func lookingAtAClip() throws {
+        let b = try Bench.trip()
+        for m in [Material.beach, Material.street] { b.ok(["op": "add_clip", "media": .string(m.path)]) }
+        let k = try #require(try b.comp.clips.first), m = try #require(try b.project.media.first)
+        #expect(b.ok(["op": "look_at_media", "project": "Trip", "media": .string(k.id)]).picture != nil)
+        b.no(["op": "look_at_media", "media": .string(m.id), "time": "7"], "is only 0:06.00 long", "of the timeline there is", #"render_frame {"project": "trip", "at": 7}"#)
+        b.no(["op": "look_at_media", "media": .string(m.id), "time": "70"], "long.")
+    }
 }
