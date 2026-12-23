@@ -232,7 +232,7 @@ enum Output {
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to check yet.") }
         var q = p
         q.main = c.id
-        var list = Check.structure(q)
+        var list = Check.structure(q, dropped: call.engine.dropped(of: q.id))
         if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
         let bad = list.filter { $0.level == .problem }, hints = list.filter { $0.level == .hint }
         func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.line)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
@@ -316,10 +316,10 @@ enum Output {
         }
         url = try free(url, named: path != nil, call)
         if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” is no full path, so it is in the usual folder. If you were told another place, export it again with the full path.") }
-        let bad = Check.structure(p).filter { $0.level == .problem }
+        let bad = Check.structure(p, dropped: call.engine.dropped(of: p.id)).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.line) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
-        if let u = Check.unused(p), u.level == .hint { call.warn(u.line) }
+        if let u = Check.unused(p, call.engine.dropped(of: p.id)), u.level == .hint { call.warn(u.line) }
         let wait = try patience(call) ?? call.engine.patience, x = call.engine.exports
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.

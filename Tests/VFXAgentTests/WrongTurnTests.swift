@@ -805,7 +805,7 @@ import VFXRender
         b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
         b.ok(["op": "add_clip", "media": "m1, m2", "duration": "3", "lane": 0])
         let before = try b.comp, r = b.no(["op": "cut_to_beat", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "project": "trip", "music": "m3", "every": "2"], "would be seen twice")
-        #expect(try b.comp == before && r.message.contains(#"add_clip {"project": "trip", "media": "m3"}"#) && r.message.contains(#"cut_to_beat {"project": "trip", "music": "m3", "beats": "2", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "replace": true}"#), "\(r.message)")
+        #expect(try b.comp == before && r.message.contains(#"add_clip {"project": "trip", "media": "m3", "end": "end"}"#) && r.message.contains(#"cut_to_beat {"project": "trip", "music": "m3", "beats": "2", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "replace": true}"#), "\(r.message)")
         #expect(b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": false]).warnings.contains { $0.contains("comes after them, at 0:06.00") })
         // With the song under them there are two ways left.
         b.ok(["op": "undo"])

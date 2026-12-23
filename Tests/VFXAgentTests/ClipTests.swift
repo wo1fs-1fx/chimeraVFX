@@ -197,11 +197,12 @@ import VFXCore
         #expect(try b.row() == "c5 0-2, c1 2-4, c2 4-6, c3 6-8, c4 8-10")
         b.ok(["op": "move", "clip": "c1", "after": "c3"])
         #expect(try b.row() == "c5 0-2, c2 2-4, c3 4-6, c1 6-8, c4 8-10")
+        // A list says in which order.
         b.ok(["op": "move", "clips": ["c4", "c5"], "before": "c2"])
-        #expect(try b.row() == "c5 0-2, c4 2-4, c2 4-6, c3 6-8, c1 8-10")
+        #expect(try b.row() == "c4 0-2, c5 2-4, c2 4-6, c3 6-8, c1 8-10")
         // Off the main lane the others close up; on other lanes it can stand anywhere.
         b.ok(["op": "move", "clip": "c2", "lane": 2, "to": "0:07.5"])
-        #expect(try b.row() == "c5 0-2, c4 2-4, c3 4-6, c1 6-8" && b.row(2) == "c2 7.5-9.5")
+        #expect(try b.row() == "c4 0-2, c5 2-4, c3 4-6, c1 6-8" && b.row(2) == "c2 7.5-9.5")
         b.ok(["op": "move", "clip": "c2", "by": -1])
         #expect(try b.row(2) == "c2 6.5-8.5")
         b.no(["op": "move", "clip": "c2"], "Say where")

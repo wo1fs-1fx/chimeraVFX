@@ -155,6 +155,16 @@ public struct Op: @unchecked Sendable {
     }
 
     /// The argument another name means: “output_path” is the file, “split_time” the moment. When it could be several, it is the one that is needed.
+    /// Whether it takes away what somebody made.
+    var takesAway: Bool { ["delete_", "remove_", "clear_"].contains(where: name.hasPrefix) && name != "remove_silence" }
+
+    /// What says beside the clips which of them are left out.
+    func spares(_ name: String) -> Bool {
+        let k = Easing.key(name)
+        return arg("keep") == nil && args.contains { $0.name == "clip" && $0.kind == .clips }
+            && (["except", "exceptfor", "exclude", "excluding", "excluded", "butnot", "skip", "omit", "leaveout"].contains(k) || takesAway && ["keep", "spare", "retain", "but", "not", "without"].contains(k))
+    }
+
     func meant(_ name: String, given: [String: JSON]) -> Arg? {
         longer(name, given) ?? Spoken.argument(name, of: self, given: given, loose: Op.loose.contains(self.name))
     }

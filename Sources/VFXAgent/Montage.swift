@@ -255,10 +255,15 @@ enum Montage {
         let every: Int? = try everyText.flatMap { t in
             if ["energy", "auto", "music", "default"].contains(t) { return nil }
             if ["beat", "everybeat"].contains(t) { return 1 }
-            if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return bars.count > 1 && beats.count > 1 ? max(2, Int(((bars[1] - bars[0]) / median(beats)).rounded())) : 4 }
+            let bar = bars.count > 1 && beats.count > 1 ? max(2, Int(((bars[1] - bars[0]) / median(beats)).rounded())) : 4
+            if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return bar }
             if t.contains("other") || t.contains("second") { return 2 }
-            let words = ["one": 1, "two": 2, "three": 3, "four": 4, "six": 6, "eight": 8, "sixteen": 16], said = Op.words(call["beats"]?.text ?? "").lazy.compactMap { words[$0] }.first
-            guard let n = Int(t.filter(\.isNumber)) ?? said, (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
+            let words = ["one": 1, "two": 2, "three": 3, "four": 4, "six": 6, "eight": 8, "sixteen": 16], raw = call["beats"]?.text?.lowercased() ?? "", said = Op.words(raw).lazy.compactMap { words[$0] }.first
+            // "2.0" is two of them and no twenty, and "2 bars" as many as two bars have.
+            let first = raw.range(of: #"-?\d+([.,]\d+)?"#, options: .regularExpression).flatMap { Double(raw[$0].replacingOccurrences(of: ",", with: ".")) } ?? said.map(Double.init)
+            let much = first.map { $0 * (raw.contains("bar") || raw.contains("measure") ? Double(bar) : 1) }, n = much.flatMap { $0 > 0 && $0 < 100 ? max(1, Int($0.rounded())) : nil } ?? 0
+            if let much, n > 0, abs(much - Double(n)) > 0.01 { call.warn("“beats” counts whole beats, so \(Read.quoted(call["beats"] ?? .null)) was read as \(n).") }
+            guard (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
             return n
         }
         let grid = every == nil ? Montage.grid(beats, bars: bars) : beats
@@ -363,8 +368,13 @@ enum Montage {
             }
             // Three clips of three seconds each, and behind them a montage of the same three files: nobody asked for that, but more than one thing can be meant.
             if wish == nil, !raw, !again, !main.isEmpty, main.allSatisfy({ k in p.item(k.media).map { mine.contains($0.path) } ?? false }) {
-                let one = main.count == 1, tune = song.flatMap { s in p.mainComp.clips.contains { $0.kind == .audio && p.item($0.media)?.path == s.path } ? nil : p.media.first { $0.path == s.path }?.id ?? s.path }
-                let under = tune.map { " For only the music under \(one ? "it" : "them"): \(Show.call("add_clip", ["project": .string(p.id), "media": .string($0)]))." } ?? ""
+                let one = main.count == 1, tune = song.flatMap { s -> JSON? in
+                    if p.mainComp.clips.contains(where: { $0.kind == .audio && p.item($0.media)?.path == s.path }) { return .none }
+                    return p.media.first { $0.path == s.path }.map { .string($0.id) } ?? call["music"] ?? .string(s.path)
+                }
+                // (A song is mostly longer than the pictures.)
+                let long = (song?.duration ?? 0) > Edits.pictureEnd(p.mainComp) + 0.1
+                let under = tune.map { t in " For only the music under \(one ? "it" : "them"): \(Show.call("add_clip", .object((["project": .string(p.id), "media": t, "end": long ? "end" : nil] as [String: JSON?]).compactMapValues { $0 })))." } ?? ""
                 throw CommandError("\(Finder.some(main, 4)) on the main lane \(one ? "is" : "are") from the same files, so all of it would be seen twice.\(under) For a montage in \(one ? "its" : "their") place: \(call.again(["replace": true])). With \"replace\": false it comes after \(one ? "it" : "them").")
             }
             let c = p.mainComp, base = replace || again ? 0 : Edits.pictureEnd(c)

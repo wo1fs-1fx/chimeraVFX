@@ -18,7 +18,7 @@ struct Setter {
     /// Applies settings to clips. Gives one line for each clip that changed.
     /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
     @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
-        var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = [], unfit: Error?
+        var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = [], unfit: [(name: String, error: Error)] = [], took: Set<String> = []
         // Who says "all" means those it makes sense for.
         let asked = Set((call["clip"]?.string() ?? "").split { !$0.isLetter && !$0.isNumber }.map(String.init)), vague = ids.count > 1 && !ids.contains(where: asked.contains)
         let all = Setter.ordered(settings), some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
@@ -33,6 +33,7 @@ struct Setter {
                 let named = ids.filter { i in title.contains { $0.id == i } }
                 do {
                     let done = try all.filter { Titles.isCommon($0.name) }.compactMap { try Titles.set($0.name, $0.value, title, named: named, one, in: &p) }.filter { !$0.isEmpty }
+                    took.formUnion(all.map(\.name).filter(Titles.isCommon))
                     if !done.isEmpty {
                         out += title.map { ($0.id, done) }
                         if !lenient { Titles.tell(title, named, "changed", call) }
@@ -42,11 +43,14 @@ struct Setter {
             let lines = words.isEmpty ? [] : p.comp(comp).map { Titles.parts(id, $0) } ?? []
             for s in list {
                 if words.contains(s.name), let main = Titles.main(lines), main.id != id, ids.contains(main.id), let k = lines.first(where: { $0.id == id }) { kept.append(k); continue }
-                do { if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
+                do {
+                    if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) }
+                    took.insert(s.name)
+                } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
                     if ids.count == 1 { throw error }
                     // (What moves a title has nothing else, and nobody meant it when all clips are named.)
                     if let k = p.comp(comp)?.clip(id), Carrier.isOne(k) { continue }
-                    if vague, error is UnknownProperty || error is NotFor { unfit = unfit ?? error; continue }
+                    if vague, error is UnknownProperty || error is NotFor { if !unfit.contains(where: { $0.name == s.name }) { unfit.append((s.name, error)) }; continue }
                     failures.append((id, error))
                 }
             }
@@ -56,7 +60,22 @@ struct Setter {
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
-        if out.isEmpty, let e = failures.first?.error ?? unfit { throw e }
+        // “The title” is off when all of it is: its boxes and lines stayed behind.
+        let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
+        if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
+            for t in Titles.each(ids.compactMap(c.clip), c) {
+                for k in Titles.seen(t.title, c) where !ids.contains(k.id) {
+                    let done = try light.compactMap { try one.set(k.id, $0.name, $0.value, in: &p) }
+                    if !done.isEmpty { out.append((k.id, done)) }
+                }
+            }
+        }
+        if out.isEmpty, let e = failures.first?.error ?? unfit.first?.error { throw e }
+        // (What none of them has was dropped without a word.)
+        for u in unfit where !took.contains(u.name) {
+            let near = (u.error as? UnknownProperty).map { e in "None of these clips has “\(u.name)”, so it was ignored.\(e.near.map { " Did you mean “\($0)”?" } ?? "")" }
+            call.warn(near ?? "\(u.error)")
+        }
         if !kept.isEmpty { call.warn("The new words are those of the main line. \(Finder.some(kept)) \(kept.count == 1 ? "stays" : "stay") as before; name \(kept[0].id) to change \(kept.count == 1 ? "it" : "that one").") }
         for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
@@ -88,9 +107,12 @@ struct Setter {
             flat[x] = ("position", .array([flat[x].value, flat[y].value]))
             flat.remove(at: y)
         }
-        // A new place is both at once: on the way there another clip could be in the way.
-        if let l = flat.lastIndex(where: { ["lane", "track", "layer"].contains(Easing.key($0.name)) }), let s = flat.lastIndex(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }) {
-            flat[s].value = ["time": flat[s].value, "lane": flat[l].value]
+        // A new place is all of it at once: on the way there another clip could be in the way, and a new end counts from the new start.
+        for (part, names) in [("lane", ["lane", "track", "layer"]), ("end", ["end", "endtime"])] {
+            guard let l = flat.lastIndex(where: { names.contains(Easing.key($0.name)) }), let s = flat.lastIndex(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }) else { continue }
+            var place = flat[s].value["time"] == nil ? ["time": flat[s].value] : flat[s].value.object ?? [:]
+            place[part] = flat[l].value
+            flat[s].value = .object(place)
             flat.remove(at: l)
         }
         func rank(_ n: String) -> Int {
@@ -121,6 +143,7 @@ struct Setter {
             guard w.count > 1, ["new", "clip", "the", "target", "value"].contains(w[0]) else { throw e }
             return try set(id, w.dropFirst().joined(separator: "_"), value, in: &p)
         }
+        if slot.spec.id == "text", slot.owner == .clip, let s = value.text { try Missing.words([s]) }
         if slot.spec.id == "timeRemap" { throw CommandError("“timeRemap” only works with keyframes. For slow motion set “speed”; for ramps and freezes use speed_ramp and freeze_frame.") }
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
@@ -293,8 +316,22 @@ struct Setter {
             var along: Set<ID> = []
             return try Setter.trim(k, atStart: false, to: t, except: own, along: &along, call, comp, in: &p).map { $0 + Edits.with(along) } ?? ""
         case "start", "at", "starttime":
-            let t = try Finder(project: p, comp: c, open: call.open, call: call).time(v["time"] ?? v, name)
-            return Setter.move(k, to: t, lane: try v["lane"].map(lane), except: own, call, comp, in: &p) ?? ""
+            let f = Finder(project: p, comp: c, open: call.open, call: call), t = try f.time(v["time"] ?? v, name), row = try v["lane"].map(lane)
+            guard let end = try v["end"].map({ try f.time($0, "end") }) else { return Setter.move(k, to: t, lane: row, except: own, call, comp, in: &p) ?? "" }
+            guard end > t + c.frame / 2 else { throw CommandError("“end” (\(Show.time(end))) has to be after “start” (\(Show.time(t))).") }
+            // In the row of the main lane it can't begin at a time, so these are the edges of what stays. Elsewhere it goes there and is that long.
+            var along: Set<ID> = [], said: [String] = []
+            if k.lane == 0, c.magnetic, row ?? 0 == 0, t > k.start - c.frame / 2, end < k.end + c.frame / 2 {
+                if let s = try Setter.trim(k, atStart: false, to: end, except: own, along: &along, call, comp, in: &p) { said.append(s) }
+                if let n = p.comp(comp)?.clip(k.id), let s = try Setter.trim(n, atStart: true, to: n.start + t - k.start, except: own, along: &along, call, comp, in: &p) { said.append(s) }
+                return said.last.map { $0 + Edits.with(along) } ?? ""
+            }
+            // (The shorter one of both goes: where it is long there may be no room.)
+            for step in end - t < k.duration ? ["length", "place"] : ["place", "length"] {
+                guard let n = p.comp(comp)?.clip(k.id) else { break }
+                if let s = step == "place" ? Setter.move(n, to: t, lane: row, except: own, call, comp, in: &p) : try Setter.trim(n, atStart: false, to: n.start + end - t, except: own, along: &along, call, comp, in: &p) { said.append(s) }
+            }
+            return said.joined(separator: ", ") + (said.isEmpty ? "" : Edits.with(along))
         case "lane", "track", "layer":
             let n = try lane(v)
             return Setter.move(k, to: k.start, lane: n, except: own, call, comp, in: &p) ?? ""
@@ -410,19 +447,22 @@ struct Setter {
                 }
                 return nil
             }
-            guard let d = TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
+            guard let d = v == .bool(false) || ["none", "no", "off", "false"].contains(Easing.key(v.text ?? "")) ? 0 : TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
             let long = min(d, k.duration / 2), full = Value.number(k.prop("opacity").keys.map(\.v.number).max() ?? k.prop("opacity").value.number), ease = Easing.named("easyEase") ?? Easing.all[2]
             // None at all: the fade that is there goes.
             guard long > 0 else {
-                let q = k.prop("opacity"), out = key == "fadeout"
-                guard let i = out ? q.keys.indices.last : q.keys.indices.first, q.keys.count > 1, q.keys[i].v.number < 0.5, out ? q.keys[i].t > k.duration - 0.05 : q.keys[i].t < 0.05 else { return "" }
+                let q = k.prop("opacity"), out = key == "fadeout", gone = "no longer fades \(out ? "out" : "in")"
+                // (A dissolve where no other clip follows is a fade as well.)
+                let dissolves = (out ? k.transitionOut : k.transitionIn)?.type == "crossfade" && Timeline.neighbor(k, after: out, in: f.comp) == nil
+                if dissolves { Edits.change(k.id, comp, in: &p) { if out { $0.transitionOut = nil } else { $0.transitionIn = nil } } }
+                guard let i = out ? q.keys.indices.last : q.keys.indices.first, q.keys.count > 1, q.keys[i].v.number < 0.5, out ? q.keys[i].t > k.duration - 0.05 : q.keys[i].t < 0.05 else { return dissolves ? gone : "" }
                 Edits.change(k.id, comp, in: &p) { c in
                     var o = c.prop("opacity")
                     o.keys.remove(at: i)
                     if o.keys.count == 1 { o = Prop(o.keys[0].v) }
                     c.props["opacity"] = o
                 }
-                return "no longer fades \(out ? "out" : "in")"
+                return gone
             }
             Edits.change(k.id, comp, in: &p) { c in
                 var o = c.prop("opacity")
@@ -574,6 +614,7 @@ struct Setter {
         along.formUnion(more)
         let want = abs(atStart ? k.end - t : t - k.start)
         if abs(n.duration - want) > c.frame * 0.6 {
+            call.limited = true
             let room = Timeline.handles(k, in: p), out = atStart ? want > k.duration + room.before + c.frame : want > k.duration + room.after + c.frame
             call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): \(atStart && n.start < c.frame / 2 ? "nothing comes before the start of the timeline" : "the next clip on lane \(k.lane) is in the way").")
         }

@@ -27,7 +27,7 @@ extension Op {
             .clips, Arg("keyframes", .text, "Which ones, counted from 1: \"2, 3\" or \"2-4\"; all between the first and the last without it", aliases: ["keyframe", "keys", "numbers", "indexes"]), .comp,
         ], aliases: ["roving", "rove_keyframes", "rove_across_time", "even_speed"], order: ["clip", "keyframes"], example: ["clip": "c3"], run: Motion.rove),
         Op("clear_animation", .motion, .changes, "Removes keyframes and expressions; the clip stays as it is in its middle", [
-            .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties"]), .comp,
+            .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties", "parameter", "attribute"]), .comp,
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
         Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions)", [
             .clips, .need("motion", .text, "Name of the motion, or several, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions", "effect", "style"]),
@@ -351,7 +351,7 @@ enum Motion {
             var note = "\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end\(got == goal ? "" : ": \(s.name) gets to \(got) and not to \(goal)")."
             // As long as just one other clip: a text was moved for the six seconds of the video under it.
             let fits = one && first < f.comp.frame ? f.comp.clips.filter { $0.id != k.id && abs($0.duration - last) < f.comp.frame && $0.spec(s.spec.id) != nil && s.owner == .clip } : []
-            if fits.count == 1 { note += " \(fits[0].label) is \(Show.seconds(last)) long: if that one was meant, undo, then \(call.again(["clip": .string(fits[0].id)]))." }
+            if fits.count == 1 { note += call.otherwise("\(fits[0].label) is \(Show.seconds(last)) long. If that one was meant", call.again(["clip": .string(fits[0].id)])) }
             call.warn(note)
         }
         // How a clip arrives stays when it is to move otherwise as well: under a slow zoom it still came flying out of the dark.
@@ -598,7 +598,7 @@ enum Motion {
             return ((done, clips.map(\.id), f.comp.id, f.comp.duration, p), "Clear animation")
         }
         if done.isEmpty { return CommandResult("Nothing moves there, so nothing was changed.", data: Editing.data(ids)) }
-        return CommandResult(Editing.said(done, p.comp(comp)) + "." + Editing.length(old, p.comp(comp)), data: Editing.data(ids))
+        return CommandResult(Editing.said(done, p.comp(comp)) + "." + Editing.length(old, p.comp(comp), p), data: Editing.data(ids))
     }
 
     // MARK: Presets
@@ -659,9 +659,9 @@ enum Motion {
         Edits.change(id, comp, in: &p) { $0 = n }
         if let slow, duration == nil {
             let away = slow == "Slow Pull Out"
-            call.warn("“\(m.name)” is only how \(k.id) arrives, in its first \(Show.seconds(long)). If a slow zoom while it plays was meant: undo, then \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "from": away ? 120 : 100, "to": away ? 100 : 120])).")
+            call.warn("“\(m.name)” is only how \(k.id) arrives, in its first \(Show.seconds(long)).\(call.otherwise("If a slow zoom while it plays was meant", Show.call("animate", ["clip": .string(k.id), "property": "scale", "from": away ? 120 : 100, "to": away ? 100 : 120])))")
         }
-        if m.name == "Fade In", MotionWords.isBareFade(name) { call.warn("“\(name)” was read as Fade In: \(k.id) appears softly. \(fadesOut(call["clip"] ?? .string(k.id)))") }
+        if m.name == "Fade In", MotionWords.isBareFade(name) { call.warn("“\(name)” was read as Fade In: \(k.id) appears softly.\(fadesOut(call["clip"] ?? .string(k.id), call))") }
         if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
         switch m.group {
         case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))"
@@ -680,7 +680,7 @@ enum Motion {
         return b.v.number < 5 && a.v.number > b.v.number && b.t > k.duration - 0.2
     }
 
-    static func fadesOut(_ clip: JSON) -> String { "If it was to disappear softly at its end: undo, then \(Show.call("apply_motion", ["clip": clip, "motion": "fade out"]))." }
+    static func fadesOut(_ clip: JSON, _ call: Call) -> String { call.otherwise("If it was to disappear softly at its end", Show.call("apply_motion", ["clip": clip, "motion": "fade out"])) }
 
     /// {"motion": "zoom", "from": 100, "to": 120} is a movement of one's own.
     private static func own(_ name: String, _ call: Call) -> Detour? {

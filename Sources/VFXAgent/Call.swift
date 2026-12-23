@@ -57,6 +57,8 @@ final class Call {
             try take(a, k, v)
         }
         leaveOutZeros()
+        // "all", "except": "c2". With that ignored c2 went as well.
+        for (k, v) in rest where op.spares(k) && v.flag == nil && v != .array([]) { (given["except"], rest[k]) = (Call.unpacked(v), nil) }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
@@ -68,13 +70,16 @@ final class Call {
             if ["frame", "framenumber", "frameindex", "atframe"].contains(Easing.key(k)), let n = v.double, let a = op.arg("at") ?? op.arg("time"), given[a.name] == nil { (given[a.name], rest[k]) = (.string("\(n.short)f"), nil); continue }
             let u = Call.unit(k, v)
             guard let a = op.meant(u?.name ?? k, given: given) else { continue }
+            // ("to": 4 is a time. As the number of a clip it had the wrong one deleted.)
+            if a.name == "clip", ["to", "on", "onto", "source"].contains(Easing.key(k)), Read.number(v) != nil { continue }
             rest[k] = nil
             try take(a, k, u?.value ?? v)
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
         if !missing.isEmpty {
-            let odd = rest.isEmpty ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
+            // (What `set` is to change lies there until it runs.)
+            let odd = rest.isEmpty || op.name == "set" ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
     }
@@ -124,7 +129,7 @@ final class Call {
     }
 
     /// The two ends of [2, 6], "2-6", "0:02 to 0:06" or {"start": 2, "end": 6}.
-    private static func span(_ j: JSON) -> (from: JSON, to: JSON)? {
+    static func span(_ j: JSON) -> (from: JSON, to: JSON)? {
         let u = unpacked(j)
         if let a = u.field("from", "start", "in", "begin", "start_time"), let b = u.field("to", "end", "out", "end_time") { return (a, b) }
         let ends = u.array ?? u.text?.replacingOccurrences(of: " to ", with: "–").split(whereSeparator: { "-–,;…".contains($0) }).map { .string($0.trimmingCharacters(in: .whitespaces)) } ?? []
@@ -157,6 +162,10 @@ final class Call {
     }
 
     func warn(_ s: String) { if !warnings.contains(s) { warnings.append(s) } }
+    /// Takes back what was said since then: the attempt it was about was withdrawn.
+    func hush(to list: [String]) { warnings = list }
+    /// Whether something couldn't become as long as it was to be. (Told by a note then, and never by “it is that long already”.)
+    var limited = false
 
     /// A sentence for who meant it differently: “ If only c3 was meant: undo, then set {…}.” In a batch undo would take back all of its steps, so there
     /// the clips that were `made` go instead. Where nothing was made nothing is said.
@@ -253,6 +262,16 @@ final class Call {
         return taken.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
+    /// What was said to a command that takes something away and that it doesn't know. It can be what is to stay, or what exactly is to go.
+    private var limits: [String] {
+        guard op.takesAway else { return [] }
+        let remarks: Set = ["reason", "comment", "comments", "note", "notes", "why", "explanation", "description", "message", "thought", "thoughts", "intent", "purpose", "goal", "summary"]
+        return rest.filter { k, v in
+            if remarks.contains(Easing.key(k)) || [.null, .string(""), .array([])].contains(v) { return false }
+            return v.flag.map { $0 && !Op.words(k).allSatisfy { !["keep", "only", "except", "without", "exclude", "preserve"].contains($0) } } ?? true
+        }.keys.sorted()
+    }
+
     /// Notes about what the command didn't do anything with. Called when it is done.
     func settle() {
         let odd = rest.keys.sorted()
@@ -277,7 +296,7 @@ final class Call {
         if x.command == "apply_motion", op.name != "apply_motion", MotionWords.isBareFade(given[arg]?.text ?? x.said) {
             let said = ((given["settings"].map(Call.unpacked)?.object ?? [:]).merging(rest) { a, _ in a }).map { (Easing.key($0.key), $0.value.text.map(Easing.key) ?? "") }
             let ends = said.contains { k, w in ["out", "fadeout", "atend"].contains(k) && !["false", "0", "no"].contains(w) || ["direction", "type", "mode", "way", "side", "kind", "style"].contains(k) && ["out", "fadeout", "end", "toblack", "leave"].contains(w) }
-            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { note += " " + Motion.fadesOut(given["clip"] ?? "all") }
+            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { note += Motion.fadesOut(given["clip"] ?? "all", self) }
         }
         return handed(to: x.command, without: arg, more, note)
     }
@@ -285,7 +304,10 @@ final class Call {
     /// This call as it would be right, with what is in the project; in words when nothing there fits.
     func example(without wrong: String...) -> String {
         do {
-            let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, given.filter { !wrong.contains($0.key) }, f)
+            var said = given.filter { !wrong.contains($0.key) }
+            // (With other values in it than those that were asked for it was sent as it stood.)
+            if op.name == "set", said["set"] == nil, !rest.isEmpty, wrong.isEmpty { said["set"] = .object(rest) }
+            let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, said, f)
             // Which clip is meant only the one who asks can know.
             let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.sorted { $0.start < $1.start })). " : nil } ?? ""
             return "\(choice)Example: \(e)"
@@ -345,13 +367,22 @@ final class Call {
         let id = try projectID()
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
+            if case let l = limits, !l.isEmpty {
+                throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. To do it all the same: \(again([:])).")
+            }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
             edited = p
             // (A batch looks at the end: what is missing may still come.)
-            if draft == nil { Effects.waiting(p, since: old).forEach { warn($0.item(p).line) } }
+            if draft == nil {
+                Effects.waiting(p, since: old).forEach { warn($0.item(p).line) }
+                let over = Check.crossed(p, since: old)
+                over.forEach(warn)
+                crossed = !over.isEmpty
+                Check.outlasting(p, since: old).forEach(warn)
+            }
             return r
         }
         if let draft { return try draft.edit(id, engine.host, changed) }
@@ -365,6 +396,8 @@ final class Call {
 
     /// The project as the last change left it.
     private(set) var edited: Project?
+    /// Whether that put words over others.
+    private(set) var crossed = false
 
     /// What is on screen in the app.
     private(set) lazy var open: OpenState? = engine.host.open
@@ -447,6 +480,9 @@ final class Draft {
     /// What was put in and waits for beats or sound that no step brought.
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
+    /// Words that all of it together put over others, and what goes on after the last picture now.
+    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
+
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// Projects the batch made itself, the newest last; nobody else can see them yet.
     var new: [Project] { made.compactMap { entries[$0]?.now } }
@@ -499,4 +535,9 @@ final class Draft {
             kept.append(id)
         }
     }
+}
+
+extension JSON {
+    /// Said with yes or no. (A number is none of them here.)
+    var flag: Bool? { if case .number = self { return nil }; return text.flatMap(Double.init) == nil ? bool : nil }
 }

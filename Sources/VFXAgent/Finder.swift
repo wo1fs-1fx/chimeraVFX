@@ -73,7 +73,21 @@ final class Finder {
     /// The clips an argument names, in the order given. With `strict` a name that fits several clips is an error instead of all of them.
     func clips(_ arg: String = "clip", strict: Bool = false) throws -> [Clip] {
         guard let j = call[arg] else { throw CommandError("Say which clip. \(roster())") }
-        return try clips(j, strict: strict)
+        let all = try clips(j, strict: strict)
+        return try arg == "clip" ? call["except"].map { try less(all, clips($0)) } ?? all : all
+    }
+
+    /// Clips without some of them. A title of which one part is to stay stays whole.
+    private func less(_ all: [Clip], _ some: [Clip]) throws -> [Clip] {
+        let stay = Set(Titles.whole(some, comp).map(\.id)), left = all.filter { !stay.contains($0.id) }
+        if left.isEmpty { throw CommandError("Nothing was changed: \(Finder.some(all)) \(all.count == 1 ? "is" : "are") all that was named, and \(all.count == 1 ? "it is" : "they are") to be left out.") }
+        return left
+    }
+
+    /// "all but c2", "everything except the music": what is named, and what of it is left out.
+    private static func parted(_ s: String) -> (all: String, but: String)? {
+        guard s.utf8.count < 400, let r = s.range(of: #"[\s,]+(but not|but|except for|except|excluding|besides|without|other than|apart from)\s+"#, options: [.regularExpression, .caseInsensitive]), r.lowerBound > s.startIndex, r.upperBound < s.endIndex else { return nil }
+        return (String(s[..<r.lowerBound]), String(s[r.upperBound...]))
     }
 
     func clip(_ arg: String = "clip") throws -> Clip {
@@ -91,6 +105,7 @@ final class Finder {
 
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
+        if let s = j.text, let w = Finder.parted(s), (try? find(s))?.clips.isEmpty ?? true { return try less(clips(.string(w.all), strict: strict), clips(.string(w.but))) }
         let named = try words(j)
         // Who has found nothing to change doesn't mean everything.
         guard !named.isEmpty else { throw CommandError("\(Read.quoted(j)) names no clip. \(roster())") }
@@ -148,10 +163,14 @@ final class Finder {
                     return comp.clips.filter { number($0.id) >= n[0] && number($0.id) <= n[1] }.sorted { number($0.id) < number($1.id) }.map(\.id)
                 }
             }
-            // A name can have a comma in it.
-            if !s.contains(",") { return s.isEmpty ? [] : [s] }
+            // A name can have a comma in it, or an “and”.
+            let and = s.range(of: #"\s(and|&|\+)\s"#, options: [.regularExpression, .caseInsensitive])
+            if !s.contains(","), and == nil { return s.isEmpty ? [] : [s] }
             if let r = try? find(s), !r.clips.isEmpty { return [s] }
-            return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0)) }
+            if s.contains(",") { return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0.replacingOccurrences(of: "^and\\s+", with: "", options: .regularExpression))) } }
+            // (Each part has to be there. Else it is one name that isn't.)
+            guard let and, case let l = [String(s[..<and.lowerBound]), String(s[and.upperBound...])], l.allSatisfy({ w in ((try? words(.string(w))) ?? []).contains { !((try? find($0))?.clips.isEmpty ?? true) } }) else { return [s] }
+            return try l.flatMap { try words(.string($0)) }
         }
     }
 
@@ -162,6 +181,20 @@ final class Finder {
 
     /// Whether a word is a kind of clip: "text", "videos".
     static func isKind(_ w: String) -> Bool { kinds[w] != nil || w.hasSuffix("s") && kinds[String(w.dropLast())] != nil }
+
+    /// "all texts", "every video", "text clips": the kind in it, in the plural when all of them are meant.
+    private static func plain(_ k: String) -> String? {
+        var w = k, many = false
+        for p in ["allofthe", "allthe", "all", "everysingle", "every", "eachofthe", "each"] where w.hasPrefix(p) { (w, many) = (String(w.dropFirst(p.count)), true); break }
+        for s in ["clip", "layer", "track", "element", "item", "object"] {
+            if w.hasSuffix(s + "s") { (w, many) = (String(w.dropLast(s.count + 1)), true); break }
+            if w.hasSuffix(s) { w = String(w.dropLast(s.count)); break }
+        }
+        if w == k { return nil }
+        if w.isEmpty { return many ? "all" : nil }
+        guard isKind(w) || ["caption", "captions", "subtitle", "subtitles", "overlay", "overlays", "generator", "generators"].contains(w) else { return nil }
+        return many && !w.hasSuffix("s") ? w + "s" : w
+    }
 
     /// What a word stands for. `group` is true when it means several clips by itself.
     private func find(_ word: String) throws -> (clips: [Clip], group: Bool) {
@@ -187,7 +220,8 @@ final class Finder {
         default: break
         }
         // A clip that is really called “Main” or “Music” goes before what the word means otherwise. "texts" are all texts, unless one is called just that.
-        let own = clips.filter { Easing.key($0.name) == k && (!k.hasSuffix("s") || $0.name == word) }
+        // (In many designs the largest line is called “Title”, and the word means all of it.)
+        let own = clips.filter { Easing.key($0.name) == k && (!k.hasSuffix("s") || $0.name == word) && (k != "title" || Titles.parts($0.id, comp).isEmpty) }
         if !own.isEmpty { return (own, false) }
         switch k {
         case "main", "mainlane", "maintrack", "primary", "storyline": return (Timeline.lane(0, of: comp), true)
@@ -213,6 +247,7 @@ final class Finder {
         if let kind = Finder.kinds[k] { let m = clips.filter { $0.kind == kind }; if m.count == 1 { return (m, true) } else if !m.isEmpty { return (m, false) } }
         if k.hasSuffix("s"), let kind = Finder.kinds[String(k.dropLast())] { return (clips.filter { $0.kind == kind }, true) }
         if k == "music" || k == "sounds" { return (clips.filter { $0.kind == .audio }, true) }
+        if let w = Finder.plain(k) { return try find(w) }
         // "3", "#3", "clip 3"; "0:03" is a time.
         if word.range(of: #"^\s*(clip)?[\s_#-]*\d+\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(word.filter(\.isNumber)), let c = try byID("c\(n)") { return ([c], false) }
         // "e4" is an effect: the clip it is on. It can't be meant when clips are deleted.
@@ -233,6 +268,8 @@ final class Finder {
             let m = named(k, c.clips)
             if !m.isEmpty { try enter(c); return (m, false) }
         }
+        // "the coast"
+        if let r = word.range(of: #"^\s*the\s+"#, options: [.regularExpression, .caseInsensitive]) { return try find(String(word[r.upperBound...])) }
         return ([], false)
     }
 
@@ -277,8 +314,18 @@ final class Finder {
         return Finder.kinds[one] == .audio ? "There is no sound on the timeline." : "There are no \(one == "adjustmentlayer" ? "adjustment layer" : one == "null" ? "null object" : one)s on the timeline."
     }
 
+    /// A file of the project that no clip shows, by its name.
+    func idle(_ w: String) -> MediaItem? {
+        guard (try? find(w))?.clips.isEmpty ?? false, case let m = item(w), m.count == 1, !project.comps.contains(where: { $0.clips.contains { $0.media == m[0].id } }) else { return nil }
+        return m[0]
+    }
+
+    /// Whether a name fits nothing at all: no clip, no kind or lane, and no file.
+    func isUnknown(_ w: String) -> Bool { none(w) == nil && item(w).isEmpty && ((try? find(w))?.clips.isEmpty ?? false) }
+
     private func missing(_ w: String) -> String {
         let all = comp.clips
+        if settled, let c = project.comps.first(where: { c in c.id != comp.id && !named(Easing.key(w), c.clips).isEmpty }) { return "These clips are in different compositions (“\(comp.name)” and “\(c.name)”). Change them one composition at a time." }
         if !all.isEmpty, let n = none(w) { return "\(n) \(roster())" }
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
         // "0:03": what is there then.
@@ -377,6 +424,11 @@ final class Finder {
     /// A moment of the composition, or of a clip (seconds from its start): 3.5, "0:03.5", "12f", "50%", "end", "end-1", "playhead", "beat 8", "bar 3", a marker's name, "end of c3".
     func time(_ j: JSON, _ name: String = "time", in clip: Clip? = nil) throws -> Double {
         let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+        // Clips in a group are found by their names, and then its times are meant, not those of the video.
+        if clip == nil, comp.id != project.main, !call.has("comp"), ["start", "end", "at", "to", "from"].contains(name) {
+            let uses = project.mainComp.clips.filter { $0.comp == comp.id }, from = uses.count == 1 && uses[0].speed == 1 && !uses[0].reversed ? uses[0].start - uses[0].sourceIn : nil
+            call.warn("“\(comp.name)” is a group, and times in it count from its own start\(from.map { ", which is at \(Show.time($0)) of the video" } ?? "").")
+        }
         if let t = TimeText.read(j, rate: comp.rate, length: clip?.duration ?? comp.duration) {
             // "2:00" is two minutes. In a video that is much shorter somebody means two seconds.
             let whole = clip?.duration ?? comp.duration, parts = s.split(separator: ":").compactMap { Double($0) }
@@ -438,6 +490,14 @@ final class Finder {
     func moment(_ arg: String) throws -> Double? {
         guard let j = call[arg] else { return nil }
         let t = try time(j, arg)
+        if t < -1e-6, let s = j.text, s.hasPrefix("-") || Easing.key(s).hasPrefix("end") {
+            // "end": "end", "duration": 10 of a video of four seconds: as much of it as there is.
+            if arg == "at", call.op.name.hasPrefix("add_"), !s.hasPrefix("-") {
+                if comp.duration > 0 { call.warn("The video is only \(Show.seconds(comp.duration)) long, so it begins at 0:00.00.") }
+                return 0
+            }
+            throw CommandError("The video is only \(Show.seconds(comp.duration)) long, so there is no moment \(Show.seconds(comp.duration - t)) before its end.")
+        }
         guard t > -1e-6 else { throw CommandError("“\(arg)” is before the start: times count from 0. For a moment before the end write \"end-\((-t).short)\".") }
         return max(0, t)
     }
