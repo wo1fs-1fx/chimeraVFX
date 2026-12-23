@@ -6,10 +6,12 @@ import VFXCore
 /// appears there, and whatever the system leaves behind while writing goes away with the folder.
 struct ExportTarget {
     let final: URL
-    /// The file (or folder of frames) while it is being made.
-    let temp: URL
+    /// The file (or folder of frames) while it is being made. Every try has its own: an encoder that hung can come to later, and then it removes what it
+    /// had begun.
+    private(set) var temp: URL
     let type: AVFileType
     private let workshop: Workshop
+    private var tries = 0
 
     /// Settles the name, makes the folder and checks that there is room.
     init(_ url: URL, name: String, _ format: ExportSettings.Format, bytes: Int) throws {
@@ -55,6 +57,15 @@ struct ExportTarget {
         // Trying is the only sure way to know: privacy settings and read-only disks don't show in the permissions.
         do { workshop = try Workshop(for: u) } catch { throw ExportTarget.explain(error, u) }
         temp = workshop.url.appendingPathComponent(u.lastPathComponent)
+    }
+
+    /// Before each try. What the one before made goes away.
+    mutating func begin() {
+        if tries > 0 { try? FileManager.default.removeItem(at: temp.deletingLastPathComponent()) }
+        tries += 1
+        let folder = workshop.url.appendingPathComponent("\(tries)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        temp = folder.appendingPathComponent(final.lastPathComponent)
     }
 
     private static func noEntry(_ folder: URL) -> CommandError {

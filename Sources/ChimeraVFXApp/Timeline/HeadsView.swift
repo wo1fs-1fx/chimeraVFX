@@ -111,7 +111,7 @@ final class HeadsView: NSView {
     }
 
     private func read(_ r: LaneLayout.Row) -> Reading? {
-        guard let ref = ref(r), let k = scene.blocks[ref.clip]?.clip, let s = k.spec(ref) else { return nil }
+        guard let ref = ref(r), let k = scene.blocks[ref.clip]?.clip, let s = model.spec(ref, of: k) else { return nil }
         let keys = k.stored(ref)?.keys ?? [], t = model.localTime(k), e = model.tolerance
         return Reading(ref: ref, title: s.name, owner: k.owner(ref), texts: texts(model.value(ref), s), keyed: !keys.isEmpty, here: model.key(ref) != nil,
                        before: keys.first.map { $0.t < t - e } ?? false, after: keys.last.map { $0.t > t + e } ?? false)
@@ -357,7 +357,7 @@ final class HeadsView: NSView {
     }
 
     private func cursor() {
-        if case .value(let l, let i, _) = down?.part ?? over, let r = ref(l, i), let s = scene.blocks[r.clip]?.clip.spec(r), s.kind == .number || s.kind == .angle || s.kind == .point { NSCursor.resizeLeftRight.set() } else { NSCursor.arrow.set() }
+        if case .value(let l, let i, _) = down?.part ?? over, let r = ref(l, i), let k = scene.blocks[r.clip]?.clip, !model.isLocked(k), let s = k.spec(r), s.kind == .number || s.kind == .angle || s.kind == .point { NSCursor.resizeLeftRight.set() } else { NSCursor.arrow.set() }
     }
     override func mouseMoved(with e: NSEvent) { over = part(at: convert(e.locationInWindow, from: nil)); cursor() }
     override func cursorUpdate(with e: NSEvent) { cursor() }
@@ -399,9 +399,10 @@ final class HeadsView: NSView {
     }
 
     override func mouseDragged(with e: NSEvent) {
-        guard var d = down, case .value(_, _, let n) = d.part, let r = d.ref, let s = scene.blocks[r.clip]?.clip.spec(r) else { return }
+        guard var d = down, case .value(_, _, let n) = d.part, let r = d.ref, let k = scene.blocks[r.clip]?.clip, let s = model.spec(r, of: k) else { return }
         let p = convert(e.locationInWindow, from: nil)
         guard d.moved || abs(p.x - d.at.x) >= 2, s.kind == .number || s.kind == .angle || s.kind == .point else { return }
+        guard d.moved || model.isFree(r) else { down = nil; return }
         if !d.moved { model.giveUp = { [weak self] in self?.down = nil; self?.model.cancelGesture() } }
         d.moved = true
         down = d
@@ -444,10 +445,11 @@ final class HeadsView: NSView {
         Held.by({ $0 + step }) { model.set(r, new, part: s.kind == .point && !s.isLinked ? n : nil, gesture: gesture) }
     }
 
-    /// Selects a property by its name: all its keyframes, to ease, copy or delete them. With Shift next to others. The curve editor shows it too.
+    /// Selects a property by its name: all its keyframes, to ease, copy or delete them (not in a locked clip). With Shift next to others. The
+    /// curve editor shows it too.
     private func pick(_ r: PropRef, adding: Bool) {
         guard let k = scene.blocks[r.clip]?.clip else { return }
-        let mine = Set(k.prop(r).keys.map { KeyRef(r, $0.t) }), t = model.timeline
+        let mine = model.isLocked(k) ? [] : Set(k.prop(r).keys.map { KeyRef(r, $0.t) }), t = model.timeline
         if mine.isEmpty { if !model.selection.contains(r.clip) { model.select([r.clip]) } } else if !adding { model.keys = mine } else if mine.isSubset(of: model.keys) { model.keys.subtract(mine) } else { model.keys.formUnion(mine) }
         model.selectOwners()
         if model.panels.showCurves, !t.curves.isEmpty, !t.curves.contains(r) { t.curves = adding ? t.curves.union([r]) : [r] }
@@ -468,7 +470,7 @@ final class HeadsView: NSView {
     }
 
     private func type(_ r: PropRef, _ l: Int, _ i: Int, _ n: Int) {
-        guard let b = scene.layout.band(l), let s = scene.blocks[r.clip]?.clip.spec(r) else { return }
+        guard let b = scene.layout.band(l), let s = scene.blocks[r.clip]?.clip.spec(r), model.isFree(r) else { return }
         let v = model.value(r)
         if s.kind == .toggle { model.set(r, .bool(!v.bool)); return }
         let row = rowRect(b, i), number = s.kind == .number || s.kind == .angle || s.kind == .point

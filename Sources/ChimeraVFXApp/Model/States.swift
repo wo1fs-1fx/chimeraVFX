@@ -109,7 +109,7 @@ final class ViewerState {
     var tool = Tool.select { didSet { if tool == .select { cuts = ViewerState.usuallyCuts }; if tool != .follow, following != nil { following = nil } } }
     /// The box around what is to be followed in a video, while it lies over the picture.
     var following: Following?
-    func follow(_ f: Following) { following = f; tool = .follow }
+    func follow(_ f: Following) { typing = nil; fullScreen = false; following = f; tool = .follow }
     /// Drawing makes a mask on the selected clip. The tools above the picture do what was chosen there last, those of the inspector always do this.
     private(set) var cuts = ViewerState.usuallyCuts
     private static var usuallyCuts: Bool { Saved.bool("drawsMasks", false) }
@@ -197,6 +197,8 @@ final class PanelState {
     var over: Over?
     /// The history opens at the earlier versions.
     var toVersions = false
+    /// Whether the agents panel shows how to connect one. By itself it does only as long as no agent has done anything.
+    var connecting: Bool?
     var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
     func toggle(_ o: Over) { over = over == o ? nil : o }
     /// Something to answer before anything else goes on.

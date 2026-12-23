@@ -354,10 +354,14 @@ public final class Expressions: @unchecked Sendable {
                 switch name {
                 case "name": return c.name
                 case "index": return (e.place(c.id) ?? 0) + 1
-                case "startTime": return i < 0 ? begin : c.start
+                // (On the clock of the expression: it begins at 0 with its clip, also when the clip was cut later on.)
+                case "startTime": return c.id == clip.id ? 0 : c.start - begin
                 case "inPoint": return c.start - begin
                 case "outPoint": return c.end - begin
                 case "duration": return c.duration
+                case "enabled": return c.enabled
+                case "active": return c.enabled && c.contains(begin + t)
+                case "width", "height": return fail("how large a clip is can’t be asked here, and needn’t be: places are counted from the middle, so [0, 0] is the middle of a clip")
                 default: return fail("“\(c.name.isEmpty ? c.id : c.name)” has no “\(name)”")
                 }
             }
@@ -414,10 +418,19 @@ public final class Expressions: @unchecked Sendable {
 
     private static let slot = "chimeravfx.expressions"
 
+    /// What a thread works with. It takes milliseconds to make, and rows of clips that follow each other get new threads all the time: when one
+    /// ends, the next gets it.
+    private final class Loan {
+        let box: Box
+        init(_ b: Box) { box = b }
+        deinit { Expressions.shared.lock.withLock { if Expressions.shared.spare.count < 4 { Expressions.shared.spare.append(box) } } }
+    }
+    private var spare: [Box] = []
+
     private func box() -> Box {
-        if let b = Thread.current.threadDictionary[Expressions.slot] as? Box { return b }
-        let b = Box()
-        Thread.current.threadDictionary[Expressions.slot] = b
+        if let l = Thread.current.threadDictionary[Expressions.slot] as? Loan { return l.box }
+        let b = lock.withLock { spare.popLast() } ?? Box()
+        Thread.current.threadDictionary[Expressions.slot] = Loan(b)
         return b
     }
 
@@ -451,8 +464,10 @@ public final class Expressions: @unchecked Sendable {
             if b.codes.count > 400 { b.codes.removeAll() }
             // Numbers alone don't need functions for lists.
             let lists = spec.kind == .point || spec.kind == .color || ["[", "this", "velocity", "osition", "scale", "anchor", "effect", "parent", "omp", "World", "ormal", "cross", "gb"].contains { code.contains($0) }
-            let text = lists && b.isValid(code) ? ListMath.rewrite(code).flatMap { b.isValid($0) ? $0 : nil } : nil
-            let c = (text: JSValue(object: text ?? code, in: b.ctx)!, assigns: code.contains("=") || code.contains("for"))
+            // The lines of a text end with \r in After Effects, and with \n here.
+            let lined = code.replacingOccurrences(of: #"(?<!\\)\\r"#, with: #"\\n"#, options: .regularExpression)
+            let text = lists && b.isValid(lined) ? ListMath.rewrite(lined).flatMap { b.isValid($0) ? $0 : nil } : nil
+            let c = (text: JSValue(object: text ?? lined, in: b.ctx)!, assigns: code.contains("=") || code.contains("for"))
             b.codes[code] = c
             return c
         }()
@@ -480,6 +495,9 @@ public final class Expressions: @unchecked Sendable {
     /// An error without what only we know.
     private static func plain(_ m: String) -> String {
         if m.contains("call stack") { return "a function in it calls itself without an end" }
+        // What older tutorials leave out, and what comes with text from a web page.
+        if m.contains("'else'") { return "before “else” there has to be a ; or a }, like this: if (time < 1) 0; else 100" }
+        if m.range(of: "\\\\u20(18|19|1c|1d)", options: .regularExpression) != nil { return "it has curly quotes in it: write straight ones, like \"this\"" }
         var s = m.hasPrefix("Error: ") ? String(m.dropFirst(7)) : m
         for f in ["__plus(", "__minus(", "__times(", "__over(", "__rest("] { s = s.replacingOccurrences(of: f, with: "(") }
         return s
@@ -552,7 +570,8 @@ public final class Expressions: @unchecked Sendable {
       // (In a function of its own, where no expression gets at it.)
       (function () {
         var exec = RegExp.prototype.exec, source = Object.getOwnPropertyDescriptor(RegExp.prototype, 'source').get, many = /[*+]|\\{\\d+,/g;
-        var twice = /\\((?:[^()\\\\]|\\\\.)*[*+}|](?:[^()\\\\]|\\\\.)*\\)[*+{]|\\)[*+?]*(?:[^()\\\\]|\\\\.)*\\)[*+{]/;
+        // (Not {3}: what is always as long can't share the text in more than one way. It is in the pattern that puts commas into numbers.)
+        var twice = /\\((?:[^()\\\\]|\\\\.)*(?:[*+|]|\\{\\d+,\\d*\\})(?:[^()\\\\]|\\\\.)*\\)[*+{]|\\)[*+?]*(?:[^()\\\\]|\\\\.)*\\)[*+{]/;
         Object.defineProperty(RegExp.prototype, 'exec', { value: function (s) {
           var p = source.call(this), n = 1;
           s = String(s);
@@ -589,7 +608,7 @@ public final class Expressions: @unchecked Sendable {
       function __rest(a, b) { return a % b; }
 
       function length(a, b) { var d = b === undefined ? a : sub(a, b); return __n(d) ? Math.abs(d) : Math.sqrt(d.reduce(function (s, x) { return s + x * x; }, 0)); }
-      function clamp(x, a, b) { return __n(x) ? Math.min(Math.max(x, Math.min(a, b)), Math.max(a, b)) : __list(x).map(function (v) { return clamp(v, a, b); }); }
+      function clamp(x, a, b) { return __n(x) ? Math.min(Math.max(x, Math.min(a, b)), Math.max(a, b)) : __list(x).map(function (v, i) { return clamp(v, __n(a) ? a : a[i], __n(b) ? b : b[i]); }); }
       function mix(a, b, k) { return __n(a) ? a + (b - a) * k : __list(a).map(function (x, i) { return x + (b[i] - x) * k; }); }
       function __map(f, t, a, b, c, d) { if (c === undefined) return mix(a, b, f(clamp(t, 0, 1))); if (d === undefined) { d = c; } return mix(c, d, f(clamp((t - a) / ((b - a) || 1e-9), 0, 1))); }
       function linear(t, a, b, c, d) { return __map(function (x) { return x; }, t, a, b, c, d); }
@@ -689,7 +708,7 @@ public final class Expressions: @unchecked Sendable {
       function __word(name, f) {
         Object.defineProperty(globalThis, name, { get: function () { return __s.own && name in __s.own ? __s.own[name] : f(); }, set: function (v) { (__s.own = __s.own || {})[name] = v; } });
       }
-      for (let p of ['position', 'anchorPoint', 'scale', 'rotation', 'opacity']) __word(p, function () { return __look(-1, p); });
+      for (let p of ['position', 'anchorPoint', 'scale', 'rotation', 'opacity', 'text', 'timeRemap', 'name', 'startTime', 'active', 'enabled', 'width', 'height']) __word(p, function () { return __look(-1, p); });
       __word('velocity', function () { return __speed(__s.see(0)); });
       __word('speed', function () { return length(__speed(__s.see(0))); });
       var __places = new WeakMap();
@@ -699,18 +718,23 @@ public final class Expressions: @unchecked Sendable {
         return l;
       }
       var __math = Object.freeze(Object.create(Math, { random: { value: function () { return __random(); } } }));
+      // Something with words of its own. One it hasn't is an error: what comes of "undefined" would look like an answer.
+      function __known(what, words) {
+        return new Proxy(Object.freeze(words), { get: function (w, p) { if (typeof p === 'string' && !(p in w)) throw Error(what + ' has no “' + p + '”'); return w[p]; } });
+      }
       // A composition: this one, or another one by where its clips are counted from.
       function __compAt(c) {
         function which(n) { var i = n !== null && typeof n === 'object' ? __places.get(n) : undefined; return i === undefined ? __find(n, c) : i; }
-        return Object.freeze({ get name() { return __about('name', c); }, get width() { return __about('width', c); }, get height() { return __about('height', c); }, get duration() { return __about('duration', c); },
-          get frameRate() { return __about('fps', c); }, get frameDuration() { return 1 / __about('fps', c); }, get numLayers() { return __about('layers', c); }, get time() { return __about('begin', 0) + __s.time; },
+        return __known('a composition', { get name() { return __about('name', c); }, get width() { return __about('width', c); }, get height() { return __about('height', c); }, get duration() { return __about('duration', c); },
+          get frameRate() { return __about('fps', c); }, get frameDuration() { return 1 / __about('fps', c); }, get numLayers() { return __about('layers', c); }, displayStartTime: 0, get time() { return __about('begin', 0) + __s.time; },
           get marker() { return __markers(c, true); }, get activeCamera() { throw Error('there is no camera to ask: it stands still in front of the frame'); },
           layer: function (n, by) { return __layer(by === undefined ? which(n) : __beside(which(n), by)); } });
       }
       var __comp = __compAt(0);
       var __self = __layer(-1);
-      var __property = Object.freeze({ get value() { return __s.value; }, get numKeys() { return __s.keys; }, get velocity() { return velocityAtTime(__s.see(0)); }, get speed() { return speedAtTime(__s.see(0)); },
-        valueAtTime: valueAtTime, velocityAtTime: velocityAtTime, speedAtTime: speedAtTime, key: key, nearestKey: nearestKey, wiggle: wiggle, loopOut: loopOut, loopIn: loopIn });
+      var __property = __known('a setting', { get value() { return __s.value; }, get numKeys() { return __s.keys; }, get velocity() { return velocityAtTime(__s.see(0)); }, get speed() { return speedAtTime(__s.see(0)); },
+        valueAtTime: valueAtTime, velocityAtTime: velocityAtTime, speedAtTime: speedAtTime, key: key, nearestKey: nearestKey, wiggle: wiggle, loopOut: loopOut, loopIn: loopIn,
+        get smooth() { return smooth; }, get temporalWiggle() { return temporalWiggle; }, get loopOutDuration() { return loopOutDuration; }, get loopInDuration() { return loopInDuration; } });
 
     \(moreWords)
       function __run(__code, time, value, numKeys, index, inPoint, outPoint, Math, thisComp, thisLayer, transform, thisProperty, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,

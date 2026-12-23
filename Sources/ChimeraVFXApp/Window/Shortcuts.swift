@@ -33,7 +33,8 @@ enum Shortcuts {
         guard m.project != nil, !(e.window?.firstResponder is NSText), e.modifierFlags.intersection([.command, .control]).isEmpty else { return false }
         if m.looked?(e) ?? false { return true }
         // Return is for the tool that asks for it over the picture, also when the timeline was clicked last (where it would rename the clip).
-        if [36, 76].contains(e.keyCode), m.finishTool() { return true }
+        // (Held a little too long it would do both.)
+        if [36, 76].contains(e.keyCode), e.isARepeat || m.finishTool() { return true }
         if let v = e.window?.firstResponder as? KeyTaker, v.take(e) { return true }
         let shift = e.modifierFlags.contains(.shift), option = e.modifierFlags.contains(.option)
         switch Int(e.keyCode) {
@@ -85,7 +86,7 @@ enum Shortcuts {
 
     /// Escape gives up what is going on, one thing at a time.
     private static func escape(_ m: AppModel) -> Bool {
-        if let stop = m.giveUp { m.giveUp = nil; stop() } else if m.viewer.picking { m.viewer.endPick(nil) } else if m.gesture != nil { m.cancelGesture() } else if m.viewer.fullScreen { m.viewer.fullScreen = false } else if m.timeline.tool != .select || m.viewer.tool != .select { m.timeline.tool = .select; m.viewer.tool = .select } else if !m.keys.isEmpty { m.keys = [] } else if m.edge != nil { m.edge = nil } else { m.clearSelection() }
+        if let stop = m.giveUp { m.giveUp = nil; stop() } else if m.viewer.picking { m.viewer.endPick(nil) } else if m.gesture != nil { m.cancelGesture() } else if m.viewer.fullScreen { m.viewer.fullScreen = false } else if m.timeline.tool != .select || m.viewer.tool != .select { m.timeline.tool = .select; m.viewer.tool = .select } else if let stop = m.ongoing?.stop { stop() } else if !m.keys.isEmpty { m.keys = [] } else if m.edge != nil { m.edge = nil } else { m.clearSelection() }
         return true
     }
 }

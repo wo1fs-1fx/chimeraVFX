@@ -43,7 +43,7 @@ Other clients (`mcpServers` JSON):
 { "mcpServers": { "chimeravfx": { "command": "/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", "args": ["mcp"] } } }
 ```
 
-Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `style`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `match_loudness`, `duck_music`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
+Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `track`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `style`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `match_loudness`, `duck_music`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
 
 Every other command can be called by its name too, or inside `batch`. For small models `"args": ["mcp", "--tools", "basic"]` shows
 only `guide`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_generator`, `set`, `trim`, `split`, `move`, `delete_clips`, `delete_range`, `fit_media`, `animate`, `apply_motion`, `list_effects`, `add_effect`, `style`, `apply_look`, `add_transition`, `render_frame`, `contact_sheet`, `check`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
@@ -371,7 +371,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 | `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), value + pathAngle(), 100 + audio() * 40, thisComp.layer("Card").effect("Controls")("Slider"). All words: guide with topic expressions |
 | `bake_expression` | `clip`, `property?` | Turns expressions into keyframes that do the same, to change them one by one or to make the movement independent of what it read |
 | `list_easings` |  | The named curves between keyframes, and what they feel like |
-| `track` | `clip?`, `box?`, `point?`, `follow?`, `at?`, `attach?`, `place?`, `effect?`, `scale?`, `rotation?`, `from?`, `to?`, `null?` | Makes titles, stickers or an effect stick to something that moves in a video |
+| `track` | `clip?`, `box?`, `point?`, `follow?`, `at?`, `attach?`, `place?`, `effect?`, `scale?`, `rotation?`, `from?`, `to?`, `null?` | Makes titles, stickers or an effect follow a face, a person or a thing in a video |
 
 ### Effects and looks
 

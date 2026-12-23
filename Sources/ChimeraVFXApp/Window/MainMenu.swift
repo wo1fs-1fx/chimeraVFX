@@ -388,7 +388,7 @@ enum MainMenu {
         menu("Help", [
             ActionItem("Keyboard Shortcuts", "/", if: { m.panels.question == nil && !m.panels.showExport }, awake: always) { m.panels.toggle(.shortcuts) },
             ActionItem("Show Me Around", if: open) { m.tour.start() },
-            ActionItem("Connect an Agent…") { m.panels.showAgents = true },
+            ActionItem("Connect an Agent…") { m.panels.connecting = true; m.panels.over = .agents },
         ])
         return bar
     }

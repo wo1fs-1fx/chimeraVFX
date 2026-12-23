@@ -25,11 +25,15 @@ final class Ways {
 /// The ways found last. Played at 40 % each pair is needed two or three times, and effects that look at other moments need several at once.
 final class WayMemory {
     fileprivate var list: [Ways] = []
-    /// Counts the frames that are drawn. Ways that weren't needed for a few of them go: they take 8 MB each.
-    var frame = 0
+    /// Counts the frames that are drawn.
+    fileprivate var frame = 0
     /// Where spots arrive. Frames are drawn one after the other, so one is enough.
     fileprivate var arrivals: MTLBuffer?
+    /// Called for every frame. Ways that weren't needed for a few of them go: they take 8 MB each.
+    func tick() { frame += 1; list.removeAll { frame - $0.frame > 2 } }
     func clear() { list = []; arrivals = nil }
+    /// For tests.
+    var count: Int { list.count }
 }
 
 /// The compiled shaders. On a new Mac the first who needs them waits about a third of a second; `GPU.prepare` does that ahead.
@@ -74,7 +78,7 @@ extension FrameContext {
     /// What a video clip shows at a moment: the time of its picture, and where it doesn't repeat pictures and is between two of them, the time of
     /// the next one and how far on the way to it the moment is.
     func moment(of clip: Clip, _ item: MediaItem, _ comp: Comp, at t: Double) -> (now: Double, next: Double?, part: Double) {
-        evaluator(comp).moment(of: clip, at: t, frame: stride ?? comp.frame, filling: filling) { engine.media?.way(item, project: project.id, at: $0) }
+        evaluator(comp).moment(of: clip, at: t, frame: stride ?? comp.frame, filling: filling, aside: aside) { engine.media?.way(item, project: project.id, at: $0) }
     }
     func strides(of clip: Clip, _ comp: Comp, at t: Double) -> [Double] { evaluator(comp).strides(of: clip, at: t, frame: stride ?? comp.frame) }
 
@@ -84,15 +88,15 @@ extension FrameContext {
 
 extension Evaluator {
     /// The same for whoever knows the times of the pictures: `way` tells where a time is between two of them. `filling` is what is shown there when
-    /// nothing was chosen for the clip.
-    func moment(of clip: Clip, at t: Double, frame: Double, filling: SlowMotion = .repeatFrames, way: (Double) -> (next: Double, part: Double, rate: Double)?) -> (now: Double, next: Double?, part: Double) {
+    /// nothing was chosen for the clip. `aside`: the moment is not a frame of the composition but one between two.
+    func moment(of clip: Clip, at t: Double, frame: Double, filling: SlowMotion = .repeatFrames, aside: Bool = false, way: (Double) -> (next: Double, part: Double, rate: Double)?) -> (now: Double, next: Double?, part: Double) {
         let now = pictureTime(clip, at: t)
         guard clip.slowMotion != .repeatFrames || filling != .repeatFrames, let way = way(now) else { return (now, nil, 0) }
         let steps = strides(of: clip, at: t, frame: frame)
         // Where it stands still it is one picture as it was taken.
         if !steps.contains(where: { $0 > 1e-6 }) || steps.contains(where: { $0 < 1e-6 }) { return (way.part > 0.499 ? way.next : now, nil, 0) }
         // At the pace of its pictures each of them shows once, also when they never fall exactly on a frame.
-        if way.rate > 0, steps.allSatisfy({ let n = $0 * way.rate; return n > 0.5 && abs(n - n.rounded()) < 0.01 }) { return (now, nil, 0) }
+        if !aside, way.rate > 0, steps.allSatisfy({ let n = $0 * way.rate; return n > 0.5 && abs(n - n.rounded()) < 0.01 }) { return (now, nil, 0) }
         if way.part < 0.02 || way.part > 0.98 { return (way.part > 0.5 ? way.next : now, nil, 0) }
         return (now, way.next, way.part)
     }
@@ -108,19 +112,22 @@ extension FrameContext {
     /// The ways between two pictures of the same size. `pair` stands for the two.
     func ways(_ a: Tex, _ b: Tex, pair: Int) -> Ways? {
         var h = Hasher()
-        h.combine(pair); h.combine(a.width); h.combine(a.height)
+        // (Quickly drawn pictures are a little other ones.)
+        h.combine(pair); h.combine(a.width); h.combine(a.height); h.combine(draft)
         let key = h.finalize(), memory = engine.ways
         if let w = memory.list.first(where: { $0.key == key }) { w.frame = memory.frame; return w }
         let k = min(1, Ways.longest / Double(max(a.width, a.height))), w = Int((Double(a.width) * k).rounded()), h2 = Int((Double(a.height) * k).rounded())
         // A few pixels hold nothing to go by, and coarse pictures of them can't be made.
-        guard min(w, h2) >= 32, let plan = engine.gpu.device.makeBuffer(length: 80, options: .storageModeShared), let e = commands.makeComputeCommandEncoder() else { return nil }
+        guard min(w, h2) >= 32, let plan = pool.numbers(80, .storageModeShared), let e = commands.makeComputeCommandEncoder() else { return nil }
         e.label = "ways"
         defer { e.endEncoding() }
         let step = WaySteps(encoder: e)
         var u = WayUniforms(size: SIMD2(Float(w), Float(h2)))
         func size(_ level: Int) -> (w: Int, h: Int) { (max(1, w >> level), max(1, h2 >> level)) }
-        func small(_ t: Tex) -> Tex {
+        func small(_ t: Tex) -> Tex? {
             let s = pool.take(w, h2, .rgba8Unorm, mips: true)
+            // (Without memory it is a single pixel. The frame is given up at its end, and Metal ends the app over a level that isn't there.)
+            guard s.mtl.mipmapLevelCount > 4 else { return nil }
             func level(_ l: Int) -> MTLTexture { s.mtl.makeTextureView(pixelFormat: .rgba8Unorm, textureType: .type2D, levels: l..<(l + 1), slices: 0..<1) ?? s.mtl }
             step("reduce", [t.mtl, level(0)], u, size(0))
             for l in 1...4 { step("halve", [level(l - 1), level(l)], u, size(l)) }
@@ -142,14 +149,14 @@ extension FrameContext {
             }
             return v
         }
-        let sa = small(a), sb = small(b), f = find(sa, sb, 0), g = find(sb, sa, 32), s = size(0)
+        guard let sa = small(a), let sb = small(b) else { return nil }
+        let f = find(sa, sb, 0), g = find(sb, sa, 32), s = size(0)
         func sure(_ way: Tex, _ other: Tex) -> Tex { let o = pool.take(s.w, s.h); step("agree", [way.mtl, other.mtl, o.mtl], u, s); return o }
         func filled(_ way: Tex, _ picture: Tex) -> Tex { let o = pool.take(s.w, s.h); step("fill", [way.mtl, picture.mtl, o.mtl], u, s); return o }
         let there = sure(f, g), back = sure(g, f)
         step("judge", [there.mtl, back.mtl, sa.mtl, sb.mtl], u, (1, 1), plan, 64)
         let found = Ways(key: key, size: u.size, there: filled(there, sa), back: filled(back, sb), plan: plan)
         found.frame = memory.frame
-        memory.list.removeAll { memory.frame - $0.frame > 2 }
         if memory.list.count >= 12 { memory.list.removeFirst() }
         memory.list.append(found)
         return found
@@ -159,7 +166,7 @@ extension FrameContext {
     func between(_ a: Tex, _ b: Tex, part: Double, along ways: Ways, guide: (Tex, Tex)? = nil) -> Tex {
         let w = ways.there.width, h = ways.there.height, count = w * h
         let out = pool.take(max(a.width, b.width), max(a.height, b.height), guide == nil ? .rgba16Float : .r8Unorm)
-        if (engine.ways.arrivals?.length ?? 0) < count * 4 { engine.ways.arrivals = engine.gpu.device.makeBuffer(length: count * 4, options: .storageModePrivate) }
+        if (engine.ways.arrivals?.length ?? 0) < count * 4 { engine.ways.arrivals = pool.numbers(count * 4, .storageModePrivate) }
         guard let arrivals = engine.ways.arrivals, let e = commands.makeComputeCommandEncoder() else { return part < 0.5 ? a : b }
         e.label = "in between"
         defer { e.endEncoding() }
@@ -182,8 +189,10 @@ extension FrameContext {
 
     /// The mask that belongs to the picture between two, from their masks. nil where the nearer one has none.
     func between(_ a: Tex?, _ b: Tex?, _ way: Between) throws -> Tex? {
-        guard (way.part < 0.5 ? a : b) != nil else { return nil }
-        let a = a ?? Tex(engine.clear), b = b ?? Tex(engine.clear)
+        guard let near = way.part < 0.5 ? a : b else { return nil }
+        /// Where nobody is. (As large as the other one: what is blended gets its size from the first.)
+        func nobody() -> Tex { let t = pool.take(near.width, near.height, .r8Unorm); clear(t.mtl); return t }
+        let a = a ?? nobody(), b = b ?? nobody()
         if let f = way.found { return between(a, b, part: way.part, along: f.ways, guide: f.pictures) }
         func picture(_ t: Tex) -> Picture { Picture(tex: t, width: t.width, height: t.height) }
         return try blend(picture(b), over: picture(a), mix: way.part, mask: nil).tex

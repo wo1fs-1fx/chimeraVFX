@@ -337,7 +337,7 @@ extension FrameContext {
             let shown = clip.kind == .image ? (now: 0, next: nil, part: 0) : moment(of: clip, item, comp, at: t), at = shown.now, way = slowMotion(of: clip)
             func frame(_ at: Double) -> SourceFrame? { engine.media?.frame(item, project: project.id, at: at, viewer: "\(comp.id).\(clip.id)", longSide: wanted) }
             guard var f = frame(at) else {
-                problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
+                problems[clip.id] = "“\(item.name)” can't be read: \(item.place)"
                 guesses += 1
                 let l = known ?? layout(Double(max(1, item.width)), Double(max(1, item.height)))
                 return missing(comp, clip, l.px, l.size)
@@ -392,12 +392,13 @@ extension FrameContext {
             let crop = cropValues(clip, e, t)
             let now = e.pictureTime(clip, at: t), last = max(0, inner.duration - inner.frame), own = inner.rate.frame(at: now.clamped(0, last))
             // It shows its own frames. Slowed down it is drawn in between them: each of them several times would stutter.
-            // (Also when that is because the composition it is in plays slowly.)
-            let slow = abs(e.pictureTime(clip, at: t + (stride ?? comp.frame)) - now) < comp.frame * 0.999
+            // (Also when that is because the composition it is in plays slowly, or an effect slows it down.)
+            let between = aside && (slowMotion(of: clip) != .repeatFrames || abs(inner.fps - comp.fps) < 0.01)
+            let slow = between || abs(e.pictureTime(clip, at: t + (stride ?? comp.frame)) - now) < comp.frame * 0.999
             let time = slow && abs(inner.rate.time(ofFrame: own) - now) > .sameTime ? now.clamped(0, last) : inner.rate.time(ofFrame: own)
             // Then the videos in it are between their pictures, too.
             let step = slow ? strides(of: clip, comp, at: t).min() : nil, way = slow ? slowMotion(of: clip) : .repeatFrames
-            h.combine(time); h.combine(crop); h.combine(fingerprint); h.combine(step); h.combine(way)
+            h.combine(time); h.combine(crop); h.combine(fingerprint); h.combine(step); h.combine(way); h.combine(aside)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
                 let outside = (self.depth, self.stride, self.filling)
                 self.nest.append((clip.id, comp.id)); self.depth = 0; self.stride = step; self.filling = way

@@ -378,6 +378,31 @@ import VFXRender
         #expect(desk.expressions == [r] && m.panels.expression == nil)
     }
 
+    /// The rows of a locked clip show what it does. A click or a drag there changes nothing and says why.
+    @Test func rowsOfALockedClip() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3) { $0.locked = true; $0.props["opacity"] = Prop(100, keys: [Keyframe(0, 0), Keyframe(1, 100)]) }] }
+        let h = Hand(m), heads = h.pane.heads, was = m.comp, r = PropRef("a", "opacity")
+        defer { h.close() }
+        m.timeline.opened = ["a"]
+        m.player.seek(2)
+        h.pane.sync()
+        while h.pane.scene.advance() {}
+        func press(_ q: HeadsView.Part, _ f: NSEvent.ModifierFlags = [], drag: Bool = false) throws -> Bool {
+            let b = heads.place(of: q), at = CGPoint(x: b.midX, y: b.midY)
+            try h.send(.leftMouseDown, at, f, on: heads)
+            if drag { for x in [6.0, 30] { try h.send(.leftMouseDragged, CGPoint(x: at.x + x, y: at.y), f, on: heads) } }
+            try h.send(.leftMouseUp, at, f, on: heads)
+            let said = m.toast?.text == "“A” is locked."
+            m.endToast()
+            return said
+        }
+        #expect(try press(.diamond(0, 0)) && press(.diamond(0, 0), .option) && press(.value(0, 0, 0)) && press(.value(0, 0, 0), drag: true))
+        // Its name selects the clip, not its keyframes: Delete would take them away.
+        #expect(try !press(.name(0, 0)) && m.selection == ["a"] && m.keys.isEmpty)
+        m.toggleAnimation(r); m.setExpression(r, "value")
+        #expect(m.comp == was && m.done.isEmpty && m.panels.expression == nil && m.giveUp == nil)
+    }
+
     /// What looks selected is what is selected, whatever a hand does and whatever comes in between. (A click shows here first, and the model
     /// hears of it a moment later.) After Escape in the middle of a band it is what it was before.
     @Test(arguments: 0..<(3 * ModelFuzzTests.more)) func whatLooksSelectedIs(_ seed: Int) async throws {
@@ -454,6 +479,12 @@ import VFXRender
             // The work goes on with the same clips.
             if m.comp.clips.count != 6 || g.chance(0.3) { while !m.done.isEmpty { m.undo() }; try await rest() }
         }
+    }
+
+    /// Every project numbers its files anew. A sound shows in the one that is opened next too, although one with the same number was only just asked for.
+    @Test func soundsShowInEveryProject() async throws {
+        let file = try ModelBench.sound("Song", 0.5) { sin($0 * 900) }, song = MediaItem(id: "m1", name: "Song", kind: .audio, path: file.path, duration: 0.5, hasAudio: true), strips = Strips()
+        for project in ["one", "two"] { #expect(await ModelBench.until(3) { strips.wave(song, project)?.peaks.isEmpty == false }, "\(project)") }
     }
 
     /// Small words in capitals can be told apart, on the timeline and in the inspector.

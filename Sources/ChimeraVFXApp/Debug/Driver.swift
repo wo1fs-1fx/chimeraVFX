@@ -525,7 +525,7 @@ enum Driver {
         for (i, p) in parts.enumerated() {
             m?.update()
             guard let item = m?.items.first(where: { $0.title == p || $0.submenu?.title == p || $0.title.hasPrefix(p) }) else { print("driver: no menu item \(p)"); return }
-            if i == parts.count - 1 { if item.isEnabled, let a = item.action { NSApp.sendAction(a, to: item.target, from: item) } else { print("driver: \(path) is disabled") } } else { m = item.submenu }
+            if i == parts.count - 1 { if item.hasSubmenu { print("driver: \(path) is a menu, not an item") } else if item.isEnabled, let a = item.action { NSApp.sendAction(a, to: item.target, from: item) } else { print("driver: \(path) is disabled") } } else { m = item.submenu }
         }
     }
 

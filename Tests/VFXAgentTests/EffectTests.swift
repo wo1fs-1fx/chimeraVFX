@@ -353,6 +353,9 @@ import VFXRender
         b.ok(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "time * 90"])
         #expect(b.ok(["op": "get_clip", "clip": "c1"]).message.contains("time * 90"))
         b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "wiggle(2,"], "doesn't work")
+        // An unknown word gets the list of those there are. Who only mistook a name is told that, and nothing else.
+        b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "wigle(2, 5)"], "wigle", "It knows", "guide {")
+        #expect(b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "thisComp.layer(\"Nobody\").rotation"]).message.utf8.count < 160)
         #expect(try b.clip("c1").props["rotation"]?.expression == "time * 90")
         b.ok(["op": "clear_animation", "clip": "c1"])
         #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)

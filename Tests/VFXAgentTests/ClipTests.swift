@@ -372,6 +372,9 @@ import VFXCore
         #expect(try b.clip("c2").speed == 1 && way() == .repeatFrames)
         // Where every frame shows once there is nothing to do, and that is said.
         #expect(b.ok(["op": "set", "clip": "c2", "slowMotion": "opticalFlow"]).warnings.contains { $0.contains("nothing to put in between") })
+        let drag = b.ok(["op": "add_effect", "clip": "c2", "effect": "velocity"])
+        #expect(b.ok(["op": "set", "clip": "c2", "set": ["slowMotion": "blendFrames"]]).warnings.isEmpty, "\(drag)")
+        b.ok(["op": "remove_effect", "clip": "c2", "effect": "velocity"])
         #expect(b.ok(["op": "set", "clip": "c2", "set": ["speed": 0.5, "slowMotion": "blendFrames"]]).warnings.isEmpty)
         // A ramp keeps what was chosen, and otherwise makes new frames.
         b.ok(["op": "speed_ramp", "clip": "c2", "style": "slow_down"])

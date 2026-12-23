@@ -23,6 +23,9 @@ extension AppModel {
         return out
     }
 
+    /// Whether a property may be changed. When its clip is locked it says so.
+    func isFree(_ r: PropRef) -> Bool { comp.clip(r.clip).map { !unlocked([$0]).isEmpty } ?? false }
+
     /// Half a frame: keyframes this close to the playhead are at the playhead.
     var tolerance: Double { comp.frame * 0.51 }
 
@@ -60,6 +63,7 @@ extension AppModel {
 
     /// The diamond: adds a keyframe at the playhead, which changes nothing by itself, or removes the one that is there.
     func toggleKey(_ r: PropRef) {
+        guard isFree(r) else { return }
         let near = tolerance, there = key(r) != nil
         for r in targets(r) {
             guard let k = comp.clip(r.clip) else { continue }
@@ -74,7 +78,7 @@ extension AppModel {
 
     /// The stopwatch: starts animating with a first keyframe, or removes them all and keeps the value that shows now.
     func toggleAnimation(_ r: PropRef) {
-        guard let k = comp.clip(r.clip) else { return }
+        guard let k = comp.clip(r.clip), isFree(r) else { return }
         if k.stored(r)?.keys.isEmpty ?? true { toggleKey(r); return }
         for r in targets(r) {
             guard let k = comp.clip(r.clip), let s = k.spec(r) else { continue }
@@ -86,6 +90,7 @@ extension AppModel {
     }
 
     func setExpression(_ r: PropRef, _ code: String?) {
+        guard isFree(r) else { return }
         let c = code?.trimmingCharacters(in: .whitespacesAndNewlines)
         change(r, c?.isEmpty ?? true ? "Remove Expression" : "Set Expression") { $0.expression = c?.isEmpty ?? true ? nil : c }
     }
@@ -126,7 +131,7 @@ extension AppModel {
     /// ⌥P, ⌥R, ⌥T, ⌥A: a keyframe of one setting at the playhead for all selected clips. Where each of them has one there already, it goes.
     func toggleKeys(_ id: String) {
         let all = keyable(), list = all.filter { $0.spec(id) != nil }, there = hasKeys(id), near = tolerance
-        guard !list.isEmpty else { if !all.isEmpty { say("A sound has no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).") }; return }
+        guard !list.isEmpty else { if let k = all.first { say("\(all.count == 1 ? "“\(k.title)” has" : "These clips have") no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).") }; return }
         editComp(there ? "Remove Keyframe" : "Add Keyframe") { c in
             for k in list {
                 guard let i = c.index(k.id) else { continue }
@@ -424,14 +429,20 @@ extension AppModel {
         if let m = mask, let k = lead { removeMask(m, on: k); return }
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
+        edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in letGo(of: ids, in: &p); Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
     }
 
     /// Takes the selected clips out and leaves everything else where it is.
     func deleteLeavingGap() {
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit("Delete and Leave Gap") { p in Timeline.lift(ids, comp: id, in: &p) }
+        edit("Delete and Leave Gap") { p in letGo(of: ids, in: &p); Timeline.lift(ids, comp: id, in: &p) }
+    }
+
+    /// What follows clips that are about to go stays where it is on the picture. (A title without what moved it is as it was before.)
+    private func letGo(of ids: Set<ID>, in p: inout Project) {
+        let c = comp, e = evaluator, t = StageScene.shown(self), held = ids.filter { i in c.clip(i).map { !Carrier.isOne($0) } ?? false }
+        _ = p.edit(c.id) { $0.letGo(of: held, e, at: t) }
     }
 
     /// Cuts the marked range out of everything and closes up. Music that runs on over it stays whole: it would jump.
@@ -581,7 +592,7 @@ extension AppModel {
     func reverse(_ on: Bool? = nil) {
         let list = unlocked(clips).filter { $0.kind.hasSourceTime }, ids = Set(list.map(\.id)), on = on ?? !list.allSatisfy(\.playsBackwards)
         guard !list.isEmpty else { return }
-        editComp("Reverse") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].playsBackwards != on { c.clips[i].reverse() } }
+        editComp("Reverse") { c in for i in ids where c.clip(i)?.playsBackwards == !on { Timeline.reverse(i, in: &c) } }
     }
 
     func setSpeed(_ s: Double, gesture: String? = nil) {
@@ -607,11 +618,17 @@ extension AppModel {
             var q = k.prop("timeRemap")
             q.value = a; q.keys = [Keyframe(0, a), Keyframe(k.duration, b)]
             k.props["timeRemap"] = q
-            // Most ramps get slow somewhere, and are to look smooth there.
-            if moving { k.slowMotion = .opticalFlow }
+            // Most ramps get slow somewhere, and are to look smooth there. (What somebody chose stays.)
+            if moving, k.slowMotion == .repeatFrames { k.slowMotion = .opticalFlow }
         }
         timeline.opened.insert(id)
         timeline.curves = [PropRef(id, "timeRemap")]
+        // So far nothing looks different, so this says how to go on.
+        guard !panels.showCurves else { return }
+        say("“\(k.title)” plays as before until you change its speed curve.", [.init(title: "Speed Curve", fits: { [weak self] in self?.comp.clip(id)?.hasTimeCurve ?? false }) { [weak self] in
+            self?.timeline.curves = [PropRef(id, "timeRemap")]
+            self?.panels.showCurves = true
+        }])
     }
 
     /// Holds the frame at the playhead for a while. The still is selected then: its edge says how long.

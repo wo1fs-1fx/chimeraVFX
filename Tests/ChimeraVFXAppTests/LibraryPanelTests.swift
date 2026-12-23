@@ -118,6 +118,14 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { s.shelves.map(\.title).starts(with: ["Effects", "Media"]) })
     }
 
+    /// Effects show on the selected clip wherever they are looked for: in a search that begins in the media tab, too.
+    @Test func effectsShowOnTheClip() async throws {
+        let s = try await library(.media, clips: [.plain("a", 0, 5, .text) { $0.props["text"] = Prop(.text("Hello")) }]), own = OwnPicture(s)
+        s.model.select("a")
+        s.query = "glow"
+        #expect(await ModelBench.until { own.backdrop.picture != nil })
+    }
+
     /// The command that a search offers goes when the words go, although its line is still there at that moment.
     @Test func commandsGoWithTheWords() async throws {
         let s = try await library(clips: [.plain("a", 0, 1)]), before = NSApp.mainMenu, app = AppDelegate(), bar = MainMenu.build(s.model, app)
@@ -468,6 +476,17 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { s.missing.isEmpty })
         let p = try #require(s.model.project)
         #expect(p.media.map(\.name) == ["Best Shot", "Two"] && p.media.map(\.id) == ["m1", "m2"] && p.media.allSatisfy { Places.file($0, project: p.id) != nil })
+    }
+
+    /// One in the project's own folder is called by its name when it is gone, not by how the project writes it down ("asset:").
+    @Test func ownFilesHaveNames() async throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Shot", kind: .image, path: "asset:Shot 2.png"), MediaItem(id: "m2", name: "Trip", kind: .image, path: "/Trip/One.png")]
+            p.mainComp.clips = [.plain("a", 0, 3, .image) { $0.media = "m1" }]
+        }
+        m.files.look(again: true)
+        #expect(await ModelBench.until { m.toast?.text == "“Shot 2.png” can’t be found." }, "\(m.toast?.text ?? "nothing")")
+        #expect(m.project?.media.map(\.place) == ["Shot 2.png", "/Trip/One.png"])
     }
 
     /// A picture that was drawn again and one that was moved in the Finder are taken as they are now. That is no step for Undo, and Undo doesn't

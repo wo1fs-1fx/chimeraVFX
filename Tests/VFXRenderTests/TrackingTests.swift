@@ -13,6 +13,31 @@ import VideoToolbox
     init() throws { EffectLibrary.install(); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: folder) }
 
+    /// Phones store films turned, and some apps mirrored. What is looked at is what people see.
+    @Test func turnedAndMirrored() throws {
+        let w = 62, h = 48
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &made)
+        let b = try #require(made)
+        func light(_ x: Int, _ y: Int) -> UInt8 { UInt8((x * 37 + y * 101 + x * y * 3) % 251) }
+        CVPixelBufferLockBaseAddress(b, [])
+        let base = try #require(CVPixelBufferGetBaseAddressOfPlane(b, 0)).assumingMemoryBound(to: UInt8.self), row = CVPixelBufferGetBytesPerRowOfPlane(b, 0)
+        for y in 0..<h { for x in 0..<w { base[y * row + x] = light(x, y) } }
+        CVPixelBufferUnlockBaseAddress(b, [])
+        for turns in 0..<4 { for mirrored in [false, true] {
+            let g = GreyStack(width: turns % 2 == 0 ? w : h, height: turns % 2 == 0 ? h : w)
+            g.take(b, turns: turns, mirrored: mirrored)
+            var wrong = 0
+            for y in 0..<h { for x in 0..<w {
+                var p = (x: x, y: y), high = h, wide = w
+                for _ in 0..<turns { p = (high - 1 - p.y, p.x); swap(&high, &wide) }
+                if mirrored { p.x = wide - 1 - p.x }
+                if g.levels[0].pixels[p.y * g.width + p.x].rounded() != Float(light(x, y)) { wrong += 1 }
+            } }
+            #expect(wrong == 0, "\(turns) quarter turns\(mirrored ? ", mirrored" : "")")
+        } }
+    }
+
     // MARK: Films
 
     /// Where the thing is in a picture of 640 × 360, from its upper left corner; how large, and turned by how many degrees.

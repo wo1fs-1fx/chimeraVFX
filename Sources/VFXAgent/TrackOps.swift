@@ -8,7 +8,7 @@ import VFXRender
 
 extension Op {
     static let trackOps: [Op] = [
-        Op("track", .motion, .changes, "Makes titles, stickers or an effect stick to something that moves in a video", [
+        Op("track", .motion, .changes, "Makes titles, stickers or an effect follow a face, a person or a thing in a video", [
             Arg("clip", .clip, "The video; without it the one that lies there at that moment", aliases: ["id", "video", "clip_id", "in", "footage"]),
             Arg("box", .value, "What to follow, tight around it: left, top, right, bottom in percent of the frame, as render_frame shows it, like \"40, 25, 52, 48\"", aliases: ["region", "rect", "bbox", "bounding_box", "area", "rectangle", "roi"]),
             Arg("point", .value, "Or only its middle: \"46%, 36%\"", aliases: ["position", "center", "spot", "xy", "location"]),
@@ -20,12 +20,11 @@ extension Op {
             Arg("scale", .flag, "They also get larger and smaller with it", aliases: ["grow", "resize"]), Arg("rotation", .flag, "They also turn with it", aliases: ["rotate", "turn"]),
             Arg("from", .time, "Only from here on; the clip's start, or that of what is attached, without it. An effect keeps what it did before"), Arg("to", .time, "Only up to here"),
             Arg("null", .clip, "The invisible clip of an earlier track: goes on with it from “at”, where it was lost", aliases: ["continue", "resume", "go_on"]), .comp,
-        ], aliases: ["track_motion", "motion_track", "motion_tracking", "motion_tracker", "tracker", "track_object", "follow_object", "object_tracking", "track_face", "follow_face", "track_person", "stick_to", "attach_to_object"],
+        ], aliases: ["follow", "track_motion", "motion_track", "motion_tracking", "motion_tracker", "tracker", "track_object", "follow_object", "object_tracking", "track_face", "follow_face", "track_person", "stick_to", "attach_to_object"],
            order: ["clip", "box"], example: ["clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"], reading: { given, _ in
             // "follow": "the dog": what it can't look for by a word, it can't guess.
-            if let w = given["follow"]?.text.map(Easing.key), !["face", "person"].contains(w) {
-                let face = ["head", "mouth", "eyes", "nose"].contains { w.contains($0) } || w.contains("face")
-                if face || ["subject", "man", "woman", "body", "speaker", "human", "people", "main", "dancer", "animal"].contains(where: { w.contains($0) }) { given["follow"] = face ? "face" : "person" }
+            if let w = given["follow"]?.text, !["face", "person"].contains(Easing.key(w)) {
+                if let s = Track.subject(w) { given["follow"] = .string(s) }
                 else if given["box"] == nil, given["point"] == nil { throw CommandError("“follow” finds a \"face\" or the main \"person\". For \(Read.quoted(given["follow"] ?? "")) look at a render_frame and say where it is: “box” with left, top, right, bottom in percent.") }
                 else { given["follow"] = nil }
             }
@@ -35,12 +34,52 @@ extension Op {
 
 /// Things that stick to what moves in a video.
 enum Track {
+    private static let faces: Set<String> = ["face", "head", "mouth", "eye", "nose", "lip"]
+    private static let bodies: Set<String> = ["person", "subject", "man", "woman", "body", "speaker", "human", "people", "main", "dancer", "animal", "somebody", "someone", "guy", "lady", "girl", "boy", "kid", "child", "children", "baby", "skater",
+                                              "skateboarder", "snowboarder", "surfer", "skier", "runner", "walker", "jogger", "swimmer", "cyclist", "biker", "rider", "driver", "player", "athlete", "singer", "actor", "actress", "host", "performer", "dog", "puppy", "cat", "horse", "bird"]
+
+    /// What it finds by itself of what somebody wants to follow.
+    static func subject(_ said: String) -> String? {
+        let w = Set(Op.words(said).flatMap { [$0, $0.count > 3 && $0.hasSuffix("s") ? String($0.dropLast()) : $0] })
+        return w.isDisjoint(with: faces) ? w.isDisjoint(with: bodies) ? nil : "person" : "face"
+    }
+
+    /// "follow the skater", "motion tracking", "stick to her face". (Bad tracking is something a tape has, and close tracking letters.)
+    static func isMeant(_ said: String) -> Bool {
+        let w = Set(Op.words(said))
+        if !w.isDisjoint(with: ["follow", "follows", "following", "track", "tracks", "tracked", "tracker"]) { return w.isDisjoint(with: ["path", "button", "audio", "sound", "music"]) }
+        if w.contains("tracking") { return subject(said) != nil || !w.isDisjoint(with: ["motion", "object", "point", "planar", "video", "auto"]) }
+        return w.contains("to") && !w.isDisjoint(with: ["stick", "sticks", "attach", "attached", "pin", "pinned", "glue", "glued"]) && subject(said) != nil
+    }
+
+    /// The same wish as a call of this command: what was named goes along, or is the video to look at.
+    static func meant(by arg: String, _ said: String, _ call: Call) throws -> Detour? {
+        guard isMeant(said) else { return nil }
+        let all = try call.finder(call.project()).editable(), more = all.filter { $0.kind != .video && $0.spec("position") != nil }
+        var args: [String: JSON] = ["clip": all.first { $0.kind == .video }.map { .string($0.id) } ?? .null]
+        if !more.isEmpty { args["attach"] = .list(more.map(\.id)) }
+        if let s = subject(said) { args["follow"] = .string(s) }
+        return call.handed(to: "track", without: arg, args, "“\(said)” is what the command track does, so that was used.")
+    }
+
+    /// The call that does it, for those who have something else to finish first.
+    static func tip(_ said: String, _ id: ID) -> String {
+        "“\(said)” isn't done yet. That is a command of its own: \(Show.call("track", ["attach": .string(id), "follow": .string(subject(said) ?? "person")]))."
+    }
+
+    /// "follow": "the skater" among the things to set, when no clip is called that.
+    static func taken(from list: inout [(name: String, value: JSON)], _ f: Finder) -> String? {
+        guard let i = list.firstIndex(where: { ["follow", "follows", "track", "stickto", "attachto"].contains(Easing.key($0.name)) }), let s = list[i].value.text, subject(s) != nil, (try? f.clip(list[i].value)) == nil else { return nil }
+        list.remove(at: i)
+        return "follow \(s)"
+    }
+
     static func run(_ call: Call) throws -> CommandResult {
         let p = try call.project(), f = try call.finder(p), named = try call.has("clip") ? f.clip() : nil
         let hung = try call.has("attach") ? f.editable("attach") : []
         let old = try call.has("null") ? f.editable(one: "null") : nil, c = f.comp
         if let old, old.kind != .null { throw CommandError("\(old.label) is \(old.article): “null” is the invisible clip that an earlier track made.") }
-        let given = try f.moment("at"), k = try clip(named, given, old, call, f)
+        let given = try f.moment("at"), k = try clip(named, given, old, under: hung, call, f)
         if let given, !k.contains(given) { throw CommandError("\(k.label) is on screen from \(Show.time(k.start)) to \(Show.time(k.end)), not at \(Show.time(given)).") }
         if hung.contains(where: { $0.id == k.id }) { throw CommandError("\(k.label) is the video itself. “attach” names the clips that go with what moves in it.") }
         if let odd = hung.first(where: { $0.spec("position") == nil }) { throw CommandError("\(odd.label) is \(odd.article) and has no place of its own, so it can't go along.\(odd.kind == .adjustment ? " Put its effect on the video and name it in “effect”." : "")") }
@@ -79,13 +118,14 @@ enum Track {
                 }
                 guard var n = null, let i = c.index(n.id) else { throw CommandError("The invisible clip isn't there any more.") }
                 found.write(on: &n, c, size: size, turn: turn)
+                n.notes = n.notes ?? Clip.track(in: k)
                 c.clips[i] = n
                 null = n
                 keys = n.prop("position").keys.count
                 let e = Evaluator(project: p, comp: c)
                 let hanging = roots(hung, c).filter { $0 != n.id }
                 for id in hanging { if let i = c.index(id) { c.clips[i].hang(on: n.id, e, at: mark.at) { Geometry.world(n, e, time: $0) } } }
-                if let side { put(hanging, side, of: mark, on: n, &c, p) }
+                if let side { put(hanging, side, of: mark, on: n, hair: what == "face" ? 0.55 : 0, &c, p) }
             }
             for s in spots { if let i = c.index(k.id) { keys = max(keys, write(found, s, on: &c.clips[i], c, p, goesOn: call.has("from"))) } }
             _ = p.edit(c.id) { $0 = c }
@@ -110,10 +150,15 @@ enum Track {
         }
         if let t = found.lostBefore, !found.wasStopped { s += " Before \(Show.time(t)) it isn't there\(found.lostAfter == nil ? ": \(why)" : "")." }
         for r in found.covered.prefix(3) { call.warn("From \(Show.time(r.lowerBound)) to \(Show.time(r.upperBound)) something is in front of it. There it goes on as it must have gone.") }
-        if let null {
-            let some = [0.1, 0.5, 0.9].map { (share: Double) -> String in (((first + (last - first) * share) * 100).rounded() / 100).short }
-            s += hung.isEmpty ? " Hang clips on it with \(Show.call("set", ["clip": "…", "set": ["parent": .string(null.id), "position": "0, 0"]])): their position counts from it then." : " Look at a few moments with render_frame at \"\(some.joined(separator: ", "))\"."
-        }
+        if let null, hung.isEmpty { s += " Hang clips on it with \(Show.call("set", ["clip": "…", "set": ["parent": .string(null.id), "position": "0, 0"]])): their position counts from it then." }
+        // Whoever sees only single pictures can tell from these whether it was the right thing.
+        func near(_ share: Double) -> Tracking.Place? { let t = first + (last - first) * share; return found.places.min { abs($0.t - t) < abs($1.t - t) } }
+        func percent(_ x: Double, of all: Double) -> Int { Int((x / all * 100 + 50).rounded()) }
+        let some = [0.1, 0.5, 0.9].compactMap(near), times = some.map { (($0.t * 100).rounded() / 100).short }
+        let there = some.map { "(\(percent($0.position.x, of: c.size.x)), \(percent($0.position.y, of: c.size.y)))" }
+        if found.places.count > 2 { s += " Look at render_frame with “at” \"\(times.joined(separator: ", "))\": its middle should be at \(Read.list(there)) percent of the frame there." }
+        let far = found.places.map { ($0.position - mark.middle).length }.max() ?? 0
+        if last - first > 0.5, far < c.size.x * 0.004 { call.warn("It hardly moves, by \(Read.count(Int(far.rounded(.up)), "pixel")) at most. If it does in the video, the box was beside it.") }
         func time(_ t: Double?) -> JSON { t.map { .number($0.tidyTime) } ?? .null }
         return CommandResult(s, data: ["null": null.map { .string($0.id) } ?? .null, "clip": .string(k.id), "from": time(first), "to": time(last), "at": time(mark.at), "box": spot(mark, c), "lost_after": time(found.lostAfter), "lost_before": time(found.lostBefore),
                                        "why": all ? .null : .string(found.wasStopped ? "stopped" : found.why.rawValue), "keyframes": .number(Double(keys)), "attached": .list(hung.map(\.id)),
@@ -126,15 +171,23 @@ enum Track {
 
     // MARK: What is meant
 
-    private static func clip(_ named: Clip?, _ at: Double?, _ old: Clip?, _ call: Call, _ f: Finder) throws -> Clip {
+    private static func clip(_ named: Clip?, _ at: Double?, _ old: Clip?, under hung: [Clip], _ call: Call, _ f: Finder) throws -> Clip {
         if let named {
+            if named.kind == .comp {
+                let inner = f.project.comp(named.comp)?.clips.filter { $0.kind == .video } ?? []
+                throw CommandError("\(named.label) is a nested composition. \(inner.isEmpty ? "There is no video in it." : "Name the video in it: \(Finder.some(inner)).") What goes along has to be in there, too.")
+            }
             // The title was named, and it is what is to go along.
             if named.kind != .video { throw CommandError("\(named.label) is \(named.article). “clip” is the video in which something moves; what goes along with it is named in “attach”.") }
             return named
         }
         let c = f.comp, videos = c.clips.filter { $0.kind == .video && $0.enabled && !c.lane($0.lane).hidden }.sorted { ($0.lane, $0.start) < ($1.lane, $1.start) }, t = at ?? old?.start
         guard let any = videos.first else { throw CommandError("There is no video on the timeline yet, only what moves in one can be followed.") }
-        guard let t else { return any }
+        guard let t else {
+            // What goes along lies over it, most of the time.
+            func shared(_ v: Clip) -> Double { hung.map { min($0.end, v.end) - max($0.start, v.start) }.max() ?? 0 }
+            return videos.max { shared($0) < shared($1) } ?? any
+        }
         let there = videos.filter { $0.contains(t) }
         guard let one = there.first else { throw CommandError("There is no video at \(Show.time(t)). \(any.label) goes from \(Show.time(any.start)) to \(Show.time(any.end)).") }
         guard there.count > 1, call.has("box") || call.has("point"), let m = try? mark(call, f, at: t) else { return one }
@@ -203,13 +256,14 @@ enum Track {
     }
 
     /// Lays clips on the thing or beside it, all of them as one.
-    private static func put(_ ids: [ID], _ side: String, of m: Tracking.Mark, on null: Clip, _ c: inout Comp, _ p: Project) {
+    ///   - hair: what is above the box and belongs to it, in parts of its height. A face ends at the forehead.
+    private static func put(_ ids: [ID], _ side: String, of m: Tracking.Mark, on null: Clip, hair: Double, _ c: inout Comp, _ p: Project) {
         var q = p
         _ = q.edit(c.id) { $0 = c }
         let all = ids.flatMap { id in [id] + c.clips.filter { $0.parent == id }.map(\.id) }, boxes = all.compactMap { id in c.clip(id).flatMap { k in Sizing.box(k, q, c, at: k.near(m.at)) } }
         guard let a = boxes.map(\.min.x).min(), let b = boxes.map(\.min.y).min(), let x = boxes.map(\.max.x).max(), let y = boxes.map(\.max.y).max() else { return }
         let gap = c.size.y * 0.015, half = Vec2((x - a + m.size.x) / 2 + gap, (y - b + m.size.y) / 2 + gap)
-        let to = m.middle + (["above": Vec2(0, -half.y), "below": Vec2(0, half.y), "left": Vec2(-half.x, 0), "right": Vec2(half.x, 0)][side] ?? .zero)
+        let to = m.middle + (["above": Vec2(0, -half.y - m.size.y * hair), "below": Vec2(0, half.y), "left": Vec2(-half.x, 0), "right": Vec2(half.x, 0)][side] ?? .zero)
         // From where they hang.
         let w = Geometry.world(null, Evaluator(project: q, comp: c), time: m.at).inverse, v = w * SIMD4(to.x - (a + x) / 2, to.y - (b + y) / 2, 0, 0), by = Vec2(v.x.tidy, v.y.tidy)
         for id in ids {

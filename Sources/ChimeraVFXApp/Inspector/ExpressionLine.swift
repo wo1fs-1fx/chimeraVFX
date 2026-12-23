@@ -105,8 +105,11 @@ extension Desk {
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let k = clip, let project = model.project else { return nil }
         var p = k.prop(r)
         p.expression = code
+        // What follows it sees what is being typed, too: a circle shows before it is used.
+        var tried = project
+        if k.stored(r)?.expression != code { tried.edit(model.comp.id) { c in if let i = c.index(k.id) { c.clips[i].store(r, p) } } }
         // One of its own, so that a half-typed expression leaves no errors behind.
-        let sound = model.mixer, e = Evaluator(project: project, comp: model.comp, sound: { sound.loudness(project, comp: $0, at: $1) }), key = k.key(r)
+        let sound = model.mixer, e = Evaluator(project: tried, comp: tried.comp(model.comp.id) ?? model.comp, sound: { sound.loudness(project, comp: $0, at: $1) }), key = k.key(r)
         let v = e.value(p, s, clip: k, at: model.localTime(k), key: key)
         if let m = e.errors[key] { return .failure(Trouble(text: Trouble.words(m))) }
         return .success(v)
@@ -191,7 +194,7 @@ extension Desk {
 extension Desk.Trouble {
     private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "speedAtTime", "key", "nearestKey", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "beats", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
-                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "velocity", "speed", "effect", "parent", "hasParent", "marker", "comp",
+                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "text", "timeRemap", "name", "active", "velocity", "speed", "effect", "parent", "hasParent", "marker", "comp",
                                 "toComp", "fromComp", "toWorld", "fromWorld", "lookAt", "loopOutDuration", "loopInDuration", "smooth", "temporalWiggle", "gaussRandom", "audioLevel", "normalize", "dot", "cross", "rgbToHsl", "hslToRgb", "hexToRgb", "timeToTimecode", "timeToCurrentFormat"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
 

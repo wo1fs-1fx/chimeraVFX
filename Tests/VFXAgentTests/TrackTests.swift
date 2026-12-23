@@ -126,6 +126,27 @@ import simd
         #expect(try b.clip("c2") == shut && b.clip("c3").parent != nil)
     }
 
+    /// Somebody who sees only single pictures can tell from the answer whether it was the right thing.
+    @Test func theAnswerSaysWhereItMustBe() throws {
+        let b = try bench(), r = b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "to": 1.9])
+        let words = r.message.components(separatedBy: "with “at” ").last ?? "", halves = words.components(separatedBy: "its middle should be at"), numbers = CharacterSet(charactersIn: "0123456789.-").inverted
+        func all(_ s: String) -> [Double] { s.components(separatedBy: numbers).compactMap(Double.init) }
+        let times = all(halves[0]), there = all(halves.last ?? "")
+        try #require(times.count == 3 && there.count == 6, "\(r.message)")
+        for (i, t) in times.enumerated() { #expect(abs(there[2 * i] - (160 + 90 * t) / 6.4) < 1 && abs(there[2 * i + 1] - 50) < 1, "\(r.message)") }
+        #expect(times[0] < 0.4 && times[2] > 1.5 && r.warnings.isEmpty, "\(r.warnings)")
+        b.ok(["op": "undo"])
+
+        // Beside it nothing moves.
+        let still = b.ok(["op": "track", "clip": "c2", "box": "70, 20, 82, 40", "at": 1, "to": 1.9])
+        #expect(still.warnings.contains { $0.contains("hardly moves") }, "\(still.message) \(still.warnings)")
+        b.ok(["op": "undo"])
+
+        // Inside a nested clip: which video it is, and that what goes along belongs there.
+        let group = try #require(b.ok(["op": "nest", "clips": "c2"]).data["clip"]?.text)
+        b.no(["op": "track", "clip": .string(group), "box": box(1), "at": 1], "nested composition", "c2 “moving”", "in there, too")
+    }
+
     @Test func whatIsMissingIsSaid() throws {
         let b = try bench()
         b.no(["op": "track", "clip": "c2", "box": box(1)], "“at” is missing", "render_frame")
@@ -136,7 +157,7 @@ import simd
             b.ok(["op": "undo"])
         }
         b.no(["op": "track", "clip": "c2", "at": 1], "left, top, right and bottom")
-        b.no(["op": "track", "clip": "c2", "at": 1, "follow": "the dog"], "face", "box")
+        b.no(["op": "track", "clip": "c2", "at": 1, "follow": "the ball"], "face", "box")
         b.no(["op": "track", "clip": "c2", "at": 1, "follow": "face"], "No face")
         b.no(["op": "track", "clip": "c3", "at": 1, "box": box(1)], "attach")
         b.no(["op": "track", "clip": "c2", "at": 1, "box": "10, 20"], "left, top, right and bottom")
@@ -149,5 +170,33 @@ import simd
             b.ok(["op": "undo"])
         }
         #expect(b.c.clips.count == 2)
+    }
+
+    /// "follow the skater" is this command, whatever it was asked for as. The names of the library stay what they are.
+    @Test func followingByAnotherName() throws {
+        for s in ["follow the skater", "tracks her face", "motion tracking", "object tracking", "stick to the dog", "Track"] { #expect(Track.isMeant(s), "\(s)") }
+        for s in ["tracking in", "bad tracking", "vhs tracking lines", "Follow Button", "stick", "attach", "audio track", "slow push in"] { #expect(!Track.isMeant(s), "\(s)") }
+        #expect(Track.subject("the two skaters") == "person" && Track.subject("his eyes") == "face" && Track.subject("the ball") == nil && Track.subject("a manual") == nil)
+        let b = try bench(), on: JSON = ["op": "add_text", "text": "Kim", "at": 0.5, "duration": 1]
+        // A new title is made all the same, and what is left to do is said in one call.
+        let r = b.ok(.object((on.object ?? [:]).merging(["motion": "follow the skater"]) { a, _ in a }))
+        #expect(r.warnings.contains { $0.contains("track {\"follow\": \"person\", \"attach\": \"\(r.clip)\"}") } && b.p.mainComp.clips.count == 3, "\(r.all)")
+        #expect(b.ok(["op": "set", "clip": "c3", "set": ["follow": "the skater", "opacity": 50]]).warnings.contains { $0.contains("track {") } && b.p.mainComp.clip("c3")?.props["opacity"]?.value == .number(50))
+        // On what is there it is done, as far as that goes: nobody is in this film.
+        for j in [["op": "apply_motion", "clip": "c3", "motion": "follow the skater"], ["op": "add_effect", "clip": "c3", "effect": "track person"], ["op": "set", "clip": "c3", "set": ["track": "person"]], ["op": "follow", "attach": "c3", "follow": "skater"]] as [JSON] { b.no(j, "No person or main thing was found in c2 “moving”") }
+        b.no(["op": "add_effect", "clip": "c2", "effect": "motion tracking"], "Say what to follow")
+        // A clip of that name is one to follow.
+        b.ok(["op": "set", "clip": "c2", "name": "Skater"])
+        b.ok(["op": "set", "clip": "c3", "set": ["follow": "skater"]])
+        #expect(b.p.mainComp.clip("c3")?.parent == "c2")
+        #expect(b.ok(["op": "list_effects", "query": "follow a person"]).message.hasPrefix("To make a title, a sticker or an effect follow what moves in a video: {\"op\": \"track\"") && !b.ok(["op": "list_effects", "query": "vhs tracking"]).message.contains("\"track\""))
+    }
+
+    /// Without a clip it is the video under what goes along, not the first one of all.
+    @Test func theVideoBelowIsMeant() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Self.film.path)]])
+        let film = try #require(b.p.mainComp.clips.last), t = b.ok(["op": "add_text", "text": "Kim", "at": .number(film.start + 0.5), "duration": 1])
+        b.no(["op": "track", "attach": .string(t.clip), "follow": "person"], "in \(film.id) “moving”")
     }
 }
