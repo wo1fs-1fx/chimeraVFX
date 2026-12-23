@@ -243,7 +243,8 @@ final class TrackReader {
     private var waiting: CMSampleBuffer?
     private var isDone = false
 
-    init(_ t: SoundTracks.Track, of asset: AVAsset, from first: Int) throws {
+    /// - Parameter count: how many samples (48 kHz) it is needed for, when not for all that follow.
+    init(_ t: SoundTracks.Track, of asset: AVAsset, from first: Int, count: Int? = nil) throws {
         shift = t.shift; next = first
         reader = try AVAssetReader(asset: asset)
         output = AVAssetReaderTrackOutput(track: t.track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
@@ -252,8 +253,8 @@ final class TrackReader {
         reader.add(output)
         // Decoders need a moment before they are exact, so it starts a little early: at a 25th of a second, which is a whole
         // number of samples at every usual rate.
-        let from = (Double(first) / 48_000 - 0.27) * 25
-        if from >= 1 { reader.timeRange = CMTimeRange(start: CMTime(value: CMTimeValue(from), timescale: 25), duration: .positiveInfinity) }
+        let from = max(0, (Double(first) / 48_000 - 0.27) * 25), to = count.map { CMTime(value: CMTimeValue((Double(first + $0) / 48_000 + 0.1) * 25) + 1, timescale: 25) }
+        if from >= 1 || to != nil { reader.timeRange = CMTimeRange(start: CMTime(value: CMTimeValue(from), timescale: 25), end: to ?? .positiveInfinity) }
         guard reader.startReading() else { throw reader.error ?? CommandError("This Mac can't decode the sound.") }
         // The rate comes from what is decoded: files can say half of it (HE-AAC).
         waiting = output.copyNextSampleBuffer()

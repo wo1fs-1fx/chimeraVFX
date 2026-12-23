@@ -64,9 +64,35 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
             usesImageIO.withLock { $0 = true }
             return arrived(job, picture)
         }
-        if isPassing(status) { return failed(job) }
+        if isPassing(status) {
+            guard file.table.longestGroup == 1 else { return failed(job) }
+            // (Not here: this is one of the session's own callbacks.)
+            return DispatchQueue.global(qos: .userInitiated).async { [self] in if works(beside: job.sample) { arrived(job, nil) } else { failed(job) } }
+        }
         if let image, file.hasAlpha { Alpha.multiply(image) }
         arrived(job, image)
+    }
+
+    /// Whether a new decoder takes another picture right now. Where each stands alone (ProRes), decoders also say that they broke down when it is the picture
+    /// that is damaged.
+    private func works(beside sample: Int) -> Bool {
+        let g = AVSampleBufferGenerator(asset: file.asset, timebase: nil)
+        return [-1, 1, -10, 10, -100, 100].contains { step in
+            let s = sample + step
+            guard file.table.stamps.indices.contains(s), let c = file.track.makeSampleCursorAtFirstSampleInDecodeOrder(), c.stepInDecodeOrder(byCount: Int64(s)) == Int64(s),
+                  let data = try? g.makeSampleBuffer(for: AVSampleBufferRequest(start: c)), let format = CMSampleBufferGetFormatDescription(data) else { return false }
+            var made: VTDecompressionSession?
+            VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: nil, outputCallback: nil, decompressionSessionOut: &made)
+            guard let made else { return false }
+            defer { VTDecompressionSessionInvalidate(made) }
+            // (Without a flag it only comes back when it is done.)
+            let isGood = OSAllocatedUnfairLock(initialState: false)
+            VTDecompressionSessionDecodeFrame(made, sampleBuffer: data, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
+                let good = status == noErr && image != nil
+                isGood.withLock { $0 = good }
+            }
+            return isGood.withLock { $0 }
+        }
     }
 
     /// Trouble with the decoder, not with what is decoded.

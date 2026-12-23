@@ -724,11 +724,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         repeat { ranges.append(c.currentSampleStorageRange) } while c.stepInDecodeOrder(byCount: 1) == 1
         let f = try FileHandle(forUpdating: stage.file("d.mov"))
         for i in [0, 10, 11] { try f.seek(toOffset: UInt64(ranges[i].offset)); f.write(Data(count: Int(ranges[i].length))) }
+        // Of a fourth one only the middle: there the decoder says that it broke down itself.
+        try f.seek(toOffset: UInt64(ranges[20].offset + ranges[20].length / 2)); f.write(Data(count: Int(ranges[20].length / 4)))
         try f.close()
-        let d = try stage.item(stage.file("d.mov"))
-        #expect(numbers(d, [0, 0.3, 10.0 / 30, 11.0 / 30, 0.4, 0]) == [1, 9, 9, 9, 12, 1])
+        let d = try stage.item(stage.file("d.mov")), began = CACurrentMediaTime()
+        #expect(numbers(d, [0, 0.3, 10.0 / 30, 11.0 / 30, 0.4, 20.0 / 30, 0.7, 0]) == [1, 9, 9, 9, 12, 19, 21, 1])
         // Looking through it doesn't end there either.
-        #expect(try read(d) == [1] + (1..<10) + [9, 9] + (12..<30))
+        var shown = Array(0..<30)
+        shown[0] = 1; shown[10] = 9; shown[11] = 9; shown[20] = 19
+        #expect(try read(d) == shown)
+        #expect(CACurrentMediaTime() - began < 20)
     }
 
     /// The numbers of the pictures that somebody gets who looks through a film.
@@ -750,11 +755,35 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
             left.withLock { $0 = times }
             #expect(try read(m, from: 0.4, to: 1) == Array(12..<30), "\(times)")
         }
+        // One that begins later than its file, and at once.
+        let late = try await stage.film("late.mov", codec, times: (15..<40).map { CMTime(value: $0, timescale: 30) }, first: 100), other = stage.file("late.mov")
+        MediaReading.breaks = { a, t in (a as? AVURLAsset)?.url == other && t > 0.4 && left.withLock { $0 -= 1; return $0 >= 0 } }
+        for times in [0, 1, 100] {
+            left.withLock { $0 = times }
+            // (The black before it may come too.)
+            #expect(try read(late).filter { $0 > 0 } == Array(100..<125), "\(times)")
+        }
+        MediaReading.breaks = { a, t in (a as? AVURLAsset)?.url == url && t > 0.5 && left.withLock { $0 -= 1; return $0 >= 0 } }
         // Who has seen enough stops it.
         var n = 0
         left.withLock { $0 = 100 }
         try MediaReading.pictures(m, project: "p", width: 64, height: 36) { b, _ in n += 1; return CVPixelBufferGetWidth(b) == 64 && n < 20 }
         #expect(n == 20)
+    }
+
+    /// Following and steadying ask for pictures by their number, from anywhere on. (Before a new group in HEVC some are made from the group before; macOS'
+    /// reader leaves those out when it begins with them.)
+    @Test func picturesByNumber() async throws {
+        let half = (15..<55).map { CMTime(value: $0, timescale: 30) }, slow = (0..<40).map { CMTime(value: $0, timescale: 5) }
+        for (name, codec, times) in [("a.mov", AVVideoCodecType.hevc, beat(40)), ("b.mov", .h264, beat(40)), ("c.mov", .h264, half), ("d.mov", .hevc, slow), ("e.mov", .proRes422, slow)] {
+            let m = try await stage.film(name, codec, times: times, group: 10, first: 100), film = try #require(footage(m)), file = try #require(film.file)
+            for a in 0..<40 {
+                let wanted = a..<min(40, a + 4)
+                var got: [Int] = [], seen: [Int] = []
+                try MediaReading.pictures(of: film, file, wanted, broken: { CommandError("\(String(describing: $0))") }) { b, n in got.append(n); seen.append(Stage.number(b) - 100); return true }
+                #expect(got == Array(wanted) && seen == got, "\(name) from \(a): \(got), \(seen)")
+            }
+        }
     }
 
     // MARK: Images

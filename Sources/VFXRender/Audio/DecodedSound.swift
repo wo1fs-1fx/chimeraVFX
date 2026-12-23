@@ -264,20 +264,40 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         do {
             let t = try tracks ?? SoundTracks(url)
             tracks = t
-            if readers?.at != c { readers = (try t.tracks.map { try TrackReader($0, of: t.asset, from: c * DecodedSound.chunk) }, c) }
-            let part = Stereo(DecodedSound.chunk)
-            for r in readers?.list ?? [] { try r.add(DecodedSound.chunk, to: part) }
-            readers?.at = c + 1
-            try finish(c, part)
+            try finish(c, try read(c, t))
+            failures = 0
         } catch {
             // A damaged place stays silent. What can't be read at all isn't tried forever.
-            readers = nil
             failures += 1
             gate.lock()
-            for i in failures < 6 ? c..<c + 1 : 0..<state.count where state[i] == DecodedSound.missing { state[i] = DecodedSound.lost; left -= 1 }
+            for i in failures < 30 ? c..<c + 1 : 0..<state.count where state[i] == DecodedSound.missing { state[i] = DecodedSound.lost; left -= 1 }
             gate.broadcast()
             gate.unlock()
         }
+    }
+
+    /// A chunk of all tracks together. The readers stay open behind it, as going on costs nothing.
+    private func read(_ c: Int, _ t: SoundTracks) throws -> Stereo {
+        let start = c * DecodedSound.chunk, part = Stereo(DecodedSound.chunk)
+        do {
+            if readers?.at != c { readers = (try t.tracks.map { try TrackReader($0, of: t.asset, from: start) }, c) }
+            for r in readers?.list ?? [] { try r.add(DecodedSound.chunk, to: part) }
+            readers?.at = c + 1
+        } catch {
+            // macOS reads ahead, and gives up many seconds before the place that is damaged or missing. Asked for a third of a second at a time, it gets close.
+            readers = nil
+            part.clear()
+            let n = DecodedSound.chunk / 8
+            var lost = 0
+            for k in 0..<8 {
+                let piece = Stereo(n)
+                do { for one in t.tracks { try TrackReader(one, of: t.asset, from: start + k * n, count: n).add(n, to: piece) } } catch { lost += 1; continue }
+                (part.l + k * n).copy(piece.l, n)
+                (part.r + k * n).copy(piece.r, n)
+            }
+            if lost == 8 { throw error }
+        }
+        return part
     }
 
     private func finish(_ c: Int, _ part: Stereo) throws {

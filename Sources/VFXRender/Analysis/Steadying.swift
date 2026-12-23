@@ -197,7 +197,9 @@ public final class Steadying: @unchecked Sendable {
                 let (i, s) = sent.removeFirst(), m = try finder.result(s)
                 if i >= first { out[i - first] = m.upright(turns: f.turns, mirrored: f.mirrored, wide: Double(wide) / Double(file.shownWidth)) }
             }
-            try Steadying.pictures(f, file, from: max(0, first - 1), to: end) { b, i in
+            try MediaReading.pictures(of: f, file, max(0, first - 1)..<end, broken: {
+                CommandError("“\(file.url.lastPathComponent)” can't be read to find out how the camera moved: \($0?.localizedDescription ?? "the file is damaged or of an unknown kind").")
+            }) { b, i in
                 goes = isNeeded(p)
                 if i > last { sent.append((i, try finder.send(b, width: wide, height: high))); last = i }
                 if sent.count > 5 { try take() }
@@ -211,24 +213,6 @@ public final class Steadying: @unchecked Sendable {
         let v = out.flatMap { [Float($0.x), Float($0.y), Float($0.turn), Float($0.grow), Float($0.trust)] }
         if let place { write(v, to: place) }
         return Steadying.moves(v)
-    }
-
-    /// Frames of a film in a row, as fast as they can be read, with their numbers. Apart from the player's decoders, so it doesn't disturb them.
-    /// `use` returns false to stop.
-    private static func pictures(_ film: Footage, _ f: VideoFile, from: Int, to: Int, _ use: (CVPixelBuffer, Int) throws -> Bool) throws {
-        let t = f.table, a = 0.3 / t.rate
-        // Of several for the same place the last one counts: where a film begins later than its file, a black one comes first.
-        var held: (picture: CVPixelBuffer, number: Int)?, goes = true
-        try MediaReading.frames(f.asset, f.track, nil, from: t.times[from] - a, to: t.times[to - 1] + a, film: { film }, broken: {
-            CommandError("“\(f.url.lastPathComponent)” can't be read to find out how the camera moved: \($0?.localizedDescription ?? "the file is damaged or of an unknown kind").")
-        }) { b, at in
-            let i = t.nearest(at)
-            guard i >= from, i < to else { return true }
-            if let h = held, h.number != i { goes = try use(h.picture, h.number) }
-            held = (b, i)
-            return goes
-        }
-        if goes, let h = held { _ = try use(h.picture, h.number) }
     }
 
     // MARK: Files

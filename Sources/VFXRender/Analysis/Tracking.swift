@@ -46,7 +46,7 @@ public enum Tracking {
                               progress: @escaping @Sendable (Double) -> Void = { _ in }, stop: @escaping @Sendable () -> Bool = { false }) throws -> Found {
         guard let c = p.comp(comp), let k = c.clip(id) else { throw CommandError("That clip isn't there any more.") }
         guard k.kind == .video, let m = p.item(k.media) else { throw CommandError("Only what moves in a video can be followed, and “\(k.name)” is \(k.kind == .comp ? "a group: open it, and follow there" : "none").") }
-        guard let u = Places.file(m, project: p.id), let file = VideoFile(u) else { throw CommandError("The file of “\(m.name)” can't be read, so nothing in it can be followed.") }
+        guard let footage = MediaReading.film(m, p.id), let file = footage.file else { throw CommandError("The file of “\(m.name)” can't be read, so nothing in it can be followed.") }
         let e = Evaluator(project: p, comp: c), first = c.rate.frame(at: max(k.start, from ?? k.start) + 1e-6), last = max(first, c.rate.frame(at: min(k.end, to ?? k.end) - c.frame / 2))
         let at = min(last, max(first, c.rate.frame(at: mark.at + 1e-6))), table = file.table
         /// The picture of the file that shows in a frame of the composition. Where new ones are made between two, also how far on the way to the next one it is.
@@ -69,7 +69,7 @@ public enum Tracking {
 
         let row: [(n: Int, part: Double)] = (first...last).map { look($0) }, numbers = row.map { $0.n }, n0 = row[at - first].n
         let low = numbers.min() ?? n0, high = row.map { $0.n + ($0.part > 0 ? 1 : 0) }.max() ?? n0
-        let film = Film(item: m, project: p.id, file: file, width: w, height: h), all = Double(max(1, high - low)), lock = NSLock()
+        let film = Film(item: m, footage: footage, file: file, width: w, height: h), all = Double(max(1, high - low)), lock = NSLock()
         var done = 0, ways: [Way?] = [nil, nil], failed: Error?
         // On and back at the same time.
         DispatchQueue.concurrentPerform(iterations: 2) { i in
@@ -162,7 +162,7 @@ public enum Tracking {
     private struct Way { var poses: [Int: Pose] = [:], covered: [ClosedRange<Int>] = [], why = Why.hidden, wasStopped = false }
 
     private struct Film {
-        let item: MediaItem, project: ID, file: VideoFile, width: Int, height: Int
+        let item: MediaItem, footage: Footage, file: VideoFile, width: Int, height: Int
         /// How long it may be hidden before it counts as gone.
         static let patience = 1.0
 
@@ -227,15 +227,9 @@ public enum Tracking {
 
         /// The pictures one after the other, on or back. Files can only be read forward, so on the way back they come a few dozen at a time.
         private func pictures(from n0: Int, to end: Int, _ use: (Int, CVPixelBuffer) throws -> Bool) throws {
-            let table = file.table, upright = file.turns % 2 == 0, w = upright ? width : height, h = upright ? height : width
+            let upright = file.turns % 2 == 0, size = (width: upright ? width : height, height: upright ? height : width)
             func read(_ a: Int, _ b: Int, _ use: (Int, CVPixelBuffer) throws -> Bool) throws {
-                var last = a - 1
-                try MediaReading.pictures(item, project: project, width: w, height: h, from: max(0, table.times[a] - 1e-3), to: table.times[b] + 1e-3) { p, t in
-                    let n = table.picture(at: t + 1e-4)
-                    guard n > last, n <= b else { return n <= b }
-                    last = n
-                    return try use(n, p)
-                }
+                try MediaReading.pictures(of: footage, file, a..<b + 1, size: size, broken: { MediaReading.broken(item, $0) }) { try use($1, $0) }
             }
             if end > n0 { return try read(n0, end, use) }
             var top = n0
