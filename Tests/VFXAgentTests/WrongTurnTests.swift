@@ -729,6 +729,21 @@ import VFXRender
         #expect(try b.comp.clip(r.clip)?.prop("fadeOut").value.number == 2 && b.comp.clip(r.clip)?.end == b.comp.duration, "\(r.all)")
     }
 
+    /// "The video should be 12 seconds long": what was too much was cut off everywhere, and the music stopped without its fade.
+    @Test func theFadeAfterTheEndWasCutOff() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "fadeOut": "2", "fadeIn": 1]).clip
+        func fades() throws -> [Double?] { let k = try b.comp.clip(song); return [k?.end, k?.prop("fadeIn").value.number, k?.prop("fadeOut").value.number] }
+        b.ok(["op": "delete_range", "project": "trip", "from": "0:07", "to": "end"])
+        #expect(try fades() == [7, 1, 2])
+        b.ok(["op": "delete_range", "project": "trip", "from": 0, "to": 1])
+        #expect(try fades() == [6, 1, 2])
+        // A piece out of the middle leaves both ends, and no fade at the cut.
+        b.ok(["op": "delete_range", "project": "trip", "from": 2, "to": 3])
+        #expect(try b.comp.clips.filter { $0.kind == .audio }.sorted { $0.start < $1.start }.map { [$0.prop("fadeIn").value.number, $0.prop("fadeOut").value.number] } == [[1, 0], [0, 2]])
+    }
+
     /// A video without sound was taken for the song, and the answer spoke of the fade of its sound.
     @Test func theFadeOfASilentVideo() throws {
         let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": .string(Material.street.path), "end": "end", "fadeOut": "2"])

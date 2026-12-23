@@ -369,8 +369,11 @@ public enum Timeline {
         var gone: Set<ID> = []
         for x in c.clips where x.lane == lane && x.start < b - e && x.end > a + e && !keep.contains(x.id) {
             guard let i = c.index(x.id), case let k = c.clips[i], k.end > a + e else { continue }
-            let left = k.start < a - e ? split(k, at: a, id: k.id, c)?.0 : nil
+            var left = k.start < a - e ? split(k, at: a, id: k.id, c)?.0 : nil
             var right = k.end > b + e ? split(k, at: b, id: k.id, c)?.1 : nil
+            // Whose end is cut off has a new one, and music that faded out there still does. The same goes for a start.
+            if right == nil, let d = k.props["fadeOut"] { left?.props["fadeOut"] = d }
+            if left == nil, let d = k.props["fadeIn"] { right?.props["fadeIn"] = d }
             if left != nil, let r = right { right = second(r, in: c) }
             c.clips.replaceSubrange(i...i, with: [left, right].compactMap { $0 })
             if left == nil, right == nil { gone.insert(k.id) }
