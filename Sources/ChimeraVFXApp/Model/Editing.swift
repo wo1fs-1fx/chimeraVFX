@@ -126,7 +126,7 @@ extension AppModel {
     /// ⌥P, ⌥R, ⌥T, ⌥A: a keyframe of one setting at the playhead for all selected clips. Where each of them has one there already, it goes.
     func toggleKeys(_ id: String) {
         let all = keyable(), list = all.filter { $0.spec(id) != nil }, there = hasKeys(id), near = tolerance
-        guard !list.isEmpty else { if !all.isEmpty { say("A sound has no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).") }; return }
+        guard !list.isEmpty else { if let k = all.first { say("\(all.count == 1 ? "“\(k.title)” has" : "These clips have") no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).") }; return }
         editComp(there ? "Remove Keyframe" : "Add Keyframe") { c in
             for k in list {
                 guard let i = c.index(k.id) else { continue }
@@ -607,8 +607,8 @@ extension AppModel {
             var q = k.prop("timeRemap")
             q.value = a; q.keys = [Keyframe(0, a), Keyframe(k.duration, b)]
             k.props["timeRemap"] = q
-            // Most ramps get slow somewhere, and are to look smooth there.
-            if moving { k.slowMotion = .opticalFlow }
+            // Most ramps get slow somewhere, and are to look smooth there. (What somebody chose stays.)
+            if moving, k.slowMotion == .repeatFrames { k.slowMotion = .opticalFlow }
         }
         timeline.opened.insert(id)
         timeline.curves = [PropRef(id, "timeRemap")]
