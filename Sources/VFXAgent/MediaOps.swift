@@ -89,6 +89,14 @@ enum Media {
         return out
     }
 
+    /// The project's own copy of a file that had to be converted, as long as that wasn't changed since.
+    private static func twin(_ path: String, _ f: Finder) -> String? {
+        func changed(_ u: URL) -> Date? { (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+        let u = URL(fileURLWithPath: path)
+        guard let own = f.copies(of: path).first.flatMap({ Places.file($0, project: f.project.id) }), let a = changed(u), let b = changed(own), a <= b, MediaProbe.needsConversion(u) else { return nil }
+        return own.path
+    }
+
     /// Copies that work, in the project's folder, in place of files macOS can't open.
     /// - Parameter made: gets those that are ready. When the program is stopped before they are in the project, they go away with it.
     private static func converted(_ paths: [String], _ call: Call, project: ID, _ made: inout [URL]) throws -> [String] {
@@ -269,6 +277,7 @@ enum Media {
                 throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             if !FileManager.default.fileExists(atPath: Tools.place(w).path), !w.contains("*"), case let m = f.copies(of: w), m.count == 1 { return m }
+            if !w.contains("*"), twin(Tools.place(w).path, f) != nil, let m = f.copies(of: w).first { return [m] }
             let found = try probe(try Tools.files([w]).files, call)
             return looks ? found : try kept(found, call)
         }
@@ -327,7 +336,9 @@ enum Media {
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
         var made: [URL] = []
         defer { for u in made { Exporter.note(u, isLoose: false) } }
-        var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id, &made) : found.files, call)
+        // (What was converted once needn't be again.)
+        let files = found.files.map { twin($0, f) ?? $0 }
+        var items = try probe(try call.flag("convert") ?? false ? converted(files, call, project: id, &made) : files, call)
         // What lies in the project's own folder goes wherever the project goes.
         for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }
         items = try kept(items, call)
@@ -440,18 +451,25 @@ enum Media {
             let e = try Energy(m, project: p.id)
             return CommandResult("\(Summary.line(m, uses: 1, gone: false)). It is sound, so there is no picture. How loud it is: \(e.text).", data: ["media": .string(m.id), "sections": e.json])
         }
-        if m.kind == .image || call.has("time") {
-            let t = call["time"].flatMap { TimeText.read($0, rate: FrameRate(m.fps), length: m.duration) } ?? 0
+        let rate = FrameRate(m.fps), moments = m.kind == .video ? call["time"].map { Finder.second($0, rate: rate, length: m.duration) == nil ? Read.several($0) : [$0] } ?? [] : []
+        if moments.count > 36 { call.warn("Only the first 36 of the \(moments.count) moments.") }
+        let asked = try moments.prefix(36).map { j -> Double in
+            guard let t = Finder.second(j, rate: rate, length: m.duration) else { throw CommandError("“time” is a time in the file, and \(Read.quoted(j)) isn't one. Use seconds (3.5), \"0:03.5\", \"12f\" for frames, \"50%\", \"start\", \"end\" or \"end-1\".") }
+            guard t > -1e-6 else { throw CommandError("“time” is before the start. For a moment before the end write \"end-\((-t).short)\".") }
             // (Often the video that is being made is meant, and not one of its files.)
-            if m.kind == .video, t > m.duration {
+            if t > m.duration {
                 let there = p.mainComp.clips.filter { $0.kind.isVisual && $0.enabled && $0.contains(t) }
                 throw CommandError("\(m.label) is only \(Show.time(m.duration)) long.\(there.isEmpty ? "" : " At \(Show.time(t)) of the timeline there is \(Finder.some(there, 4)): \(Show.call("render_frame", ["project": .string(p.id), "at": .number(t.tidy)])).")")
             }
+            return t
+        }
+        if m.kind == .image || asked.count == 1 {
+            let t = asked.first ?? 0
             let i = try tools.picture(of: m, project: p.id, at: min(t, max(0, m.duration - 0.01)), side: 960), w = words(Analysis.see(i), colors: true)
             return CommandResult("\(m.label)\(m.kind == .video ? " at \(Show.time(t))" : ""), \(m.width)×\(m.height).\(w.isEmpty ? "" : " It shows: \(w).")", data: ["media": .string(m.id)], picture: try Tools.encode(i))
         }
-        let n = try call.integer("count", 2...36) ?? 12, s = Tools.stage(m, project: p.id)
-        let times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }, columns = m.width >= m.height ? 4 : 6
+        let n = try asked.isEmpty ? call.integer("count", 2...36) ?? 12 : asked.count, s = Tools.stage(m, project: p.id)
+        let times = asked.isEmpty ? (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration } : asked, columns = m.width >= m.height ? 4 : 6
         let sheet = try Exporter.contactSheet(s, times: times, columns: min(columns, n), width: 1200, engine: tools.engine)
         var said = "", data: [String: JSON] = ["media": .string(m.id), "times": .array(times.map { .number(($0 * 100).rounded() / 100) })]
         if m.duration <= 180, let f = try? tools.footage(of: m, project: p.id) {
@@ -462,7 +480,7 @@ enum Media {
             let seen = [0.15, 0.5, 0.85].compactMap { k in (try? tools.picture(of: m, project: p.id, at: m.duration * k)).map { "\(Show.time(m.duration * k)) \(words(Analysis.see($0)))" } }
             said = "It shows: \(seen.joined(separator: "; ")).\nEvery shot of it, and its best moments: analyze_media with \"find\": \"content\"."
         }
-        return CommandResult("\(Summary.line(m, uses: 1, gone: false))\(m.fps > 0 ? ", so \(Int((m.duration * m.fps).rounded())) frames" : ""). The picture shows \(n) moments of it, from start to end, with their times in the file.\n\(said)", data: .object(data), picture: try Tools.encode(sheet))
+        return CommandResult("\(Summary.line(m, uses: 1, gone: false))\(m.fps > 0 ? ", so \(Int((m.duration * m.fps).rounded())) frames" : ""). The picture shows \(n) moments of it, \(asked.isEmpty ? "from start to end, " : "")with their times in the file.\n\(said)", data: .object(data), picture: try Tools.encode(sheet))
     }
 
     // MARK: Analysis
@@ -602,6 +620,8 @@ enum Media {
                 let used = items.filter { m in users.contains { $0.media == m.id } }, idle = items.filter { m in !used.contains { $0.id == m.id } }.map(\.id).joined(separator: ", ")
                 throw CommandError("\(Read.list(used.map(\.label))) \(used.count == 1 ? "is" : "are") used by \(Finder.some(users)). Delete those clips first, or send \"clips\": true to remove them too.\(idle.isEmpty ? "" : " To take out only what no clip uses: \(Show.call("remove_media", ["project": .string(p.id), "media": .string(idle)])).")")
             }
+            // (What is locked stays, and with it its file.)
+            for c in p.comps { if case let shut = c.clips.filter({ k in c.isLocked(k) && users.contains { $0.id == k.id } }), !shut.isEmpty { _ = try Finder(project: p, comp: c, open: call.open, call: call).unlocked(shut) } }
             for c in p.comps { Timeline.remove(Set(users.map(\.id)), comp: c.id, in: &p) }
             p.media.removeAll { ids.contains($0.id) }
             return ((items.map(\.label), users, old, p), "Remove \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) media items")")
@@ -621,8 +641,6 @@ enum Media {
             let old = p.media[i]
             guard old.kind == new.kind else { throw CommandError("\(old.label) is \(old.kind == .image ? "an image" : "\(old.kind.rawValue)"), and \(new.name) is \(new.kind.rawValue). It can only be swapped for the same kind of file.") }
             var m = old.playing(new)
-            // (What is locked stays, and with it its file.)
-            for c in p.comps { if case let shut = c.clips.filter({ k in c.isLocked(k) && users.contains { $0.id == k.id } }), !shut.isEmpty { _ = try Finder(project: p, comp: c, open: call.open, call: call).unlocked(shut) } }
             // (The number that a copy got behind its name is nobody's concern, and two of one name can't be told apart.)
             m.name = given.name == old.name || p.media.contains { $0.id != old.id && $0.path == new.path } ? old.name : new.name
             // (A file that is there again is a change, though the project says the same.)

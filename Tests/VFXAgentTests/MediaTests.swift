@@ -19,6 +19,11 @@ import VFXRender
         let one = b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": "50%"])
         #expect(one.message.contains("at 0:03.00") && one.message.contains("colors #"), "\(one.message)")
         b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": 20], "only 0:06.00 long")
+        // What can't be read isn't the start, and two moments are two pictures.
+        for (t, words) in [("end-1", "at 0:05.00"), ("00:00:02,500", "at 0:02.50"), ("2, end-1", "The picture shows 2 moments of it")] as [(JSON, String)] { #expect(b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": t]).message.contains(words), "\(t)") }
+        #expect(b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": [2, 5.5]]).data["times"] == [2, 5.5])
+        b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": "halfway"], "“halfway” isn't one")
+        b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": -1], "before the start", "\"end-1\"")
         let song = b.ok(["op": "look_at_media", "media": .string(Material.song.path)])
         #expect(song.picture == nil && song.message.contains("loud"))
     }
@@ -125,6 +130,16 @@ import VFXRender
         let own = b.folder.appendingPathComponent("own.srt")
         #expect(b.ok(["op": "export_video", "file": .string(own.path), "clip": "c6"]).message.contains("Wrote 1 caption "))
         #expect(try String(contentsOf: own, encoding: .utf8) == "1\n00:00:00,000 --> 00:00:02,000\nHello\n")
+        // In a group they are seen as well, from where it begins.
+        let c = try Bench.trip(), film = c.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, inside = b.folder.appendingPathComponent("group.srt")
+        let words = c.ok(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "One"], ["start": 3, "end": 4, "text": "Two"]]]).clips
+        let group = c.ok(["op": "group", "clip": .list(words), "name": "Words"]).clip
+        c.ok(["op": "move", "clip": .string(group), "to": 2])
+        for named in [nil, group] as [ID?] {
+            #expect(c.ok(["op": "export_video", "file": .string(inside.path), "clip": .str(named), "overwrite": true]).message.contains("Wrote 2 captions"))
+            #expect(try String(contentsOf: inside, encoding: .utf8) == "1\n00:00:02,000 --> 00:00:03,000\nOne\n\n2\n00:00:04,000 --> 00:00:05,000\nTwo\n")
+        }
+        c.no(["op": "export_video", "format": "srt", "clip": .string(film)], "no captions")
         // An address is a place like a path.
         let more = b.folder.appendingPathComponent("a trip.srt")
         #expect(b.ok(["op": "export_video", "file": .string(more.absoluteString)]).message.contains(more.path) && FileManager.default.fileExists(atPath: more.path))
@@ -309,6 +324,10 @@ import VFXRender
         b.no(["op": "import_media", "files": .list([mkv.path])], "“beach.mkv”", "\"convert\": true")
         let done = b.ok(["op": "import_media", "files": .list([mkv.path]), "convert": true, "describe": false]), m = try #require(try b.project.media.last)
         #expect(m.path == "asset:beach.mp4" && m.kind == .video && abs(m.duration - 1) < 0.25 && Places.file(m, project: b.id) != nil && done.warnings.contains { $0.contains("was converted") }, "\(m) \(done.warnings)")
+        // From then on its path means that copy: nothing is converted twice.
+        b.ok(["op": "add_clip", "media": .string(mkv.path)])
+        #expect(b.ok(["op": "look_at_media", "media": .string(mkv.path)]).message.hasPrefix(m.label) && b.ok(["op": "import_media", "files": .list([mkv.path]), "convert": true]).message.hasPrefix("Nothing new"))
+        #expect(try b.project.media.filter { $0.name.hasPrefix("beach") }.map(\.id) == [m.id] && b.comp.clips.map(\.media) == [m.id])
         // When a later one fails, the copy of the first doesn't stay behind.
         func own() throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: Places.assets(b.id).path)) }
         let broken = day.appendingPathComponent("broken.mkv"), before = try own()

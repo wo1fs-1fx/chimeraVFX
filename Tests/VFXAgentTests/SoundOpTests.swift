@@ -322,6 +322,36 @@ import VFXRender
         #expect(try starts() == [0.5])
     }
 
+    /// A group and a clip with a speed ramp are heard, only not listened to from outside: the call that works is said, and that it isn't silent.
+    @Test func whoTalksInAGroup() throws {
+        // Words at 0–1, 2–3 and so on. What lies beside it is only noise.
+        let b = try Bench.trip(), noise = try add(b, Material.beach, at: 0, lane: 0, duration: 6, spoken: false), voice = try add(b, Material.voice, at: 0, lane: -1, spoken: true), group = b.ok(["op": "group", "clip": .string(voice), "name": "Talk"]).clip
+        b.engine.pretend([.init(start: 0.5, end: 0.9, text: "Hello")])
+        for op in ["remove_silence", "add_captions"] {
+            let call = #"\#(op) {"project": "trip", "clip": "\#(voice)"}"#
+            b.no(["op": .string(op)], "The talk is inside the group \(group) “Talk”.", call)
+            b.no(["op": .string(op), "clip": .string(group)], "\(group) “Talk” is a group.", call)
+        }
+        // Beside others that can be listened to it isn't passed over in silence.
+        let both = b.ok(["op": "add_captions", "clip": .list([noise, group])])
+        #expect(both.clips.count == 1 && both.warnings.contains { $0.hasPrefix("\(group) “Talk” is a group.") }, "\(both.all)")
+        // The calls work: inside the group, where the times are its own.
+        b.ok(["op": "add_captions", "project": "trip", "clip": .string(voice)])
+        #expect(b.ok(["op": "remove_silence", "project": "trip", "clip": .string(voice)]).message.hasPrefix("Cut 4 pauses out"))
+        #expect(try b.project.comps.first { $0.id != "main" }?.clips.filter { $0.notes == "caption" }.map(\.start) == [0.5] && b.clip(noise).duration == 6)
+        // Music in a group: nobody talks.
+        let m = try Bench.trip(), song = try add(m, Material.song, at: 0, lane: -1, spoken: false)
+        m.ok(["op": "group", "clip": .string(song), "name": "Music"])
+        #expect(m.ok(["op": "remove_silence"]).message == "Nothing was cut: nobody talks in this video.")
+        m.no(["op": "add_captions"], "Nobody talks in this video")
+        // Where the speed changes no pause can be cut, but before that.
+        let v = try Bench.trip(), film = try add(v, Material.talk, at: 0, lane: 0, spoken: true)
+        v.ok(["op": "speed_ramp", "clip": .string(film), "points": [["at": 0, "speed": 1], ["at": 3, "speed": 2]]])
+        for j in [["op": "remove_silence"], ["op": "remove_silence", "clip": .string(film)], ["op": "add_captions"]] as [JSON] { v.no(j, "\(film) “talk” has a speed ramp.", #"set {"project": "trip", "clip": "\#(film)", "set": {"speed": 1}}"#, "That takes the ramp away.") }
+        v.ok(["op": "set", "clip": .string(film), "set": ["speed": 1]])
+        #expect(v.ok(["op": "remove_silence"]).message.hasPrefix("Cut "))
+    }
+
     /// The beats are found on the way, and stay with the song.
     @Test func cutsMoveToTheBeats() throws {
         let b = try Bench.trip()

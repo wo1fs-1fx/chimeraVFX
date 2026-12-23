@@ -432,9 +432,17 @@ enum Output {
     private static func subtitles(_ call: Call, _ f: Finder, _ path: String?, _ ending: String) throws -> CommandResult {
         let p = f.project, from = try f.moment("from") ?? 0, to = try f.moment("to") ?? .infinity
         var cues: [Captions.Cue] = []
-        let named = call.has("clip") ? Set(try f.clips().filter { $0.kind == .text }.map(\.id)) : nil
-        for k in f.comp.clips.filter({ (named?.contains($0.id) ?? ($0.notes == Structure.note)) && $0.kind == .text && $0.enabled && $0.end > from && $0.start < to }).sorted(by: { ($0.start, -$0.lane) < ($1.start, -$1.lane) }) {
-            let start = max(k.start, from) - from, text = k.prop("text").value.text
+        let named = call.has("clip") ? Set(try f.clips().map(\.id)) : nil
+        /// Those in a group are seen like the others, at its place on the timeline.
+        func said(_ c: Comp, _ named: Set<ID>?, _ deep: Int = 0) -> [(start: Double, end: Double, lane: Int, text: String)] {
+            c.clips.filter(\.enabled).flatMap { k -> [(start: Double, end: Double, lane: Int, text: String)] in
+                if k.kind == .text { return named?.contains(k.id) ?? (k.notes == Structure.note) ? [(k.start, k.end, k.lane, k.prop("text").value.text)] : [] }
+                guard named?.contains(k.id) ?? true, k.kind == .comp, deep < 9, !c.lane(k.lane).hidden, !k.reversed, !k.hasTimeCurve, let i = p.comp(k.comp) else { return [] }
+                return said(i, nil, deep + 1).map { (max(k.start, k.start + ($0.start - k.sourceIn) / k.speed), min(k.end, k.start + ($0.end - k.sourceIn) / k.speed), k.lane, $0.text) }.filter { $0.end > $0.start }
+            }
+        }
+        for k in said(f.comp, named).filter({ $0.end > from && $0.start < to }).sorted(by: { ($0.start, -$0.lane) < ($1.start, -$1.lane) }) {
+            let start = max(k.start, from) - from, text = k.text
             // Some designs show one caption with several texts.
             if let l = cues.last, abs(l.start - start) < 0.01 { if !l.text.contains(text) { cues[cues.count - 1].text += "\n" + text }; continue }
             cues.append(Captions.Cue(start: start, end: min(k.end, to) - from, text: text))

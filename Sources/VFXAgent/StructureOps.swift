@@ -183,7 +183,9 @@ enum Structure {
         let named = call.has("clip"), clips = try named ? f.editable() : f.comp.clips, all = Speech.voices(clips, p)
         // Nobody wants to read the words of the song under a voice, or what is heard behind it. When nobody speaks, a song is what is meant.
         let talk = named ? [] : Speech.speakers(all, in: f.comp, &p, call), list = talk.isEmpty ? all : talk, before = named ? 0 : 0.4
-        guard !list.isEmpty else { throw CommandError("\(named ? "\(Finder.some(clips)) can't be heard" : "Nothing on the timeline can be heard"), so there is nothing to write down. Or give the “captions” as a file or a list.") }
+        if named ? all.isEmpty : talk.isEmpty, let way = Speech.elsewhere(clips, in: f.comp, &p, call, named: named, "write down what is said") { throw CommandError("\(way) Or give the “captions” as a file or a list.") }
+        guard !list.isEmpty else { throw CommandError("\(!named && clips.contains { p.isHeard($0, in: f.comp) } ? "Nobody talks in this video" : named ? "\(Finder.some(clips)) can't be heard" : "Nothing on the timeline can be heard"), so there is nothing to write down. Or give the “captions” as a file or a list.") }
+        if named, let way = Speech.elsewhere(clips.filter { k in !all.contains { $0.id == k.id } }, in: f.comp, &p, call, named: true, "write down what is said") { call.warn(way) }
         let items = Dictionary(list.compactMap { k in p.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a }).values.sorted { $0.id < $1.id }
         var said: [ID: [Captions.Word]] = [:]
         for (i, m) in items.enumerated() {
@@ -348,8 +350,13 @@ enum Structure {
         let main = Timeline.lane(0, of: f.comp), usual = main.isEmpty ? f.comp.clips.filter { $0.kind == .audio } : main, done = named ? 0 : 0.4
         let talk = named ? [] : Speech.speakers(Speech.voices(f.comp.clips, before), in: f.comp, &known, call), clips = try named ? f.editable() : (talk.isEmpty ? usual : talk)
         var list = Speech.voices(clips, before)
+        let limit = try call.number("threshold")
+        if named || limit != nil ? list.isEmpty : talk.isEmpty, let way = Speech.elsewhere(named ? clips : f.comp.clips, in: f.comp, &known, call, named: named, "cut the pauses") { throw CommandError(way) }
+        // (A group with music in it, for example: it is heard, and there is nothing to listen to in it.)
+        if !named, list.isEmpty, case let all = Speech.voices(f.comp.clips, before), f.comp.clips.contains(where: { k in known.isHeard(k, in: f.comp) && !all.contains { $0.id == k.id } }) { return CommandResult("Nothing was cut: nobody talks in this video.", data: ["cuts": 0]) }
         guard !list.isEmpty else { throw CommandError(named ? "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no sound to listen to\(clips.contains(where: \.muted) ? " (muted)" : "")." : "There is no clip with sound on the main lane. Say which “clip” to listen to. \(f.roster())") }
-        let threshold = try call.number("threshold").map { -abs($0) }, minimum = try call.time("minimum", f) ?? 0.5, padding = try call.time("padding", f) ?? 0.12
+        if named, let way = Speech.elsewhere(clips.filter { k in !list.contains { $0.id == k.id } }, in: f.comp, &known, call, named: true, "cut the pauses") { call.warn(way) }
+        let threshold = limit.map { -abs($0) }, minimum = try call.time("minimum", f) ?? 0.5, padding = try call.time("padding", f) ?? 0.12
         let files = Dictionary(list.compactMap { k in before.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a }).values.sorted { $0.id < $1.id }
         var found: [ID: Speech.Pauses] = [:], notes: [String] = [], below: [String] = []
         for (i, m) in files.enumerated() {
