@@ -132,9 +132,15 @@ enum Settings {
         return l.count == 6 && stride(from: 0, to: 6, by: 2).allSatisfy { l[$0] == l[$0 + 1] }
     }
 
+    /// “+=20”: so much more than there is.
+    static func step(_ v: JSON) -> (sign: String, by: String)? {
+        guard let t = v.text, ["+=", "-="].contains(t.prefix(2)), case let by = String(t.dropFirst(2)), Read.number(.string(by)) != nil else { return nil }
+        return (String(t.prefix(2)), by)
+    }
+
     private static func fits(_ s: ParamSpec, _ v: JSON) -> Bool {
         switch s.kind {
-        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil || v.text.map { Read.isAmount($0, s) } ?? false
+        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil || step(v) != nil || v.text.map { Read.isAmount($0, s) } ?? false
         case .color: return isColor(v)
         case .toggle: return v.bool != nil
         case .choice: return s.coerce(.text(v.text ?? "")) != nil || v.double.flatMap { s.coerce(.number($0)) } != nil
@@ -289,6 +295,8 @@ enum Settings {
             note("“\(name)” counts from 0, where nothing changes: “\(w)” was read as \((top * part).short)\(s.unit.rawValue).")
             return .number(top * part)
         }
+        // (More of it is counted in the same measure.)
+        if s.id == "exposure", let more = step(v), let n = Read.number(value(.string(more.by), s, as: name, note: note)) { return .string("\(more.sign)\(n.value.short)") }
         guard let n = Read.number(v), n.value != 0 else { return v }
         if case .bool = v { return v }
         let a = abs(n.value), percent = n.unit == "%", isMore = v.text?.hasPrefix("+") ?? false

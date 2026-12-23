@@ -848,6 +848,27 @@ import VFXCore
         b.no(["op": "delete_clips", "clip": "c1, c2"], "different compositions")
     }
 
+    /// What is made for a clip in a group, or at a moment of one, goes into the group and is there at that time, whichever command makes it.
+    @Test func whatIsMadeForAClipInAGroupIsInThere() throws {
+        let b = try Bench.full(), g = b.ok(["op": "group", "clip": "c3, c5", "name": "Middle"]).clip, main = try b.comp.clips, inner = try #require(b.project.comps.last).id
+        let calls: [JSON] = [["op": "add_effect", "clip": "c5", "effect": "snow"], ["op": "add_generator", "clip": "c5", "generator": "snow"], ["op": "add_generator", "at": "start of c5", "duration": 4, "generator": "gradient"],
+                             ["op": "add_adjustment", "clip": "c5", "effect": "vhs"], ["op": "add_captions", "captions": [["start": "start of c5", "end": "end of c5", "text": "One"]]], ["op": "add_solid", "color": "red", "clip": "c5"],
+                             ["op": "add_clip", "media": "m2", "at": "start of c5", "duration": 4], ["op": "add_effect", "clip": "c5", "effect": "vhs", "start": 0.5, "end": 1.5], ["op": "style", "clip": "c5", "style": "snow"],
+                             ["op": "batch", "ops": [["op": "style", "clip": "c5", "style": "warm, snow"]]]]
+        for j in calls {
+            let r = b.ok(j), c = try #require(b.project.comp(inner)), k = try #require(c.clips.first { !["c3", "c5"].contains($0.id) }, "\(j.string()): \(r.all)"), isPart = j["start"] != nil
+            #expect(try b.comp.clips == main && c.clips.count == 3 && k.start == (isPart ? 4.5 : 4) && k.end == (isPart ? 5.5 : 8) && r.message.contains(k.id), "\(j.string()): \(r.all)")
+            #expect([.text, .audio].contains(k.kind) || j["color"] != nil || k.effects.count == 1, "\(j.string()): \(k)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(calls[0]).warnings.contains { $0.contains("lies over c5 “tower” in the group “Middle”.") })
+        // Behind the others the clip of the group is too short for it.
+        let r = b.ok(["op": "add_clip", "media": "m1", "after": "c5", "duration": 3])
+        #expect(try b.comp.clips == main && r.message.hasSuffix("“Middle” is 0:11.00 long.") && r.warnings.contains("\(g) “Middle” is still 8 s long, so \(r.clip) isn't seen yet. To make it longer: set {\"clip\": \"\(g)\", \"set\": {\"duration\": 11}}."), "\(r.all)")
+        b.ok(["op": "set", "clip": .string(g), "set": ["duration": 11]])
+        #expect(try b.clip(g).duration == 11)
+    }
+
     /// What follows a clip that stays outside can't do so in the group, and the other way round. It stays where it was, and follows what that one
     /// followed if it can. The file has no loose ends then.
     @Test func groupsLetGoOfTheRest() throws {

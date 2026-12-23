@@ -99,7 +99,7 @@ import VFXCore
             #expect(try point(b, "c1", "scale") == want, "\(value.string())")
         }
         // A sign for each side. (A list of numbers is how a mirrored picture is stored.)
-        for (value, want) in [("100%", Vec2(100, 100)), ("+20%, +20%", Vec2(120, 120)), (.array(["-20%", "-20%"]), Vec2(100, 100)), (.object(["x": "+10", "y": "+10"]), Vec2(110, 110)), ("+=10, +=10", Vec2(120, 120)), ("+10% -20%", Vec2(130, 100)), ("-100, 100", Vec2(-100, 100)), (.array([-50, -50]), Vec2(-50, -50))] as [(JSON, Vec2)] {
+        for (value, want) in [("100%, 100%", Vec2(100, 100)), ("+20%, +20%", Vec2(120, 120)), (.array(["-20%", "-20%"]), Vec2(100, 100)), (.object(["x": "+10", "y": "+10"]), Vec2(110, 110)), ("+=10, +=10", Vec2(120, 120)), ("+10% -20%", Vec2(130, 100)), ("-100, 100", Vec2(-100, 100)), (.array([-50, -50]), Vec2(-50, -50))] as [(JSON, Vec2)] {
             let r = b.ok(["op": "set", "clip": "c1", "scale": value])
             #expect(try point(b, "c1", "scale") == want, "\(value.string()): \(r.all)")
         }

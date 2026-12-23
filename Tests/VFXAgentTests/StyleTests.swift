@@ -47,6 +47,7 @@ struct StyleTests {
         for s in ["old VHS tape with strong tracking errors", "VHS with strong tracking", "vhs, strong tracking errors", "VHS, with really bad tracking problems"] { #expect(set(s) == ["tracking": 78], "\(s)") }
         #expect(set("make it look like an old VHS tape with strong tracking errors and write SALE on it", true) == ["tracking": 78])
         #expect(set("VHS without tracking errors and noise") == ["tracking": 0, "noise": 0] && set("CRT with less curve and no flicker") == ["curve": 18, "flicker": 0])
+        #expect(Style.read("VHS with 20% tracking and 30% noise").spare.isEmpty && Style.read("VHS with 20% banana").spare == ["20", "banana"])
         #expect(set("VHS with noise at 80%") == ["noise": 80] && set("VHS with 20% noise") == ["noise": 20] && set("VHS with bleeding colors") == ["bleed": 71])
         // How much of all of it. (Half of a shaken picture over one that isn't would show everything twice.)
         #expect(set("strong glow") == ["amount": 170] && set("soft glow") == ["amount": 40] && set("glow at 50%") == ["mix": 50] && set("glow 200%") == ["amount": 200])
@@ -116,6 +117,7 @@ struct StyleTests {
         b.no(["op": "style", "clip": "c1", "style": "top left"], #"set {"clip": "c1", "set": {"position": "top left", "scale": 40}}"#); b.no(["op": "style", "clip": "c1", "style": "center"], "c1 “beach” is in the middle already")
         // Beside a style only what was there before is meant.
         #expect(b.ok(["op": "style", "clip": "c1", "style": "crt, no other effects"]).all.contains(#"To take off what was there: remove_effect {"clip": "c1", "effect": ["e4", "e5"]}"#))
+        for words in ["remove all effects and make it crt", "crt without any other effects", "take the effects off and add crt"] { #expect(b.ok(["op": "style", "clip": "c1", "style": .string(words)]).all.contains(#"To take off what was there: remove_effect {"clip": "c1", "effect": ["e4", "e5"]}"#), "\(words)") }
         #expect(b.ok(["op": "style", "clip": "c2", "style": "noir, no look, no text"]).warnings.filter { $0.contains("look") }.isEmpty)
         // What “replace” takes off needs no call for that, and without anything new it takes nothing off that wasn't named.
         #expect(b.ok(["op": "style", "clip": "c1", "style": "crt, no other effects", "replace": true]).warnings.isEmpty)
@@ -197,6 +199,9 @@ struct StyleTests {
         #expect(try has() == [2, 50, 2.5])
         #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "contrast 20%"]).warnings == ["“contrast 20%” is no look, so “contrast” was set to 20."])
         #expect(try has() == [20, 50, 2.5])
+        // With a sign and % it is so much more than there is, as apply_look reads it.
+        #expect(style("contrast +10%, saturation -20%").message == "c1 “Solid”: contrast +10% → 10 more contrast; saturation -20% → 20 less saturation.")
+        #expect(try has() == [30, 30, 2.5])
         // “A little contrast” is some, and “little contrast” is less.
         #expect(["a little contrast", "a touch of warmth", "little contrast", "soft warmth"].map { Style.read($0).parts.first?.name } == ["more contrast", "warmer", "less contrast", "warmer"])
         #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "a little contrast"]).message.contains("Contrast (+"))
@@ -306,11 +311,18 @@ struct StyleTests {
     @Test func whatIsLeftOutGoes() throws {
         let b = try Bench.full()
         func types() throws -> [String] { try b.clip("c1").effects.map(\.type) }
+        func has(_ n: String) throws -> Bool { try b.clip("c1").effects.last { $0.type == ChimeraFX.effect }?.params["look"].map { ChimeraFX.amount(of: n, in: try JSON.parse($0.value.text)) != 0 } ?? false }
+        #expect(b.ok(["op": "style", "style": "no glow"]).message.hasPrefix("Nothing was changed: “no glow” only takes something away. "))
         #expect(try b.ok(["op": "style", "clip": "c1", "style": "vhs, no glow"]).message.contains("Taken off: Glow (e5).") && types() == ["vignette", "vhs"])
         #expect(b.ok(["op": "style", "clip": "c1", "style": "no glow"]).message.hasPrefix("Nothing was changed: c1 “beach” has no Glow."))
         // A look without a part of it, and a tape that is there without its noise: a second one over it would show the noise of the first.
         b.ok(["op": "style", "clip": "c1", "style": "noir without grain, vhs without noise"])
         #expect(try types().sorted() == [ChimeraFX.effect, "vhs", "vignette"].sorted() && b.clip("c1").effects.first { $0.type == "vhs" }?.params["noise"]?.value == .number(0))
+        // What the look brings itself goes out of the look, in the same breath and later.
+        #expect(try !has("grain") && has("vignette") && b.ok(["op": "style", "clip": "c1", "style": "noir without grain"]).message.hasPrefix("Nothing was changed: "))
+        let less = b.ok(["op": "style", "clip": "c3", "style": "warm, less glow"]), no = b.ok(["op": "style", "clip": "c3", "style": "no glow"])
+        #expect(less.message.contains("less glow → the look Honey Hour with glow 11%") && no.message.hasPrefix("c3 “sunset”: no glow → the look Honey Hour without glow."), "\(less.all) \(no.all)")
+        #expect(b.ok(["op": "style", "clip": "c3", "style": "no glow"]).message.hasPrefix("Nothing was changed: c3 “sunset” has no Glow."))
         b.ok(["op": "style", "clip": "c1", "style": "without vhs and vignette, not mirrored"])
         #expect(try types() == [ChimeraFX.effect] && b.clip("c1").prop("scale").value.point.x == 100)
         // What is a clip of its own and what moves stays, with the call that takes it out.
@@ -325,6 +337,10 @@ struct StyleTests {
         #expect(b.ok(["op": "style", "clip": "all", "style": "no letterbox"]).warnings.contains { $0.contains("“Cinema Bars” has no effect any more") && $0.contains("delete_clips {") })
         // What went for a style that takes the place of all others is told, too.
         #expect(try b.ok(["op": "style", "clip": "c1", "style": "crt", "replace": true]).message.contains("Taken off: “Hard Shadow” (") && types() == ["crt"])
+        // It goes only where something comes in its place.
+        for (k, e) in [("c1", "glow"), ("c4", "glow"), ("c6", "reverb")] as [(JSON, JSON)] { b.ok(["op": "add_effect", "clip": k, "effect": e]) }
+        let r2 = b.ok(["op": "style", "clip": "all", "style": "warm, no glow", "replace": true])
+        #expect(try types() == [ChimeraFX.effect] && !has("glow") && b.clip("c4").effects.isEmpty && b.clip("c6").effects.map(\.type) == ["reverb"] && !r2.message.contains("There was no"), "\(r2.all)")
     }
 
     @Test func moreAndLessAreMeantFromNow() throws {
@@ -450,7 +466,7 @@ struct StyleTests {
         #expect(b.ok(["op": "style", "style": "oil painting"]).message.contains("Oil Paint"))
         // How fast a video runs is said like a style as well.
         let was = try b.clip("c1").duration, slow = b.ok(["op": "style", "clip": "c1", "style": "slow motion"])
-        #expect(try slow.warnings.isEmpty && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05)
+        #expect(try slow.warnings.contains { $0.hasPrefix("Because of that others moved as well: c2 “beach” to 0:10.") } && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05, "\(slow.all)")
         // The lists say which preset is meant, and what one can see through.
         let leaves = b.ok(["op": "list_effects", "kind": "generators", "query": "autumn leaves"])
         #expect(leaves.data["results"]?.strings?.first == "petals" && leaves.data["presets"]?.strings?.first == "Autumn Leaves" && leaves.data["overlays"]?.strings?.contains("petals") == true && leaves.message.contains("“Autumn Leaves” fits"))
@@ -482,6 +498,11 @@ struct StyleTests {
         let less = style("less snow"), no = style("no snow")
         #expect(try snow().map(\.amount).sorted() == [33, 40] && less.all.contains(#"To unlock it: set {"clip": "\#(id)", "set": {"locked": false}}"#), "\(less.all)")
         #expect(no.all.contains(#""locked": false}}, then delete_clips {"clip": ""#) && two.allSatisfy { no.all.contains($0.id) }, "\(no.all)")
+        // Over a clip in a group it is in there, and named like any other.
+        b.ok(["op": "group", "clip": "c2, c3", "name": "Middle"])
+        let in3 = b.ok(["op": "style", "clip": "c3", "style": "rain, warm"]), rain = try #require(b.project.comps.last?.clips.first { $0.effects.first?.type == "rain" })
+        #expect(rain.start == 2 && rain.end == 4 && in3.message.hasSuffix(" and \(rain.id) “Rain”."), "\(in3.all)")
+        #expect(b.ok(["op": "style", "clip": "c3", "style": "rain"]).message.hasPrefix("Nothing was changed: c3 “Solid” has all of that already"))
     }
 
     /// A song has no picture for a tape. There the same word is a sound.
@@ -494,6 +515,24 @@ struct StyleTests {
         let now = try b.clip("c6").effects
         #expect(now.count == 1 && ["wow", "age", "hiss"].allSatisfy { now[0].params[$0]?.value.number ?? 100 < was[0].params[$0]?.value.number ?? 0 })
         #expect(try style("no vhs, echo").message.contains("Taken off: Tape Wobble (") && b.clip("c6").effects.map(\.type) == ["echo"])
+    }
+
+    /// A frame is for a whole picture: on a word its bars lay over the letters.
+    @Test func framesStayOffWords() throws {
+        let b = try Bench.full(), style: JSON = ["op": "style", "clip": "c3, c4", "style": "cinematic"], bare = ["tealOrange", "halation", "filmGrain"]
+        func types(_ k: String) throws -> [String] { try b.clip(k).effects.map(\.type) }
+        for j in [style, ["op": "apply_stack", "clip": "c3, c4", "stack": "Matinee"]] {
+            let r = b.ok(j)
+            #expect(try types("c4") == bare && types("c3") == bare + ["vignette", "cinemaBars"] && r.warnings.contains { $0.hasPrefix("Vignette and Cinema Bars aren't for c4 “") }, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Also when the picture has all of it already. Alone the words can have it.
+        b.ok(["op": "style", "clip": "c3", "style": "cinematic"])
+        #expect(try b.ok(style).warnings.contains { $0.hasPrefix("Vignette and Cinema Bars aren't for c4 “") } && types("c4") == bare)
+        let r = b.ok(["op": "style", "clip": "c3, c4", "style": "film strip"])
+        #expect(try types("c4") == bare && r.message.hasPrefix("c3 “sunset”: film strip → ") && r.warnings.contains { $0.hasPrefix("Film Strip is a frame for whole pictures, so c4 “") }, "\(r.all)")
+        b.ok(["op": "style", "clip": "c4", "style": "film strip"])
+        #expect(try types("c4") == bare + ["filmStrip"])
     }
 
     /// Several effects under one name came on top of themselves each time they were sent.

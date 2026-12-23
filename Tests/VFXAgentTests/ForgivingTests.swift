@@ -496,6 +496,10 @@ import VFXCore
         #expect(try now() == [["wear": 30, "noise": 80], ["amount": 70]])
         #expect(b.ok(["op": "set_effect", "clip": clip, "settings": ["glow": 20, "noise": 60]]).all.contains("These settings are not all of one effect"))
         #expect(try now() == [["wear": 30, "noise": 60], ["amount": 20]])
+        // The “delay” of an echo is its time, and the “room” of a reverb its size.
+        let s = b.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip
+        for (e, v) in [("echo", ["delay": 0.4, "amount": 60]), ("reverb", ["reverb": 40, "room": 80])] as [(JSON, JSON)] { b.ok(["op": "add_effect", "clip": .string(s), "effect": e, "settings": v]) }
+        #expect(try b.clip(s).effects.map { $0.params.mapValues(\.value.number) } == [["time": 0.4, "amount": 60], ["amount": 40, "size": 80]])
         // Each with its own beside it, as add_effect takes them.
         b.ok(["op": "set_effect", "clip": clip, "effects": [["effect": "vhs", "settings": ["noise": 10]], ["type": "glow", "radius": 30]]])
         #expect(try now() == [["wear": 30, "noise": 10], ["amount": 20, "radius": 30]])
