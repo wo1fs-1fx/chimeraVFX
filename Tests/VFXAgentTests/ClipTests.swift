@@ -286,6 +286,10 @@ import VFXCore
             #expect(k.effects.first { $0.type != "typewriter" }?.type == type && r.warnings.filter { $0.contains("“effect”") } == [said].compactMap { $0 } && (type != nil || r.message.contains("It arrives with ")), "\(r.all) \(k.effects)")
             b.ok(["op": "undo"])
         }
+        // (With how much of it, too.)
+        for call: JSON in [["op": "add_shape", "shape": "star", "effect": "strong glow"], ["op": "add_text", "text": "Yo", "at": 8, "motion": "strong glow, fade in"]] {
+            #expect(try b.clip(b.ok(call).clip).effects.map { $0.params["amount"]?.value.number } == [150])
+        }
         // A new clip takes one as well, and a song goes without it.
         let file = JSON.string(Material.beach.path)
         for call: JSON in [["op": "add_clip", "media": file, "look": "Teal Punch"], ["op": "add_clip", "media": file, "effect": "Teal Punch"], ["op": "add_clip", "media": [file, .string(Material.song.path)], "look": "Teal Punch"]] {

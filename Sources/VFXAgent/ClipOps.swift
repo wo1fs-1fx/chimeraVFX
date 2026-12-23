@@ -392,7 +392,12 @@ public enum Adding {
     static func effect(_ motion: String, _ call: Call) -> (place: Words.Place, wanted: Effects.Wanted)? {
         let w = Effects.written(motion)
         guard !Track.isMeant(motion), SlowMotionWords.names[Easing.key(motion)] == nil, Easing.key(motion) != "slow" || !call.has("speed") else { return nil }
-        do { _ = try Motion.preset(w.name); return nil } catch { return (error as? Elsewhere).flatMap { ["add_effect", "apply_look"].contains($0.place.command) ? ($0.place, w) : nil } }
+        do { _ = try Motion.preset(w.name); return nil } catch {
+            if let e = error as? Elsewhere { return ["add_effect", "apply_look"].contains(e.place.command) ? (e.place, w) : nil }
+            // “Strong glow” is a glow, too.
+            let p = Effects.parted(w.name, w.preset, [.filter, .audio], call)
+            return p.name == w.name ? nil : Words.place(p.name, except: "apply_motion").flatMap { $0.command == "add_effect" ? ($0, Effects.Wanted(name: p.name, settings: w.settings, preset: p.preset)) : nil }
+        }
     }
 
     /// The effects and movements for a new clip. What is called an effect and is a movement is one, and the other way round. `theirs` are the settings beside
@@ -400,7 +405,10 @@ public enum Adding {
     private static func extras(_ more: [(name: String, value: JSON)], _ ids: [ID], _ call: Call, _ comp: ID, _ p: Project) throws -> (effects: [Effects.Wanted], moves: [String], theirs: Set<String>) {
         var list: [Effects.Wanted] = [], moves: [String] = [], more = more
         let look = call.op.arg("effect") == nil || seen(ids, comp, p).isEmpty ? nil : more.firstIndex { ["look", "grade", "colorgrade", "lut"].contains(Easing.key($0.name)) }.map { more.remove(at: $0) }
-        for w in call.op.arg("effect") != nil ? try Effects.wanted(call) : [] {
+        for asked in call.op.arg("effect") != nil ? try Effects.wanted(call) : [] {
+            var w = asked
+            // (“Fade in 1s”: a movement, and how long it takes.)
+            if case let t = MotionWords.timed(w.name), t.count == 1, let long = t[0].long, (try? Motion.preset(t[0].name)) != nil { w = Effects.Wanted(name: t[0].name, settings: w.settings, preset: w.preset); call.pace[Easing.key(w.name)] = long }
             if w.settings.isEmpty, w.preset == nil, call.op.arg("motion") != nil {
                 do { _ = try Effects.def(w.name, [.filter, .audio], "effect", over: p.comp(comp)?.clip(ids[0])) } catch {
                     // (What comes with a call for this clip is that, and no movement: “flip” mirrors the picture.)

@@ -1,7 +1,7 @@
 // Tries the checks of tasks.mjs on edits of which it is known whether they are right. No model takes part: an edit is a list of calls that are made
 // for real, and then the checks have to say the same as is written here.
 //
-//   node --test scripts/tool-calls/tasks.test.mjs                                (Node 18 or newer, about a minute)
+//   node --test scripts/tool-calls/tasks.test.mjs                                (Node 18 or newer, one to three minutes)
 //   ONLY=trailer node --test scripts/tool-calls/tasks.test.mjs                   only edits with this in their name
 //   TELL=1 node --test --test-reporter=spec scripts/tool-calls/tasks.test.mjs    with what every check found
 //   CHIMERAVFX_TOOL=/path/to/chimeravfx node --test scripts/tool-calls/tasks.test.mjs

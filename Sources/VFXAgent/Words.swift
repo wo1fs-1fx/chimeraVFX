@@ -16,6 +16,7 @@ enum Words {
         colorAdjust.temperature: temperature, color temperature, warmth
         colorAdjust.temperature=30: warm, warmer, warm tone, warm filter, warming, summer, sunny, autumn
         colorAdjust.temperature=-30: cool, cooler, cold, colder, cool tone, cooling, winter, wintry, icy
+        colorAdjust Punchy: punchy
         colorWheels: wheels, three way, lift gamma gain, color balance
         levels: levels adjust
         levels.middle: gamma, gamma correction
@@ -565,7 +566,7 @@ enum Words {
 
     private static let looksByWord = read(looks)
     /// These can be said of a movement or an effect, too.
-    private static let looksAskedFor = ["spring": "Clear Morning", "dramatic": "Teal Punch", "cute": "Blush", "ethereal": "Cloud Nine", "evening": "Honey Hour", "sunrise": "Honey Hour", "cozy": "Honey Hour", "cosy": "Honey Hour", "candlelight": "Candle Room"]
+    private static let looksAskedFor = ["spring": "Clear Morning", "dramatic": "Teal Punch", "cute": "Blush", "ethereal": "Cloud Nine", "dreamy": "Cloud Nine", "evening": "Honey Hour", "sunrise": "Honey Hour", "cozy": "Honey Hour", "cosy": "Honey Hour", "candlelight": "Candle Room"]
 
     /// The look that is usually meant by a word like "cinematic". One that is really called that goes first, and the user's own before ours.
     /// - Parameter asked: Somebody wants a look, and not an effect that this may be, too.

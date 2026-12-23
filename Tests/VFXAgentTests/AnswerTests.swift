@@ -181,6 +181,33 @@ import VFXRender
         #expect(try b.clip("c2").effects[0].params.compactMapValues { $0.value.number } == ["contrast": -5, "temperature": 27.5])
     }
 
+    /// An amount beside “contrast” is about the contrast that is there: not about all of the tool, and what else is set in it stays.
+    @Test func howMuchOfOneSettingOfATool() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "colorAdjust", "settings": ["contrast": 40, "temperature": 20]])
+        func now() -> [String: Double] { b.k("c1").effects[0].params.compactMapValues { $0.value.number } }
+        for (e, more, want) in [("contrast", ["settings": ["amount": 60]], ["contrast": 60, "temperature": 20]), ("contrast", ["preset": "strong"], ["contrast": 70, "temperature": 20]), ("contrast", ["preset": "less"], ["contrast": 5, "temperature": 20]),
+                                ("saturation", ["settings": ["strength": "strong"]], ["contrast": 40, "saturation": 70, "temperature": 20]), ("brightness", ["settings": ["amount": 60]], ["contrast": 40, "exposure": 1.2, "temperature": 20]),
+                                ("cool", ["settings": ["amount": 40]], ["contrast": 40, "temperature": -40]), ("cool", ["preset": "strong"], ["contrast": 40, "temperature": -70]), ("cool", ["preset": "more"], ["contrast": 40, "temperature": -15]), ("cool", ["settings": ["temperature": 40]], ["contrast": 40, "temperature": 40]),
+                                // “None” is this one as it came. Beside something to change it is no preset, and by the tool's own name it is all of it.
+                                ("contrast", ["preset": "none"], ["temperature": 20]), ("colorAdjust", ["preset": "none", "settings": ["contrast": 30]], ["contrast": 30, "temperature": 20]), ("colorAdjust", ["settings": ["amount": 60]], ["contrast": 40, "mix": 60, "temperature": 20]), ("colorAdjust", ["preset": "none"], [:])] as [(String, [String: JSON], [String: Double])] {
+            let r = b.ok(.object(more.merging(["op": "set_effect", "clip": "c1", "effect": .string(e)]) { $1 }))
+            #expect(now() == want, "\(e) \(more): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // The same for a movement, with both ends as that setting counts.
+        for (op, clip) in [("set_effect", "c1"), ("add_effect", "c2")] { for (e, id, to) in [("contrast", "contrast", 50), ("brightness", "exposure", 1), ("cool", "temperature", -50)] as [(String, String, Double)] { for s in [["amount": ["from": 0, "to": 50]], ["from": 0, "to": 50]] as [JSON] {
+            let r = b.ok(["op": .string(op), "clip": .string(clip), "effect": .string(e), "settings": s])
+            #expect(b.k(clip).effects[0].params[id]?.keys.map(\.v) == [.number(0), .number(to)] && b.k(clip).effects[0].params["mix"] == nil, "\(op) \(e): \(r.all)")
+            b.ok(["op": "undo"])
+        } } }
+        for (w, t) in [("strong", -70), ("a little", -20), ("more", -65)] as [(String, Double)] {
+            let r = b.ok(["op": "add_effect", "clip": "c2", "effect": "cool", "preset": .string(w)])
+            #expect(b.k("c2").effects[0].params["temperature"]?.value.number == t, "\(w): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+    }
+
     /// “Bass” and “treble” are the lows and the highs of the equalizer, which changes nothing by itself either.
     @Test func howMuchBass() throws {
         let b = try Bench.full()

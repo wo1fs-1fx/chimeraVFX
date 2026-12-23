@@ -242,8 +242,26 @@ import VFXRender
         let f = try Bench.full()
         f.no(["op": "add_effect", "clip": "c2", "effect": "freeze frame"], #"freeze_frame {"clip": "c2", "at": 7, "duration": 1.5}"#)
         for (n, words) in [("background", #"set {"clip": "c6", "volume": 25}"#), ("photo", #""lane": 1"#), ("flip", "There is no sound effect “flip”. There are: voiceIsolation"), ("screen", "There is no sound effect “screen”")] { f.no(["op": "add_effect", "clip": "c6", "effect": .string(n)], words) }
+        // It is for all the clips that were named, and not for one that isn't there because of that.
+        b.no(["op": "add_effect", "clip": "c2, c3", "effect": "flip"], #"set {"clip": "c2, c3", "flip": "horizontal"}"#)
+        b.no(["op": "add_adjustment", "effect": "screen"], #"set {"clip": "<the clip>", "blend": "screen"}"#)
         // Something that only has to do with the word says so.
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "camera"]).warnings.first?.hasPrefix("There is no effect called “camera”, so “") ?? false)
+    }
+
+    /// A new clip with the effect “none” comes without one. On a clip that is there nothing goes by a guess, and what a generator shows is no effect to take off.
+    @Test func noEffectIsNone() throws {
+        let b = try Bench.colors(), file = JSON.string(Material.beach.path)
+        for call: JSON in [["op": "add_clip", "media": file, "effect": "none"], ["op": "add_text", "text": "Hi", "effects": ["None"]], ["op": "add_shape", "shape": "star", "effect": "none"], ["op": "add_adjustment", "effect": "none"]] {
+            #expect(try b.clip(b.ok(call).clip).effects.isEmpty)
+        }
+        let sky = b.ok(["op": "add_generator", "generator": "starfield", "at": 0, "duration": 1]).clip
+        b.no(["op": "add_effect", "clip": "c2, c3", "effect": "none"], "“none” is no effect, and none of these clips has one to take off.")
+        b.no(["op": "set_effect", "clip": .string(sky), "effect": "none"], "“Starfield” has none to take off.")
+        let glow = JSON.string(b.ok(["op": "add_effect", "clip": .string(sky), "effect": "glow"]).data["effect"]?.text ?? ""); b.ok(["op": "add_effect", "clip": "c2", "effect": "vignette"])
+        b.no(["op": "add_effect", "clip": "c2, c3", "effect": "no effect"], #": remove_effect {"clip": "c2", "effect": "all"}."#)
+        b.no(["op": "set_effect", "clip": .string(sky), "effect": "none"], "remove_effect {\"clip\": \"\(sky)\", \"effect\": \(glow.string())}.")
+        #expect(b.k("c2").effects.count == 1)
     }
 
     /// “Night vision look” is Night Vision and no color grade for the night. A “cinematic look” is one.
@@ -294,7 +312,7 @@ import VFXRender
     @Test func aLookIsNeverTheOppositeOfAWord() throws {
         let b = try Bench.colors()
         for (words, name) in [("warm and moody", "Candle Room"), ("cold and dark", "Midnight Blue"), ("bright and cold", "Glacier"), ("cinematic cold blue", "Long Take"), ("film, cold", "North Light"), ("desaturated", "After the Rain"), ("muted earth tones", "Terracotta"),
-                              ("warm vintage film", "Attic Reel"), ("evening", "Honey Hour"), ("spring", "Clear Morning"), ("orange teal", "Teal Punch")] {
+                              ("warm vintage film", "Attic Reel"), ("evening", "Honey Hour"), ("spring", "Clear Morning"), ("soft, dreamy", "Cloud Nine"), ("soft and dreamy", "Cloud Nine"), ("orange teal", "Teal Punch")] {
             let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(words)])
             #expect(b.k("c1").effects.compactMap(Show.look) == [name], "\(words): \(r.all)")
         }
