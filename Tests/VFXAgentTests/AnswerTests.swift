@@ -69,6 +69,23 @@ import VFXRender
         #expect(odd.warnings.contains { $0.contains("so none is on. It has: ") && $0.contains("Tracking Trouble") }, "\(odd.all)")
     }
 
+    /// How much of it is about its main setting, and for one that is there it is more or less than now.
+    @Test func wordsForHowMuch() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "glow", "preset": "just a little"])
+        func now(_ s: String) throws -> Double { try b.clip("c1").effects[0].params[s]?.value.number ?? 100 }
+        #expect(try now("amount") == 60)
+        for (word, amount) in [("stronger", 90), ("a bit less", 72), ("very strong", 180), ("much weaker", 90), ("more subtle", 60)] as [(String, Double)] {
+            let r = b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": .string(word)]), got = try now("amount")
+            #expect(got == amount && r.warnings.contains { $0.contains("“\(word)” was read as") }, "\(word): \(got), \(r.all)")
+        }
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["amount": "stronger"]])
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "large radius"])
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "purple"])
+        #expect(try now("amount") == 90 && now("radius") == 66 && b.clip("c1").effects[0].params["tint"]?.value.color == Read.color("purple"))
+        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "Blue Moon"], "Presets: ")
+    }
+
     /// The name of our look tool as the name of an effect or of a look, and the name of an effect as a look with values of its own.
     @Test func looksAndEffectsMixedUp() throws {
         let b = try Bench.colors()
