@@ -696,6 +696,9 @@ import VFXRender
     @Test func filesAreWhereTheAnswerSays() throws {
         let b = try Bench.colors(), folder = b.folder.appendingPathComponent("keep"), notes = folder.appendingPathComponent("notes.txt")
         #expect(b.ok(["op": "render_frame", "at": "50%", "file": true, "width": 64]).message.contains("/trip-5s"))
+        // In a folder every moment is a file of its own.
+        for (at, name) in [(1, "trip-1s.png"), (2.5, "trip-2.5s.png"), ("1, 2.5", "trip-1s-2.5s.png")] as [(JSON, String)] { #expect(b.ok(["op": "render_frame", "at": at, "file": .string(b.folder.path + "/stills/"), "width": 64]).message.contains("/stills/\(name).")) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: b.folder.path + "/stills").count == 3)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)
