@@ -371,7 +371,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 | `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), value + pathAngle(), 100 + audio() * 40, thisComp.layer("Card").effect("Controls")("Slider"). All words: guide with topic expressions |
 | `bake_expression` | `clip`, `property?` | Turns expressions into keyframes that do the same, to change them one by one or to make the movement independent of what it read |
 | `list_easings` |  | The named curves between keyframes, and what they feel like |
-| `track` | `clip?`, `box?`, `point?`, `follow?`, `at?`, `attach?`, `place?`, `effect?`, `scale?`, `rotation?`, `from?`, `to?`, `null?` | Makes titles, stickers or an effect stick to something that moves in a video |
+| `track` | `clip?`, `box?`, `point?`, `follow?`, `at?`, `attach?`, `place?`, `effect?`, `scale?`, `rotation?`, `from?`, `to?`, `null?` | Makes titles, stickers or an effect follow a face, a person or a thing in a video |
 
 ### Effects and looks
 

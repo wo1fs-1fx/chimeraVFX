@@ -83,6 +83,20 @@ enum Edits {
     /// Where the pictures on the main lane end.
     static func pictureEnd(_ c: Comp) -> Double { Timeline.lane(0, of: c).last?.end ?? 0 }
 
+    /// Puts pictures that lie over the main lane under the words and shapes of that time, which they would hide: where there is no room below
+    /// those, they go one lane up. Other pictures and grades keep their place below. Returns what is in front of them now.
+    static func slideUnder(_ ids: [ID], from lane: Int, _ comp: ID, in p: inout Project) -> [Clip] {
+        guard let c = p.comp(comp), case let row = ids.compactMap({ c.clip($0) }), let high = row.map(\.lane).max(), row.allSatisfy({ $0.lane > 0 }) else { return [] }
+        let e = c.frame / 2, there = c.clips.filter { o in !ids.contains(o.id) && o.enabled && o.lane >= lane && o.lane < high && row.contains { o.start < $0.end - e && o.end > $0.start + e } }
+        let low = max(1, lane, (there.filter { ![.text, .shape, .null].contains($0.kind) && !Output.isClear($0) }.map(\.lane).max() ?? 0) + 1), front = there.filter { $0.lane >= low && $0.kind != .null }
+        guard !front.isEmpty else { return [] }
+        p.edit(comp) { c in
+            if !Timeline.isOpen(low, in: c) || !row.allSatisfy({ Timeline.isFree(low, $0.start, $0.end, in: c, except: Set(ids)) }) { Timeline.openLane(low, in: &c) }
+            for id in ids { if let i = c.index(id) { c.clips[i].lane = low } }
+        }
+        return front
+    }
+
     /// A lane no clip uses, above everything.
     static func top(_ c: Comp) -> Int { max(0, c.clips.map(\.lane).max() ?? 0) + 1 }
 

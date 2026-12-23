@@ -237,6 +237,21 @@ import Testing
         p.comps[0] = c
     }
 
+    /// A lane between others takes the names and switches of those above it along.
+    @Test func roomBetweenLanes() {
+        var c = project().comps[0]
+        c.clips.append(Clip(id: "s1", kind: .shape, name: "Box", lane: 2, start: 0, duration: 2))
+        c.lanes = [0: Lane(locked: true), 1: Lane(name: "Words"), 2: Lane(name: "Boxes", hidden: true)]
+        let before = c
+        Timeline.openLane(2, in: &c)
+        #expect(c.clip("s1")!.lane == 3 && c.lanes == [0: Lane(locked: true), 1: Lane(name: "Words"), 3: Lane(name: "Boxes", hidden: true)])
+        #expect(c.clips.filter { $0.id != "s1" }.map(\.lane) == before.clips.filter { $0.id != "s1" }.map(\.lane))
+        // The main lane is always there.
+        c = before
+        Timeline.openLane(0, in: &c)
+        #expect(c == before)
+    }
+
     @Test func overwriteCutsWhatIsUnderneath() {
         var p = project(magnetic: false)
         var c = p.comps[0]

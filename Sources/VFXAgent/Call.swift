@@ -51,8 +51,8 @@ final class Call {
                 if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
                 continue
             }
-            // Many models fill in every argument, empty where they have nothing to say.
-            if v == .string(""), !["text", "expression", "notes"].contains(a.name) { continue }
+            // Many models fill in every argument, empty where they have nothing to say, or with what its description says about that.
+            if v == .string("") || a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { continue }
             try take(a, k, v)
         }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
