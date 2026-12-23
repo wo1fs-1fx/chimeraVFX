@@ -275,7 +275,7 @@ public enum Effects {
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
         let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d, new: !settings.isEmpty, note: call.warn) }
         // (How it comes anyway is no choice: who writes "default" hears which ones there are.)
-        if let p = wanted, !p.values.isEmpty { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
+        if let p = wanted, !p.values.isEmpty || p.name != "Default" { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
         for k in ["enabled", "on"] where d.param(k) == nil { if let b = take(k)?.bool { e.enabled = b } }
         let about = Words.about(name, d)
         // Forty of "cool" is forty to the cool side.
@@ -499,7 +499,9 @@ public enum Effects {
     private static func own(_ name: String?, _ settings: [String: JSON], _ call: Call) throws -> Detour? {
         var p = try call.project()
         let f = try call.finder(p), clips = try f.editable(), k = Easing.key(name ?? ""), s = Setter(call: call, comp: f.comp.id)
-        guard ["", "all", "any", "none", "clip", "clips", "everything", "effect", "effects"].contains(k) || Finder.isKind(k), clips.allSatisfy(\.effects.isEmpty) else { return nil }
+        let effects = clips.flatMap(\.effects)
+        guard ["", "all", "any", "none", "clip", "clips", "everything", "effect", "effects"].contains(k) || Finder.isKind(k), !k.isEmpty || effects.isEmpty,
+              !effects.contains(where: { e in settings.keys.contains { EffectRegistry.shared[e.type]?.param($0) != nil } }) else { return nil }
         // (Tried on a copy: whatever set takes for one of them is a property.)
         for (n, v) in settings { guard clips.contains(where: { k in do { _ = try s.set(k.id, n, v, in: &p); return true } catch { return false } }) else { return nil } }
         let names = settings.keys.sorted()

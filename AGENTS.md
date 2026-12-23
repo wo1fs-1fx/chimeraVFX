@@ -340,7 +340,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
 | `add_adjustment` | `effect?`, `look?`, `at?`, `duration?`, `end?`, `lane?` | Puts an adjustment clip on top: its effects change everything below it |
 | `add_generator` | `generator`, `settings?`, `preset?`, `at?`, `duration?`, `end?`, `after?`, `before?`, `lane?`, `how?` | Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator) |
-| `set` | `clip`, `set?`, `at?` | Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed, start, duration, lane, muted, enabled, parent… |
+| `set` | `clip`, `set?`, `at?` | Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed (0.5: slow motion), start, duration, lane, muted, enabled, parent… |
 | `get_clip` | `clip` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
 | `split` | `at`, `clip?` | Cuts clips in two at one or more times. The left part keeps its id |
 | `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?` | Makes a clip shorter or longer: what is between its new start and end stays. To take a piece out of the middle use delete_range |
@@ -355,7 +355,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `detach_audio` | `clip` | Puts the sound of videos on a lane of its own, where it can be cut or moved alone. Edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?` | Plays clips backwards, or forwards again |
-| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `slowMotion?` | Changes the speed of a video while it plays: fast, slow motion, fast again. (One speed all through is set with "speed": 0.5) |
+| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `slowMotion?` | Changes the speed of a video while it plays: fast, slow, fast again. Slow motion all through is set with "speed": 0.5 |
 | `replace_media` | `clip`, `media`, `in?` | Puts another file into a clip; its place, movement and effects stay |
 
 ### Motion

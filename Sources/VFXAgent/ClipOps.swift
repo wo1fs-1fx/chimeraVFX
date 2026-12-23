@@ -101,7 +101,7 @@ extension Op {
         ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
         Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator)", [
             .need("generator", .text, "Which one, like \"aurora\"", aliases: ["type", "effect", "name", "kind"]),
-            Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
+            Arg("settings", .object, "Its settings, like {\"speed\": 1}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
         ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.drawn, run: Adding.generator),
     ]
@@ -189,6 +189,13 @@ public enum Adding {
         for (n, sides) in [("after", ["end", "finish"]), ("before", ["start", "beginning", "begin"])] {
             let own = rest.keys.first { Easing.key($0) == n }
             guard let s = (given[n] ?? own.flatMap { rest[$0] })?.text?.trimmingCharacters(in: .whitespaces) else { continue }
+            // "after": "0:03.00" is no clip but the time it starts at.
+            if s.range(of: #"^\d+(:\d+)+(\.\d+)?$"#, options: .regularExpression) != nil {
+                given[n] = nil
+                if let own { rest[own] = nil }
+                if given["at"] == nil { given["at"] = .string(s) }
+                continue
+            }
             let whole = "(video|timeline|project|sequence|composition|comp|main lane|everything|all|all clips)", side = "(" + sides.joined(separator: "|") + ")"
             func fits(_ p: String) -> Range<String.Index>? { s.range(of: "^" + p, options: [.regularExpression, .caseInsensitive]) }
             var at: String?, name = s
@@ -339,7 +346,7 @@ public enum Adding {
         text += " The timeline is \(Show.time(c.duration)) long."
         if call.draft == nil, let s = clips.lazy.filter({ $0.kind == .audio }).compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) }
         Effects.look(for: clips.flatMap(\.effects).map(\.id), p, comp, call)
-        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : start > pictures - c.frame ? "To lay it over the last picture: \(Show.call("move", ["clip": .string(first.id), "to": .number(max(0, pictures - (end - start)).tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
+        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio && start > pictures - c.frame ? "To have it under the pictures: \(Show.call("move", ["clip": .string(first.id), "to": 0]))." : first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : start > pictures - c.frame ? "To lay it over the last picture: \(Show.call("move", ["clip": .string(first.id), "to": .number(max(0, pictures - (end - start)).tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
         return CommandResult(text, data: .object(d))
@@ -541,7 +548,7 @@ public enum Adding {
         let long = try length(call, f, usual: 4, start: at)
         let same = f.comp.clips.first { $0.kind == .text && $0.prop("text").value.text == words && abs($0.start - at) < f.comp.frame / 2 && abs($0.duration - long) < 0.05 && Titles.parts($0.id, f.comp).isEmpty }
         // (What changes nothing on it is how it looks already.)
-        guard let k = same, try more.allSatisfy({ try s.set(k.id, $0.name, $0.value, in: &p) == nil }) else { return nil }
+        guard let k = same, more.allSatisfy({ x in do { return try s.set(k.id, x.name, x.value, in: &p) == nil } catch { return false } }) else { return nil }
         return k
     }
 
