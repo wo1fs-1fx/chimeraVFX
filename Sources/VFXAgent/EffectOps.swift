@@ -1552,8 +1552,8 @@ public enum Effects {
                 done.append(k)
                 if !new.isEmpty { made.append((k.id, new.map(\.id))) }
             }
-            let names = list.map(from.called).joined(separator: ", "), copied = list.filter { used.contains($0.id) }
-            if done.isEmpty, !had.isEmpty { return (("Nothing was copied: \(Finder.some(had)) \(had.count == 1 ? "has" : "have") \(names) already, with the same settings as \(from.label).", had.map(\.id)), "Copy effects of “\(from.name)”") }
+            let names = list.filter { e in had.contains { can($0, e) } }.map(from.called).joined(separator: ", "), copied = list.filter { used.contains($0.id) }
+            if done.isEmpty, !had.isEmpty { leftOut(odd, call); return (("Nothing was copied: \(Finder.some(had)) \(had.count == 1 ? "has" : "have") \(names) already, with the same settings as \(from.label).", had.map(\.id)), "Copy effects of “\(from.name)”") }
             if done.isEmpty { throw CommandError("None of these clips can have the effects of \(from.label).") }
             leftOut(odd, call)
             if !had.isEmpty { call.warn("What \(Finder.some(had)) had already, with the same settings, \(had.count == 1 ? "it" : "they") didn't get a second time.") }
