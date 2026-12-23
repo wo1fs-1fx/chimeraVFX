@@ -478,6 +478,12 @@ import VFXRender
             #expect(try r.message.hasPrefix("Nothing to change: ") && b.project.log.count == n, "\(call.string()) \(r.all)")
         }
         #expect(b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "enabled": true]).message.hasSuffix(": on."))
+        // Of all clips those are meant that can have it, the second time as well.
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip
+        b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
+        let again = b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
+        #expect(again.message.hasPrefix("Nothing to change: ") && !again.message.contains(song), "\(again.all)")
+        b.no(["op": "set", "clip": "c2, \(song)", "set": ["opacity": 80]], "\(song) “song” is an audio clip and has no “opacity”")
     }
 
     /// “It is like that already” was the answer to a call that didn't say like what.

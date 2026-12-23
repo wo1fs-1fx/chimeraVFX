@@ -76,7 +76,8 @@ struct Setter {
                 }
             }
         }
-        if out.isEmpty, let e = failures.first?.error ?? unfit.first?.error { throw e }
+        // (What others of them have, and had already, is no mistake.)
+        if out.isEmpty, let e = failures.first?.error ?? unfit.first(where: { !took.contains($0.name) })?.error { throw e }
         // (What none of them has was dropped without a word.)
         for u in unfit where !took.contains(u.name) {
             let near = (u.error as? UnknownProperty).map { e in "None of these clips has “\(u.name)”, so it was ignored.\(e.near.map { " Did you mean “\($0)”?" } ?? "")" }
