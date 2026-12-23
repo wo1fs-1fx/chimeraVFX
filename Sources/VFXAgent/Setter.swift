@@ -155,7 +155,7 @@ struct Setter {
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
-        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
+        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old)
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
             // (The keyframes of a scale are for both of its sides.)
@@ -563,7 +563,9 @@ struct Setter {
         // "shadow": 1 only says that there should be one.
         let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
         if v.object == nil, !plain {
-            if number != nil { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            // (Also "low" and "strong".)
+            if number != nil || v.text.map({ Read.degrees[Easing.key($0)] != nil }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            else if let w = v.text, !w.isEmpty, v.bool == nil { call.warn("“\(key)” takes a number here, so “\(w)” was ignored.") }
         }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)

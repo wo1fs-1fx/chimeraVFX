@@ -305,7 +305,7 @@ enum Montage {
 
         var change = try call.text("transition"), style = call["look"]
         // "look": "crossfade" is no look.
-        if let w = style?.text, LookStore.shared.find(w) == nil, Words.look(w) == nil, let d = Words.known(w, [.transition]) {
+        if let w = style?.text, Words.look(w) == nil, let d = Words.known(w, [.transition]) {
             call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
             (change, style) = (change ?? d.id, nil)
         }

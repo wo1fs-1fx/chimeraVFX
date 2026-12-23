@@ -676,9 +676,13 @@ import VFXRender
         #expect(r.message.contains("the look “Honey Hour” at 70%") && r.warnings.isEmpty, "\(r.all)")
         #expect(b.ok(["op": "apply_look", "clip": "c2", "effect": "chimerafx.look", "settings": ["strength": 40]]).message.contains("shows at 40% now"))
         #expect(b.ok(["op": "apply_look", "clip": "c3", "settings": ["exposure": 20, "warmth": 10]]).message.contains("Exposure"))
-        // An effect is added as one. With a look beside it, two things are wanted.
+        // An effect is added as one, and with a look beside it both are put on. Two looks are one too many.
         #expect(b.ok(["op": "apply_look", "clip": "c4", "effect": "vhs"]).message.contains("Added VHS Tape"))
-        b.no(["op": "apply_look", "clip": "c4", "look": "Honey Hour", "effect": "vhs"], "A look has no “effect”")
+        b.ok(["op": "apply_look", "clip": "c5", "look": "Honey Hour", "effect": "vhs"])
+        #expect(b.k("c5").effects.map(\.type) == ["chimeraFX", "vhs"])
+        b.no(["op": "apply_look", "clip": "c5", "effects": ["Golden Reel", "Honey Hour", "vhs"]], "A clip has one look", #"apply_look {"clip": "c5", "look": "Golden Reel"} or apply_look {"clip": "c5", "look": "Honey Hour"}"#)
+        b.no(["op": "apply_look", "clip": "c5", "look": "Silver", "effect": "blorp"], "There is no effect “blorp”")
+        #expect(b.k("c5").effects.compactMap(Effects.lookName) == ["Honey Hour"])
         b.no(["op": "apply_look", "clip": "c5", "effect": "chimeraFX"], "which “look”")
     }
 
