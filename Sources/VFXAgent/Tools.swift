@@ -70,13 +70,6 @@ final class Tools: @unchecked Sendable {
 
     /// The picture as a file in memory. JPEG gets smaller until it fits `limit` bytes: models have small mouths.
     static func encode(_ i: CGImage, png: Bool = false, limit: Int = 900_000) throws -> Data {
-        func data(_ i: CGImage, _ type: UTType, _ q: Double) throws -> Data {
-            let d = NSMutableData()
-            guard let to = CGImageDestinationCreateWithData(d, type.identifier as CFString, 1, nil) else { throw CommandError("The picture could not be written.") }
-            CGImageDestinationAddImage(to, i, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
-            guard CGImageDestinationFinalize(to) else { throw CommandError("The picture could not be written.") }
-            return d as Data
-        }
         if png { return try data(i, .png, 1) }
         var out = Data()
         for q in [0.86, 0.75, 0.6, 0.45, 0.3] {
@@ -84,6 +77,20 @@ final class Tools: @unchecked Sendable {
             if out.count <= limit { return out }
         }
         return out
+    }
+    private static func data(_ i: CGImage, _ type: UTType, _ q: Double) throws -> Data {
+        let d = NSMutableData()
+        guard let to = CGImageDestinationCreateWithData(d, type.identifier as CFString, 1, nil) else { throw CommandError("The picture could not be written.") }
+        CGImageDestinationAddImage(to, i, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
+        guard CGImageDestinationFinalize(to) else { throw CommandError("The picture could not be written.") }
+        return d as Data
+    }
+
+    /// A finished picture as what the name of its file says: one that ends in .png is to be a PNG.
+    static func recoded(_ d: Data, for name: String) -> Data {
+        guard let type = UTType(filenameExtension: (name as NSString).pathExtension.lowercased()), [.png, .jpeg, .heic, .tiff].contains(type), let from = CGImageSourceCreateWithData(d as CFData, nil),
+              CGImageSourceGetType(from) as String? != type.identifier, let i = CGImageSourceCreateImageAtIndex(from, 0, nil) else { return d }
+        return (try? data(i, type, 0.92)) ?? d
     }
 
     private var seen: [String: (stamp: ProjectStore.Stamp, footage: Analysis.Footage)] = [:]

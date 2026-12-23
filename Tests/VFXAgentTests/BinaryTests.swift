@@ -113,6 +113,9 @@ import VFXRender
         // A picture goes into a file, and the answer says which.
         let to = home.appendingPathComponent("frame.jpg").path, f = try JSON.parse(tool("render_frame", "trip", "at=0.5", "--json", "--picture", to).out)
         #expect(f["picture"]?.text == to && FileManager.default.contents(atPath: to)?.starts(with: [0xFF, 0xD8]) == true)
+        // It is what its name says.
+        let png = home.appendingPathComponent("frame.png").path
+        #expect(try tool("render_frame", "trip", "at=0.5", "--picture", png).code == 0 && FileManager.default.contents(atPath: png)?.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)
         // A list of commands tells how far it is, and in the end which files it made.
         let film = home.appendingPathComponent("a.mp4").path, all = try tool("apply", "-", "trip", "--json", "--progress", input: "[{\"op\": \"export_video\", \"file\": \"\(film)\", \"size\": \"25%\"}]")
         let steps = all.err.split(separator: "\n").compactMap { try? JSON.parse(String($0)) }
