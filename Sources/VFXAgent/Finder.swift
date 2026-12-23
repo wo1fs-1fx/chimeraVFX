@@ -843,7 +843,10 @@ final class Finder {
         // A look is known by its own name, and by the word it was found with.
         if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, case let all = c.effects.filter({ $0.type == d.id }), !all.isEmpty {
+            // (“Warm” is the tool in which that is set, when there are two of them.)
+            return (all.count > 1 && Effects.idle.contains(d.id) ? Words.about(s, d).flatMap { a in all.last { $0.params[a.setting] != nil } } : nil) ?? all.last
+        }
         if let l = Words.lookCalled(s), let e = c.effects.last(where: { Show.look($0) == l.name }) { return e }
         // (By the name of another look it isn't meant.)
         if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {

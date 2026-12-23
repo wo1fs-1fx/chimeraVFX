@@ -1607,8 +1607,8 @@ public enum Effects {
         if !all, !names.isEmpty, case let on = try call.finder(call.project()).editable() {
             func isThere(_ n: String) -> Bool { has(n, on) }
             names = names.flatMap { several($0, on: on) }.flatMap { n in isThere(n) ? [n] : apart(Wanted(name: n)).map(\.name) }
-            // (“Strong vhs” is the one that is there, when there is only one.)
-            names = names.map { n in !isThere(n) && Words.ready(n, [.filter, .audio]) == nil ? base(n).flatMap { d in on.allSatisfy { $0.effects.filter { $0.type == d.id }.count < 2 } && isThere(d.id) ? d.id : nil } ?? n : n }
+            // (“Strong vhs” is the one that is there, when there is only one. Of a tool for colors only “strong contrast” goes, and what else is set in it stays.)
+            names = names.map { n in !isThere(n) && Words.ready(n, [.filter, .audio]) == nil ? dose(n).flatMap { x in Words.known(x.of.name, [.filter, .audio]).flatMap { d in on.allSatisfy { $0.effects.filter { $0.type == d.id }.count < 2 } && isThere(x.of.name) ? x.of.name : nil } } ?? n : n }
             let others = names.filter { !isThere($0) }
             if names.count > 1, !others.isEmpty, others.allSatisfy(isElse), others.count < names.count || MotionWords.meant(names.joined(separator: " and ")).count != names.count, let batch = Op.find("batch") {
                 // (The effects last: when one of the others isn't there, the answer tells which effects are.)

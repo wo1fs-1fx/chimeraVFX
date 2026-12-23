@@ -445,6 +445,11 @@ import VFXCore
         b.ok(["op": "remove_effect", "clip": clip, "effect": "all"]); b.ok(["op": "add_effect", "clip": clip, "effect": "colorAdjust", "settings": ["contrast": 20]])
         b.ok(["op": "set_effect", "clip": clip, "effect": "contrast", "value": 40]); b.ok(["op": "set_effect", "clip": clip, "effect": "more contrast"]); b.ok(["op": "set_effect", "clip": clip, "effect": "cool", "settings": ["amount": 30]])
         #expect(try now(k) == [["contrast": 75, "temperature": -30]])
+        // Only that goes again, and of two of them it is the one where it is set.
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "strong contrast"]); b.ok(["op": "add_effect", "clip": clip, "effect": "colorAdjust", "called": "Second", "settings": ["contrast": 20]])
+        #expect(try now(k) == [["temperature": -30], ["contrast": 20]])
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "cool"])
+        #expect(try now(k) == [["contrast": 20]])
         b.no(["op": "set_effect", "clip": clip, "effect": "contrast"], "like set_effect {\"project\": \"trip\", \"clip\": \"\(k)\", \"effect\": \"contrast\", \"settings\": {\"contrast\": 20}}")
         // New clips and words read it as well.
         #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "effect": "vhs and strong glow"]).clip).effects.map(\.type) == ["vhs", "glow"])
