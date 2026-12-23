@@ -188,6 +188,24 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
+    /// A file keeps six places of a number. What the letters do is still known by them, and one way isn't taken for another.
+    @Test func isKnownFromAFile() throws {
+        var c = Self.clip(.text)
+        c.props["size"] = 51.46
+        let k = Self.comp(c)
+        for m in PresetRegistry.shared.motions where m.kinds == [.text] && [.enter, .leave].contains(m.group) {
+            let x = try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(Self.apply(m, c, k)))
+            #expect(MotionPreset.applied(m.group, to: x, comp: k, size: Self.size)?.preset.id == m.id)
+        }
+        // A clip that flickers at both ends isn't 120 % visible when a movement is taken off it.
+        c.props["opacity"] = Prop(100, keys: [(0, 100), (2, 100), (3, 90), (5, 10), (9, 100), (111, 100), (115, 10), (117, 90), (118, 100), (120, 100)].map { Keyframe($0.0 / 30, .number($0.1)) })
+        for (m, g) in [("pop", MotionPreset.Group.enter), ("popOut", .leave)] {
+            var x = Self.apply(try #require(PresetRegistry.shared.motion(m)), c, k)
+            MotionPreset.remove(g, from: &x, comp: k, size: Self.size)
+            #expect(Self.problems(x).isEmpty, "\(m): \(Self.problems(x))")
+        }
+    }
+
     @Test(arguments: [ClipKind.image, .text, .shape]) func inAndOutTogether(_ kind: ClipKind) {
         let c = Self.clip(kind), k = Self.comp(c), ins = Self.moves(.enter, kind), outs = Self.moves(.leave, kind)
         for (i, a) in ins.enumerated() {
