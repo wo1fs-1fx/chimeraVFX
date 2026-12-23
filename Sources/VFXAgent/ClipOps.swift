@@ -244,6 +244,12 @@ public enum Adding {
     /// The same for clips that can move: "animation_in": "fade", "exit": "slide left" say how they arrive and leave.
     @Sendable static func placed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         timed(&given, &rest)
+        // "out": "fadeOut: 2" is "fadeOut": 2.
+        for (k, fade) in [("in", "fadeIn"), ("out", "fadeOut")] {
+            guard let s = given[k]?.text, Easing.key(s).hasPrefix(Easing.key(fade)), case let d = s.drop(while: { !$0.isNumber }), !d.isEmpty else { continue }
+            given[k] = nil
+            if !rest.keys.contains(where: { Easing.key($0) == Easing.key(fade) }) { rest[fade] = .string(String(d)) }
+        }
         let leaves: Set<String> = ["exit", "outro", "animationout", "outanimation", "animateout", "motionout", "exitanimation", "exitmotion", "leave", "transitionout"]
         let arrives: Set<String> = ["entrance", "entry", "intro", "animationin", "inanimation", "animatein", "motionin", "enteranimation", "entranceanimation", "entryanimation", "appear", "transitionin"]
         var ways: [String] = []

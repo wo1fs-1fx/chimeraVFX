@@ -721,6 +721,27 @@ import VFXRender
         #expect(try b.comp.clips.allSatisfy { $0.fit == .fill })
     }
 
+    /// "end": "end" and "fadeOut": 2 of the instructions, written as "out": "fadeOut: 2": refused five times, and then the song had no fade.
+    @Test func theFadeAsAnOut() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        let r = b.ok(["op": "add_clip", "project": "trip", "media": .string(Material.song.path), "end": "end", "out": "fadeOut: 2"])
+        #expect(try b.comp.clip(r.clip)?.prop("fadeOut").value.number == 2 && b.comp.clip(r.clip)?.end == b.comp.duration, "\(r.all)")
+    }
+
+    /// A video without sound was taken for the song, and the answer spoke of the fade of its sound.
+    @Test func theFadeOfASilentVideo() throws {
+        let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": .string(Material.street.path), "end": "end", "fadeOut": "2"])
+        #expect(r.warnings.contains { $0.contains("“fadeOut” is for sound, and \(r.clip) “street” is a video without any.") }, "\(r.all)")
+    }
+
+    /// Three lines, but not when each is shown: "leave them out" and "look for the silence" were taken up, and the pauses cut out of the video.
+    @Test func linesWithoutTimes() throws {
+        let b = try Bench.colors()
+        let said = b.no(["op": "add_captions", "style": "plain box", "captions": .string(#"We drove all night\n\n\nThe sea was waiting\n\n\nAnd then the stripes"#), "clip": "all"], "3 lines without their times", #"{"start": 0, "end": 2, "text": "We drove all night"}"#)
+        #expect(!said.all.contains("silence"))
+    }
+
     /// A second background "at": 0, "lane": 0: the first one and the title over it went to 0:05 without a word, and the video was twice as long.
     @Test func whoMakesRoom() throws {
         let b = try Bench.trip()
