@@ -770,10 +770,10 @@ enum Editing {
             if let n = next, n.lane == 0, lane ?? row.lane == 0, c.magnetic { Timeline.move(set, nextTo: n.id, after: after, lanes: 0 - row.lane, comp: c.id, in: &p) } else {
                 var t = first.start
                 if let n = next { t = after ? n.end : n.start - ((clips.map(\.end).max() ?? first.end) - first.start) }
-                else if let j = call["to"], !call.has("by"), case let d = try f.time(j, "to"), d < 0 {
-                    // No time is before 0, so it can only be how far.
+                else if let j = call["to"], !call.has("by"), case let d = try f.time(j, "to"), d < 0 || j.text?.hasPrefix("+") ?? false {
+                    // No time is before 0, so it can only be how far. With a plus it is that as well.
                     t += d
-                    call.warn("No time is before 0, so “to”: \(Read.quoted(j)) was read as “by”: \(Show.seconds(-d)) earlier.")
+                    call.warn("\(d < 0 ? "No time is before 0, so “" : "“")to”: \(Read.quoted(j)) was read as “by”: \(Show.seconds(abs(d))) \(d < 0 ? "earlier" : "later").")
                 } else if let x = try f.moment("to") { t = x }
                 if let j = call["by"] {
                     guard let d = TimeText.read(j, rate: c.rate, length: c.duration) else { throw CommandError("“by” is a number of seconds, like 1.5 or -0.5, not \(Read.quoted(j)).") }
