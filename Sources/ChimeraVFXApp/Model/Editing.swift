@@ -612,6 +612,12 @@ extension AppModel {
         }
         timeline.opened.insert(id)
         timeline.curves = [PropRef(id, "timeRemap")]
+        // So far nothing looks different, so this says how to go on.
+        guard !panels.showCurves else { return }
+        say("“\(k.title)” plays as before until you change its speed curve.", [.init(title: "Speed Curve", fits: { [weak self] in self?.comp.clip(id)?.hasTimeCurve ?? false }) { [weak self] in
+            self?.timeline.curves = [PropRef(id, "timeRemap")]
+            self?.panels.showCurves = true
+        }])
     }
 
     /// Holds the frame at the playhead for a while. The still is selected then: its edge says how long.
