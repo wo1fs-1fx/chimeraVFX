@@ -231,7 +231,9 @@ import VFXCore
         let group = b.ok(["op": "group", "clip": .string(sea), "name": "Sea"]).clip
         #expect(told() == [[words, group], [group, song]])
         try FileManager.default.removeItem(at: #require(b.project.media.first { $0.name == "sea" }.flatMap { try Places.file($0, project: b.project.id) }))
-        b.engine.tools.engine.forget()
+        // (An open file is looked after about once a second, when a picture is drawn anew.)
+        let limit = Date(timeIntervalSinceNow: 20)
+        while b.ok(["op": "render_frame", "at": 1, "width": 64]).warnings.isEmpty, limit.timeIntervalSinceNow > 0 { Thread.sleep(forTimeInterval: 0.2); b.engine.tools.engine.forget() }
         for j in [["op": "contact_sheet"], ["op": "render_frame", "at": "1, 2"]] as [JSON] { let r = b.ok(j); #expect(r.warnings.contains { $0.contains("can't be read") && $0.contains("sea.mov") }, "\(r.all)") }
     }
 

@@ -227,9 +227,11 @@ enum Titles {
     static func isPlace(_ name: String) -> Bool { common(name) == .place }
 
     /// Whether a setting is the size of all of a title: when that is what was named, as a title or with all of its clips. The same size for each of
-    /// its lines would lay them over each other, and let them stick out of their boxes. One line by its name gets its size alone.
+    /// its lines would lay them over each other, and let them stick out of their boxes. One line by its name gets its size alone, and words that lie on
+    /// each other, as those of captions do, all get it.
     static func isSize(_ name: String, of title: [Clip], _ ids: [ID], isNamed: Bool, _ c: Comp) -> Bool {
-        guard ["size", "fontsize", "textsize"].contains(Easing.key(name)), case let seen = seen(title, c), seen.count > 1 else { return false }
+        guard ["size", "fontsize", "textsize"].contains(Easing.key(name)), case let seen = seen(title.compactMap { c.clip($0.id) }, c), seen.count > 1 else { return false }
+        if let k = seen.first, seen.allSatisfy({ $0.kind == .text && $0.parent == nil && $0.props["text"] == k.props["text"] && $0.props["size"] == k.props["size"] }) { return false }
         return (isNamed ? seen.filter { $0.kind == .text } : seen).allSatisfy { ids.contains($0.id) }
     }
 
