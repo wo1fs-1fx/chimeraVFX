@@ -25,7 +25,7 @@ final class Call {
     /// Arguments that said what is usual without them, and count as not given.
     private(set) var usual: Set<String> = []
     /// How long the movements of a new clip take, as far as that is said: "fade in 1s".
-    private(set) var pace: [String: Double] = [:]
+    var pace: [String: Double] = [:]
     /// The project as it was named, and the one that turned out to be.
     private var ref: String?
     private(set) var found: ID?

@@ -12,7 +12,7 @@ extension Op {
             Arg("clip", .clips, "The music; all sounds that aren't a voice without it", aliases: ["clips", "id", "ids", "target", "music"]),
             Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), or a lane or clip", aliases: ["by", "voice", "for", "behind"]),
             Arg("amount", .number, "Decibels down; what the two recordings need without it", aliases: ["down", "db", "reduce", "reduction"]), .comp,
-        ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c6"], run: Loud.duck),
+        ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "music_under_voice"], order: ["clip"], example: ["clip": "c6"], run: Loud.duck),
         Op("fit_cuts_to_beats", .structure, .changes, "Moves the cuts of the main lane to the nearest beats of the music", [
             Arg("clip", .clips, "Only where these end", aliases: ["clips", "id", "ids", "target"]), .comp,
         ], aliases: ["fit_cuts", "move_cuts_to_beats", "cuts_to_beats", "snap_cuts", "snap_to_beats", "align_cuts", "sync_cuts", "quantize"], order: ["clip"], example: [:], run: Loud.beats),

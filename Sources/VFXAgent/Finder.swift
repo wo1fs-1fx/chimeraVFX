@@ -421,6 +421,7 @@ final class Finder {
             call.warn("\(word) is no clip but the effect “\(c.called(e))” on \(c.label), so that clip was taken.")
             return ([c], false)
         }
+        if let r = try beside(word, clips) { return r }
         // A line of an outline: the id comes first.
         if let head = word.split(whereSeparator: { " :“\"".contains($0) }).first, head.count < word.count, let c = try byID(String(head)) { return ([c], false) }
         let m = named(k, clips)
@@ -429,9 +430,30 @@ final class Finder {
             let m = named(k, c.clips)
             if !m.isEmpty { try enter(c); return (m, false) }
         }
-        // "the coast"
-        if let r = word.range(of: #"^\s*the\s+"#, options: [.regularExpression, .caseInsensitive]) { return try find(String(word[r.upperBound...])) }
+        // "the coast", "my song", "background music"
+        if let r = word.range(of: #"^\s*(the|my|our|this|background)\s+"#, options: [.regularExpression, .caseInsensitive]) { return try find(String(word[r.upperBound...])) }
         return ([], false)
+    }
+
+    /// “After c4”, “c4 onwards”, “from c4 on” and “everything before c6”: what stands beside a clip on its lane. Only c4 was deleted for “c4 onwards”.
+    private func beside(_ word: String, _ clips: [Clip]) throws -> (clips: [Clip], group: Bool)? {
+        func parts(_ pattern: String) -> [String]? {
+            guard let x = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive), let m = x.firstMatch(in: word, range: NSRange(word.startIndex..., in: word)) else { return nil }
+            return (1..<m.numberOfRanges).map { Range(m.range(at: $0), in: word).map { String(word[$0]) } ?? "" }
+        }
+        guard word.utf8.count < 200, named(Easing.key(word), clips).isEmpty else { return nil }
+        let lead = #"^\s*(?:(?:all|everything|every|the|of|rest|clips?|others?)\s+)*"#
+        let (side, one): (String, String)
+        if let m = parts(lead + #"(after|behind|following|before|from|starting (?:at|from|with))\s+(.+?)(?:\s+(?:on|onwards?))?\s*$"#) { (side, one) = (m[0].lowercased(), m[1]) }
+        else if let m = parts(#"^\s*(.+?)\s+(?:onwards?|and on|and later)\s*$"#) { (side, one) = ("from", m[0]) } else { return nil }
+        let found = try find(one).clips
+        guard found.count == 1, let k = found.first, k.kind != .null else { return nil }
+        let row = Timeline.lane(k.lane, of: comp).filter { !Timeline.isGap($0) }, whole = Set([k.id] + Titles.parts(k.id, comp).map(\.id)), gap = comp.frame / 2
+        let isBefore = side == "before", isWith = side.hasPrefix("from") || side.hasPrefix("starting")
+        let list = row.filter { x in whole.contains(x.id) ? isWith && x.id == k.id : isBefore ? x.end <= k.start + gap : x.start >= k.end - gap }
+        guard !list.isEmpty else { throw CommandError("There is nothing \(isBefore ? "before" : "after") \(k.label) on \(Show.lane(k.lane)).") }
+        call.warn("“\(word)” was read as \(Finder.some(list)), \(isBefore ? "before it" : isWith ? "from there to the end" : "after it") on \(Show.lane(k.lane)).")
+        return (list, true)
     }
 
     private func named(_ k: String, _ list: [Clip]) -> [Clip] {

@@ -69,13 +69,18 @@ extension Op {
         ], aliases: ["paste_effects", "copy_attributes", "paste_attributes", "copy_look"], order: ["from", "to"], example: ["from": "c1", "to": "c2, c3"], run: Effects.copy),
         Op("apply_stack", .effects, .changes, "Puts several effects that make one look together on clips (list_effects with kind stacks)", [
             .clips, .need("stack", .text, "Name of the stack", aliases: ["name", "preset", "type"]), Arg("replace", .flag, "Removes the effects they had first"), .comp,
-        ], aliases: ["add_stack", "apply_effect_stack", "effect_stack"], order: ["clip", "stack"], example: ["clip": "all", "stack": "home video"], run: Effects.stack),
+        ], aliases: ["add_stack", "apply_effect_stack", "effect_stack"], order: ["clip", "stack"], example: ["clip": "all", "stack": "home video"], reading: { given, rest in
+            guard let s = given["stack"]?.text, let op = Op.find("style"), let no = Effects.without(&rest) else { return }
+            throw Detour(op: op, args: given.filter { $0.key != "stack" }.merging(["style": .string(s + no)]) { $1 }, note: "style knows how to leave a part of a stack out, so that was used.")
+        }, run: Effects.stack),
         Op("style", .effects, .changes, "Gives clips a look or a movement in plain words: puts on what fits in the library", [
             .need("style", .text, "\"old camcorder\", \"dreamy, a bit warmer\", \"slow push in, VHS, snow\"", aliases: ["description", "words", "wish", "vibe", "like", "query"]),
             Arg("clip", .clips, "Which clips. Without it you only hear what fits", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"]),
             Arg("replace", .flag, "Removes the effects they had first"),
             Arg("exact", .flag, "Only what the library has by that name; for a whole sentence with other things in it"), .comp,
-        ], aliases: ["restyle", "stylize", "apply_style", "add_style", "make_it_look"], order: ["clip", "style"], example: ["clip": "c1", "style": "old camcorder, slow push in"], run: Style.run),
+        ], aliases: ["restyle", "stylize", "apply_style", "add_style", "make_it_look"], order: ["clip", "style"], example: ["clip": "c1", "style": "old camcorder, slow push in"], reading: { given, rest in
+            if let s = given["style"]?.text, let no = Effects.without(&rest) { given["style"] = .string(s + no) }
+        }, run: Style.run),
         Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
            aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
         Op("apply_look", .effects, .changes, "Changes the colors of clips, with a look or by simple values. Filters like VHS: add_effect", [
@@ -166,7 +171,7 @@ public enum Effects {
     static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, over k: Clip? = nil, note: ((String) -> Void)? = nil) throws -> EffectDef {
         let key = Easing.key(name), all = known(kinds), cuts = kinds == [.transition]
         // Rain and stars are pictures of their own, a lower third is a title and a fade a movement, whatever is tagged with them.
-        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade", "intro"].contains(key))
+        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade", "intro", "bounce", "bounces", "bouncing"].contains(key))
         // (Who asks for something cinematic wants to see it, and not a tool for it.)
         func tagged(_ kinds: Set<EffectDef.Kind>?, note: ((String) -> Void)? = nil) -> EffectDef? {
             let hits = own || common.contains(key) ? [] : known(kinds).filter { ($0.kind == .audio || !idle.contains($0.id)) && $0.tags.contains { Easing.key($0) == key } }
@@ -1705,6 +1710,7 @@ public enum Effects {
                 if k.kind == .solid, gone.contains(where: draws), !k.effects.contains(where: { e in draws(e) && !gone.contains { $0.id == e.id } }) { drawn.append(k.id) }
                 done.append((k.id, back + ["\(gone.map { Show.look($0) == nil ? k.called($0) : Show.named($0, k) }.joined(separator: ", ")) removed"]))
             }
+            if done.isEmpty, names == [ChimeraFX.effect] { throw CommandError("\(there) no look to remove.") }
             if done.isEmpty, let other { throw CommandError(clips.count > 1 ? "\(there) no effect “\(names.joined(separator: ", "))” to remove. \(other)" : other) }
             if done.isEmpty, !names.isEmpty, !all { throw CommandError("\(there) no effect “\(names.joined(separator: ", "))” to remove.") }
             if !done.isEmpty, !all, case let odd = names.filter({ n in clips.allSatisfy { Finder.effect(n, $0) == nil } }), !odd.isEmpty { call.warn("None of these clips has \(Read.list(odd.map { "“\($0)”" }, "or")).") }
@@ -2114,6 +2120,13 @@ public enum Effects {
         return Words.portion(name) { how, of in Read.degree(how) != nil && Set(Op.words(how)).isDisjoint(with: ["soft", "light", "low", "high", "small", "large", "big", "minimal"]) && Words.anyLook(of) != nil && (Words.known(of, [.filter]) == nil || Words.look(of) != nil) }.map { ($0.of, $0.how) }
     }
 
+    /// {"without": "grain"}, as `style` reads it.
+    static func without(_ rest: inout [String: JSON]) -> String? {
+        guard let k = rest.keys.first(where: { ["without", "exclude", "excluding"].contains(Easing.key($0)) }), let l = rest[k]?.strings, !l.isEmpty, !l.contains(where: { $0.range(of: #"^c\d+$"#, options: .regularExpression) != nil }) else { return nil }
+        rest[k] = nil
+        return l.map { ", no \($0)" }.joined()
+    }
+
     /// How much of a stack is for `style` to say, which knows what each of its effects makes of that.
     private static func stack(_ p: (look: String, strength: String), _ arg: String, _ call: Call) -> Detour? {
         guard let s = PresetRegistry.shared.stacks.first(where: { Easing.key($0.name) == Easing.key(p.look) || Easing.key($0.id) == Easing.key(p.look) }) else { return nil }
@@ -2322,10 +2335,11 @@ public enum Effects {
         for a in ["shape", "center", "size", "feather", "rotation", "round", "inverted", "mode", "path"] { if let v = call[a] { list.append((a, v)) } }
         let effect = try call.text("effect")
         let (text, ids, masks): (String, [ID], [ID]) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
+            let f = try call.finder(p), all = try f.editable(), clips = all.filter { $0.kind.isVisual }, deaf = all.filter { !$0.kind.isVisual }
             var masks: [ID] = [], said: [String] = [], had: [(clip: Clip, mask: ID)] = []
+            if clips.isEmpty { throw CommandError("\(Finder.some(deaf)) \(deaf.count == 1 ? "is" : "are") sound: there is nothing to mask.") }
+            if !deaf.isEmpty { call.warn("\(Finder.some(deaf)) \(deaf.count == 1 ? "is" : "are") sound and got no mask.") }
             for k in clips {
-                guard k.kind.isVisual else { throw CommandError("\(k.label) is sound: there is nothing to mask.") }
                 var m = Mask(id: p.newID("k"), name: "Mask \(k.masks.count + 1)")
                 said = try fill(&m, list, f.scene(k), call)
                 if m.shape == .path, m.props["path"] == nil { throw CommandError("A path mask needs its corners in “path”, in percent of the picture: [[10, 10], [90, 20], [50, 90]].") }

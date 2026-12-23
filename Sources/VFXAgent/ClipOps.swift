@@ -395,7 +395,10 @@ public enum Adding {
     private static func extras(_ more: [(name: String, value: JSON)], _ ids: [ID], _ call: Call, _ comp: ID, _ p: Project) throws -> (effects: [Effects.Wanted], moves: [String], theirs: Set<String>) {
         var list: [Effects.Wanted] = [], moves: [String] = [], more = more
         let look = call.op.arg("effect") == nil || seen(ids, comp, p).isEmpty ? nil : more.firstIndex { ["look", "grade", "colorgrade", "lut"].contains(Easing.key($0.name)) }.map { more.remove(at: $0) }
-        for w in call.op.arg("effect") != nil ? try Effects.wanted(call) : [] {
+        for asked in call.op.arg("effect") != nil ? try Effects.wanted(call) : [] {
+            var w = asked
+            // (“Fade in 1s”: a movement, and how long it takes.)
+            if case let t = MotionWords.timed(w.name), t.count == 1, let long = t[0].long, (try? Motion.preset(t[0].name)) != nil { w = Effects.Wanted(name: t[0].name, settings: w.settings, preset: w.preset); call.pace[Easing.key(w.name)] = long }
             if w.settings.isEmpty, w.preset == nil, call.op.arg("motion") != nil {
                 do { _ = try Effects.def(w.name, [.filter, .audio], "effect", over: p.comp(comp)?.clip(ids[0])) } catch {
                     // (What comes with a call for this clip is that, and no movement: “flip” mirrors the picture.)
