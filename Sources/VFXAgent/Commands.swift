@@ -211,14 +211,14 @@ public final class CommandEngine: @unchecked Sendable {
             let said = (known.map { Call.strange(text, to: $0) } ?? []).reduce(text) { $0.replacingOccurrences(of: "\\b\($1) (?=“)", with: "", options: .regularExpression) }
             // (Who makes the same mistake again gets to see a call that works here.)
             let example = draft != nil || op.use == .none ? nil : call.flatMap { c in try? Missing.example(op, [:], try c.finder(try c.project())) }
-            return CommandResult(ok: false, said, project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.notes(known: known) ?? []))
+            return CommandResult(ok: false, said, project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects), "called": .string($0.name)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.notes(known: known) ?? []))
         }
     }
 
     // MARK: Which project
 
     /// Several projects have the name that was said. Who worked on one of them a moment ago means that one.
-    struct SameName: Error, CustomStringConvertible { let projects: [ID], description: String }
+    struct SameName: Error, CustomStringConvertible { let projects: [ID], name: String, description: String }
 
     /// The project a word stands for.
     func projectID(_ ref: String?, for op: Op, draft: Draft?) throws -> ID {
@@ -241,7 +241,7 @@ public final class CommandEngine: @unchecked Sendable {
         // (One that is called exactly that goes before one whose id is like it: that may have got another name since.)
         if same.count == 1 || named.count == 1 { return (named.first ?? same[0]).id }
         if named.isEmpty, let p = same.first(where: { Easing.key($0.id) == k }) { return p.id }
-        if same.count > 1 { throw SameName(projects: same.map(\.id), description: "\(same.count) projects are called “\(r)”: \(same.map { "\($0.id) (changed \(Show.ago($0.modified)))" }.joined(separator: ", ")). Use the id.") }
+        if same.count > 1 { throw SameName(projects: same.map(\.id), name: r, description: "\(same.count) projects are called “\(r)”: \(same.map { "\($0.id) (changed \(Show.ago($0.modified)))" }.joined(separator: ", ")). Use the id.") }
         if ["open", "current", "this", "active"].contains(k) {
             if let open { return open }
             throw CommandError("No project is open in the app. \(try listing())")
@@ -355,7 +355,7 @@ public final class CommandEngine: @unchecked Sendable {
             if !r.ok {
                 failed += 1
                 // (The other steps are taken back, and with them all that was said of them.)
-                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: ["failed": .num(n)], warnings: warnings.dropFirst(told).filter { w in draft.lasting(project).map { Call.strange(w, to: $0).isEmpty } ?? true }) }
+                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: .object(["failed": .num(n)].merging(r.data.object?.filter { ["projects", "called"].contains($0.key) } ?? [:]) { $1 }), warnings: warnings.dropFirst(told).filter { w in draft.lasting(project).map { Call.strange(w, to: $0).isEmpty } ?? true }) }
             }
             // (That a project was made is nothing undo takes back.)
             if r.changed == true { changed += 1; undoable += name != "create_project" || r.data["changed"] != nil ? 1 : 0 }

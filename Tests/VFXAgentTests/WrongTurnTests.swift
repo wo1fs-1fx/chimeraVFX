@@ -396,6 +396,24 @@ import VFXRender
         #expect(!u.call("cut_to_beat", cuts).text.contains("done twice"))
     }
 
+    /// The person took it back and asked for it once more. “Done twice: take this one back with undo” took it away again.
+    @Test func takenBackBySomebodyElse() throws {
+        let b = try Bench.colors(), t = Talk(b), hi: JSON = ["project": "trip", "text": "Hi", "at": 5, "duration": 1], end: JSON = ["project": "trip", "clip": "c5", "start_offset": 0.5, "end_offset": 0.5]
+        // (The log has whole seconds.)
+        func wait() { Thread.sleep(forTimeInterval: 1.1) }
+        for (name, args) in [("add_text", hi), ("trim", end)] {
+            wait(); _ = t.call(name, args); b.ok(["op": "undo"])
+            let r = t.call(name, args).text
+            #expect(r.contains("You did exactly this before, and it was taken back since.") && !r.contains("twice"), "\(r)")
+        }
+        #expect(t.call("trim", end).text.hasPrefix("That is done: the same call did it before."))
+        // With the clip itself gone it isn't done, and undo doesn't bring it back.
+        b.ok(["op": "undo", "steps": 4])
+        #expect(t.call("trim", end).text.hasPrefix("Error: There is no clip “c5”"))
+        b.ok(["op": "redo"]); wait(); _ = t.call("delete_clips", ["project": "trip", "clip": "c5"]); b.ok(["op": "undo", "steps": 2])
+        #expect(t.call("flip", ["project": "trip", "clip": "c5"]).text.contains("You deleted c5 before. What is added new has a new id."))
+    }
+
     /// A command by the name another program has for it was as if nothing had happened: the undo after it was for the call before.
     @Test func otherNamesAreRememberedToo() throws {
         let b = try Bench.colors(), t = Talk(b), c3: JSON = ["project": "trip", "clip": "c3"], cut: JSON = ["project": "trip", "clip": "c5", "start": 8.5]
@@ -613,6 +631,12 @@ import VFXRender
         #expect(try texts("trip") == ["Old"] && texts("trip-2") == ["New"] && r.contains("“Trip” was taken as trip-2, the one you worked on last. trip is called that too."), "\(r)")
         // It is said once, and the id is the id.
         #expect(try !add("Trip", "More").contains("was taken as") && add("trip", "Very old").hasPrefix("Added") && texts("trip") == ["Old", "Very old"])
+        // The steps of a batch mean the same one.
+        _ = t.call("read_project", ["project": "trip-2"])
+        for (i, j) in ([["project": "Trip", "ops": [["op": "add_text", "project": "Trip", "text": "A", "at": 9]]], ["ops": [["op": "add_text", "project": "trip-2", "text": "B", "at": 9], ["op": "add_text", "project": "Trip", "text": "C", "at": 9]]]] as [JSON]).enumerated() {
+            let r = t.call("batch", j)
+            #expect(try !r.bad && texts("trip").count == 2 && texts("trip-2").count == 3 + 2 * i, "\(r.text)")
+        }
         // Whoever didn't work on either is asked.
         #expect(!b.engine.run(["op": "add_text", "project": "Trip", "text": "?"], who: "x").ok)
         b.ok(["op": "duplicate_project", "project": "trip-2", "name": "Trip"])
