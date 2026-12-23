@@ -203,7 +203,8 @@ public final class CommandEngine: @unchecked Sendable {
         } catch let d as Detour where detours > 0 {
             tidy(false)
             var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
-            r.warnings.insert(d.note, at: 0)
+            // (Of several that were made of one call none was done.)
+            if !r.ok, d.op.name == "batch", op.name != "batch" { r.message = CommandEngine.withoutSteps(r.message) } else { r.warnings.insert(d.note, at: 0) }
             CommandEngine.settle(&r, d.op)
             return r
         } catch {
@@ -294,7 +295,7 @@ public final class CommandEngine: @unchecked Sendable {
             let r = try batch(Call(Op.batch, ["project": .string(try call.projectID()), "ops": .array(ops), "label": .string(label)], engine: self, who: call.who, progress: call.progress))
             // (The steps are nobody's concern.)
             r.warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) }.forEach(call.warn)
-            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: |\nNothing was changed\\. Correct that step and send the whole batch again\\.$", with: "", options: .regularExpression)) }
+            if !r.ok { throw CommandError(CommandEngine.withoutSteps(r.message)) }
             call.didChange = call.didChange || r.changed == true
         }
     }
@@ -411,6 +412,11 @@ public final class CommandEngine: @unchecked Sendable {
         let all = sentences(s)
         guard let i = all.firstIndex(where: { x in ["Next: ", "Not on the timeline yet: ", "Put something on its timeline now: "].contains(where: x.hasPrefix) }), i > 0 else { return s }
         return all[..<i].joined().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What went wrong in a batch that was made of one call: who sent that knows of no steps.
+    private static func withoutSteps(_ s: String) -> String {
+        s.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: |\\nNothing was changed\\. Correct that step and send the whole batch again\\.$", with: "", options: .regularExpression)
     }
 
     /// A call that left everything as it was has nothing to undo: that would take back what came before it.
