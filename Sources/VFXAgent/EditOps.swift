@@ -34,6 +34,10 @@ extension Op {
             .need("at", .value, "Time on the timeline, several like \"2, 4.5\", or \"beats\", \"bars\", \"markers\", \"scenes\" (every shot of the video)", aliases: ["time", "times", "t", "position", "where"]),
             Arg("clip", .clips, "Which clips; the one on the main lane at that time without it", aliases: ["clips", "id", "ids", "target", "clip_id"]), .comp,
         ], aliases: ["split_clip", "cut", "cut_clip", "blade", "razor"], order: ["at", "clip"], example: ["clip": "c1", "at": 4.5], reading: { given, rest in
+            // "clip": "c2 at 3"
+            if given["at"] == nil, let s = given["clip"]?.text, let r = s.range(of: #"\s+at\s+[\d:.]+\s*(s|sec|seconds?)?$"#, options: [.regularExpression, .caseInsensitive]) {
+                (given["clip"], given["at"]) = (.string(String(s[..<r.lowerBound])), .string(s[r].filter { $0.isNumber || ":.".contains($0) }))
+            }
             // "parts": 3 are two cuts, at a third and at two thirds.
             if given["at"] == nil, let k = rest.keys.first(where: { ["parts", "pieces", "segments", "count", "into", "numparts", "numberofparts"].contains(Easing.key($0)) }), let n = rest[k].flatMap({ Read.number($0)?.value }), n >= 2, n <= 100 {
                 rest[k] = nil
@@ -606,7 +610,7 @@ enum Editing {
         for all in list {
             // ("the audio of c2", "c2's audio")
             let s = all.replacingOccurrences(of: #"^\s*(.+?)\s+(of|from|on|in)\s+([cC]\d+)\s*$"#, with: "$3 $1", options: [.regularExpression, .caseInsensitive]).replacingOccurrences(of: #"^(\s*[cC]\d+)['’]s\s"#, with: "$1 ", options: [.regularExpression, .caseInsensitive])
-            guard let r = s.range(of: #"^\s*[cC]\d+(?=[\s:(])"#, options: .regularExpression), let k = try? f.clip(.string(s[r].trimmingCharacters(in: .whitespaces))) else { continue }
+            guard let r = s.range(of: #"^\s*[cC]\d+(?=[\s:(])"#, options: .regularExpression), let k = try? f.clip(.string(s[r].trimmingCharacters(in: .whitespaces))), !f.comp.clips.contains(where: { Easing.key($0.name) == Easing.key(all) }) else { continue }
             let own = [k.name, k.says].filter { !$0.isEmpty }.map { "|\\b\(NSRegularExpression.escapedPattern(for: $0))\\b" }.joined()
             // (“c4, the last clip” is all of it.)
             let said = s[r.upperBound...].replacingOccurrences(of: #"“[^”]*”|"[^"]*"|\[[^\]]*\]|\{[^}]*\}|<[^>]*>|\b(first|second|middle|last|end) (clip|video|shot|scene|text|title|image|photo|picture|one)\b"# + own, with: " ", options: [.regularExpression, .caseInsensitive]), w = Op.words(said), times = Finder.times(said)
@@ -619,7 +623,9 @@ enum Editing {
             // "the last 2 seconds of c2", "c2 first half"
             let long = times.first.flatMap { TimeText.read(.string($0), rate: f.comp.rate, length: f.comp.duration) } ?? (has("half") ? k.duration / 2 : has("second") ? 1 : 0), isLate = has("last", "end", "ending") || has("second") && has("half")
             if times.count < 2, isLate || has("first", "start", "beginning"), long > 0, long < k.duration, let t = only(["from": .number((isLate ? k.end - long : k.start).tidy), "to": .number((isLate ? k.end : k.start + long).tidy)]) { return t }
-            let way = Editing.only(said, nil, .string(k.id), f), isPart = has("first", "last", "half", "part", "start", "beginning", "end", "ending", "middle", "rest", "second", "seconds") || times.count > 1 && !f.owns(times, k).all || has("from", "after", "since", "before", "until", "till") && !times.isEmpty
+            // "c5 e8", "c5 glow": an effect on it.
+            let effect = k.effects.first { e in w.contains(e.id) || w.filter { $0 != "the" }.joined() == Easing.key(k.called(e)) }.map { "To take only that effect off: \(Show.call("remove_effect", ["clip": .string(k.id), "effect": .string($0.id)]))." }
+            let way = effect ?? Editing.only(said, nil, .string(k.id), f), isPart = has("first", "last", "half", "part", "start", "beginning", "end", "ending", "middle", "rest", "second", "seconds") || w.contains { $0.range(of: #"^e\d+$"#, options: .regularExpression) != nil } || times.count > 1 && !f.owns(times, k).all || has("from", "after", "since", "before", "until", "till") && !times.isEmpty
             guard way != nil || isPart else { continue }
             let whole = list.count == 1 ? JSON.string(k.id) : .string(list.compactMap { t in t.range(of: #"[cC]\d+"#, options: .regularExpression).map { String(t[$0]) } }.joined(separator: ", "))
             throw CommandError("Nothing was deleted: “\(all)” \(way == nil ? "can mean" : "is") only a part of \(k.label)\(way == nil ? ", which runs from \(Show.time(k.start)) to \(Show.time(k.end))" : ""). \(way ?? "To take a part out: \(k.lane == 0 ? Show.call("delete_range", ["from": "<start>", "to": "<end>"]) : "\(Show.call("split", ["clip": .string(k.id), "at": "<start>, <end>"])), then delete_clips with that part").") To delete all of \(list.count == 1 ? "it" : "them"): \(call.again(["clip": whole])).")

@@ -205,8 +205,10 @@ final class Finder {
         default:
             var s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
             // ("from c5" alone can mean everything behind it, too.)
-            s = s.replacingOccurrences(of: #"^((both|only|just|the clips?|clips?)\s+(?=[cC]\d+\b)|(from|between)\s+(?=[cC]\d+\s*(→|[-–=]+>|-|–|to|and)\s*[cC]\d+))"#, with: "", options: [.regularExpression, .caseInsensitive])
+            s = s.replacingOccurrences(of: #"^((both|only|just|((the )?clips?[\s_]?)?ids?|(the )?clips?)[\s:=]+(?=[cC]\d+\b)|(from|between)\s+(?=[cC]\d+\s*(→|[-–=]+>|-|–|to|and)\s*[cC]\d+))"#, with: "", options: [.regularExpression, .caseInsensitive])
             s = s.replacingOccurrences(of: #"^[#@]?([cC]\d+)[.!?:]?$"#, with: "$1", options: .regularExpression)
+            // "coast (c2)"
+            if let r = s.range(of: #"\s*\([cC]\d+\)$"#, options: .regularExpression), let c = headed(String(s[r]).trimmingCharacters(in: CharacterSet(charactersIn: " ()"))), Easing.key(String(s[..<r.lowerBound])) == Easing.key(c.name) { return [c.id] }
             if let l = try sounding(s) ?? labels(s) { return l }
             // A line of an outline: "title c2–c5 0:01.00–0:04.00 on lanes 1 to 4: …".
             if let r = s.range(of: #"^(the )?title [cC]\d+(–[cC]\d+|(, [cC]\d+)* and [cC]\d+)?(?= |:|$)"#, options: [.regularExpression, .caseInsensitive]) { s = String(s[r]).replacingOccurrences(of: "^(the )?title ", with: "", options: [.regularExpression, .caseInsensitive]) }
@@ -244,12 +246,12 @@ final class Finder {
 
     /// "c5 “Hello” and the title c9–c12 “Ada”": clips as answers write them, each with its id. In “c5 and the song” there are two as well.
     private func labels(_ s: String) throws -> [String]? {
-        func isOne(_ w: String) -> Bool { headed(w) != nil || w.range(of: #"^(the )?title [cC]\d+"#, options: [.regularExpression, .caseInsensitive]) != nil }
+        func isOne(_ w: String) -> Bool { headed(w) != nil || w.range(of: #"^(the )?title [cC]\d+|\([cC]\d+\)$"#, options: [.regularExpression, .caseInsensitive]) != nil }
         guard isOne(s) else { return nil }
         // (A name can have an “and” in it. What a line of an outline tells of a clip is no other clip.)
         let bare = comp.clips.reduce(s) { t, k in Finder.apart(k.name).count > 1 ? t.replacingOccurrences(of: k.name, with: " ", options: .caseInsensitive) : t }
-        let all = Finder.apart(bare), isLine = s.range(of: #"\d:\d\d"#, options: .regularExpression) != nil
-        guard all.count > 1, Stretch.isID(all[0]) || all.allSatisfy({ isOne($0) || !isLine && !look($0, whole: true).clips.isEmpty }) else { return nil }
+        let all = Finder.apart(bare), isLine = s.range(of: #"\d:\d\d|\|"#, options: .regularExpression) != nil
+        guard all.count > 1, all.allSatisfy(isOne) || !isLine && (Stretch.isID(all[0]) || all.allSatisfy({ isOne($0) || !look($0, whole: true).clips.isEmpty })) else { return nil }
         return try all.flatMap { try words(.string($0)) }
     }
 
@@ -286,10 +288,10 @@ final class Finder {
     /// What stands behind an id is the name of the clip, or what a line of an outline tells of it. “c5 or c6” and “c5 World” name another one there, and
     /// “c2 from 1 to 3” is only a part of it.
     private func behind(_ word: String, _ c: Clip) throws {
-        guard let r = word.range(of: #"^\s*[cC]\d+(?=[\s:(“"])"#, options: .regularExpression), case let rest = String(word[r.upperBound...]), case let k = Easing.key(rest), !k.isEmpty else { return }
+        guard let r = word.range(of: #"^\s*[cC]\d+(?=[\s:(“"])"#, options: .regularExpression), case let rest = String(word[r.upperBound...]), case let k = Easing.key(rest), !k.isEmpty, Easing.key(word) != Easing.key(c.name) else { return }
         let own = [c.name, c.says].map(Easing.key).filter { !$0.isEmpty }, w = Op.words(rest), bare = Easing.key(rest.replacingOccurrences(of: #"^[\s:(]*(and|or|the)\s"#, with: "", options: [.regularExpression, .caseInsensitive]))
         let named = own.contains(bare) ? nil : comp.clips.first { $0.id != c.id && Easing.key($0.name) == bare }
-        if named == nil, own.contains(where: { $0.count > 2 ? k.contains($0) : w.contains($0) }) || own.contains(where: { k.count > 7 && $0.hasPrefix(k) }) { return }
+        if named == nil, own.contains(where: { $0.count > 2 ? k.contains($0) : w.contains($0) }) || own.contains(where: { k.count > 2 && $0.hasPrefix(k) }) { return }
         // (“c5, not c6” is c5.)
         if named == nil, rest.range(of: #"^[\s:(,]*(but not|not|without|except|instead of|rather than)\s"#, options: [.regularExpression, .caseInsensitive]) != nil { return }
         if let other = named ?? comp.clips.first(where: { $0.id != c.id && w.contains($0.id) }) {
