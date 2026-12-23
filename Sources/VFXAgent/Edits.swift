@@ -35,6 +35,19 @@ enum Edits {
         return l.isEmpty ? "" : ", \(Read.list(Array(l.prefix(12))))\(l.count > 12 ? "…" : "") with it"
     }
 
+    /// Says who else had to make room, or closed up. (In the outline all of them had other times, and nobody knew why.)
+    static func tellMoved(_ was: Comp?, _ now: Comp?, but ids: Set<ID> = [], _ call: Call) {
+        // (In a batch the next step is fixed already.)
+        guard call.draft == nil, let was, let c = now, case let own = ids.union(partners(ids, was)) else { return }
+        let pushed = was.clips.filter { o in !own.contains(o.id) && c.clip(o.id).map { abs($0.start - o.start) > c.frame / 2 } ?? false }.compactMap { c.clip($0.id) }
+        // A title is one thing.
+        let all = Titles.each(pushed, c).flatMap { title, some -> [(lane: Int, start: Double, name: String)] in
+            guard let main = Titles.main(title), let from = title.map(\.start).min(), some.count == title.count else { return some.map { ($0.lane, $0.start, $0.label) } }
+            return [(main.lane, from, "the title \(Titles.ids(title)) “\(main.says)”")]
+        }.sorted { ($0.lane == 0 ? 0 : 1, $0.start) < ($1.lane == 0 ? 0 : 1, $1.start) }
+        if !all.isEmpty { call.warn("Because of that others moved as well: \(all.prefix(3).map { "\($0.name) to \(Show.time($0.start))" }.joined(separator: ", "))\(all.count > 3 ? " and \(all.count - 3) more" : "").") }
+    }
+
     static func change(_ id: ID, _ comp: ID, in p: inout Project, _ f: (inout Clip) throws -> Void) rethrows {
         try p.edit(comp) { c in if let i = c.index(id) { try f(&c.clips[i]) } }
     }

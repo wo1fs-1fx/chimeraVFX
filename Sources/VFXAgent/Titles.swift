@@ -100,6 +100,28 @@ enum Titles {
         return "on lanes \(a) to \(b)"
     }
 
+    /// The lane that clips go to together, and the one of theirs that gets there: the lowest, or below the main lane the highest. So none of them ends
+    /// up in the main lane by the way, where it would push the pictures on. `up`: so many lanes higher; past the main lane they go as a whole.
+    static func aim(_ clips: [Clip], _ lane: Int?, up: Int? = nil, _ c: Comp, _ call: Call) -> (from: Int, to: Int?) {
+        let seen = clips.filter { $0.kind != .audio }, all = (seen.isEmpty ? clips : seen).map(\.lane)
+        guard let low = all.min(), let high = all.max() else { return (0, lane) }
+        if let up { return low < high && low * high > 0 && (low + up) * (high + up) <= 0 ? up < 0 ? (high, -1) : (low, 1) : (low, low + up) }
+        if lane == 0, low != 0, low < high, clips.contains(where: { !parts($0.id, c).isEmpty }) {
+            call.warn("The main lane shows one clip at a time, and a title has several at once, so it lies above the main lane.")
+            return (low, 1)
+        }
+        return (lane ?? 0 < 0 ? high : low, lane)
+    }
+
+    /// A clip of a title with the time of all of it, and its lowest lane: what comes after one of them comes after the title.
+    static func asOne(_ k: Clip, _ c: Comp) -> Clip {
+        let t = parts(k.id, c)
+        guard let a = t.map(\.start).min(), let b = t.map(\.end).max(), let low = t.map(\.lane).min() else { return k }
+        var k = k
+        (k.start, k.duration, k.lane) = (a, b - a, low)
+        return k
+    }
+
     /// What it says, then what else it is made of: "c4 text “Ada Lovelace”, c5 text “Mathematician”, c2 shape “Line”, c3 shape “Window”".
     static func contents(_ parts: [Clip]) -> String {
         let first = main(parts), texts = parts.filter { $0.id == first?.id } + parts.filter { $0.kind == .text && $0.id != first?.id }, rest = parts.filter { $0.kind != .text && !Carrier.isOne($0) }
@@ -209,10 +231,11 @@ enum Titles {
             return try trim(parts, start: from, end: from + d, s.call, s.comp, in: &p)
         case .lane:
             guard let n = Setter.lane(v, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
-            Timeline.move(Set(parts.map(\.id)), by: 0, lanes: n - first.lane, comp: s.comp, in: &p)
-            guard let now = p.comp(s.comp)?.clip(first.id)?.lane, now != first.lane else { return nil }
-            if now != n { s.call.warn("Lane \(n) has no room there, so the title begins on lane \(now).") }
-            return "moved to lanes \(now) to \(now + (parts.last { !Carrier.isOne($0) }?.lane ?? first.lane) - first.lane)"
+            let go = aim(parts, n, c, s.call), to = go.to ?? n
+            Timeline.move(Set(parts.map(\.id)), by: 0, lanes: to - go.from, comp: s.comp, in: &p)
+            guard let k = parts.first(where: { $0.lane == go.from }), let new = p.comp(s.comp), let now = new.clip(k.id)?.lane, now != go.from, case let all = lanes(parts.compactMap { new.clip($0.id) }) else { return nil }
+            if now != to { s.call.warn("Lane \(to) has no room there, so the title is \(all).") }
+            return "moved to \(all.dropFirst(3))"
         case .place:
             guard let b = box(parts, p, c) else { return nil }
             let size = b.max - b.min, middle = (b.min + b.max) * 0.5, v = Easing.key(name).hasPrefix("cent") ? "center" : v

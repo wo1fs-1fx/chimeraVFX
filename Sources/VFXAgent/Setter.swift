@@ -611,11 +611,13 @@ struct Setter {
             }
             guard let even = p.comp(comp)?.clip(k.id) else { return "" }
             let said = try speed(even, s, in: &p)
+            Spot.settle(k, call, comp, in: &p)
             return "one speed instead of its ramp, \(said.isEmpty ? "1× (now \(Show.seconds(even.duration)) long)" : said)"
         }
         if abs(k.speed - s) < 1e-9 { return "" }
         let along = (p.comp(comp).map { Edits.source(k, $0) } ?? []).filter { !own.contains($0) }
         Timeline.setSpeed(Set(along + [k.id]), s, comp: comp, in: &p)
+        Spot.settle(k, call, comp, in: &p)
         let now = p.comp(comp)?.clip(k.id) ?? k
         let tip = p.comp(comp).flatMap { SlowMotionWords.tip(now, p, $0) }.map { "; \($0)" } ?? ""
         return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)\(Edits.with(along))\(tip)"
@@ -656,6 +658,7 @@ struct Setter {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
+        if lane ?? k.lane <= k.lane { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(n.lane).") }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }

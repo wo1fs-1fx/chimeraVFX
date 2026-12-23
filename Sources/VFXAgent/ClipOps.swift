@@ -139,7 +139,7 @@ struct Spot {
             (lane, how) = (-1, "connect")
         }
         if let lane, c.lane(lane).locked { throw CommandError("\(Show.lane(lane).prefix(1).uppercased() + Show.lane(lane).dropFirst()) is locked. Use another one, or unlock it with set_lane.") }
-        if let a = next {
+        if let a = next.map({ Titles.asOne($0, c) }) {
             k.lane = lane ?? a.lane
             k.start = call.has("after") ? a.end : a.start
             how = how ?? (k.lane == a.lane ? "insert" : "connect")
@@ -178,7 +178,8 @@ struct Spot {
 
     /// "at": 0 on the main lane: the clips that were there go on after the new ones, and take along what lies over them.
     static func room(for count: Int = 1, since c: Comp, _ call: Call, in p: Project) {
-        guard call["at"] != nil, call["how"] == nil, let now = p.comp(c.id) else { return }
+        guard let now = p.comp(c.id) else { return }
+        guard call["at"] != nil, call["how"] == nil else { return Edits.tellMoved(c, now, call) }
         let later = c.clips.filter { k in now.clip(k.id).map { $0.start > k.start + c.frame * 0.6 } ?? false }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
         guard let k = later.first, let new = now.clip(k.id) else { return }
         call.warn("\(Finder.some(later, 4)) \(later.count == 1 ? "begins" : "begin") \((new.start - k.start).short) s later now, to make room for \(count == 1 ? "it" : "them").")
@@ -187,13 +188,21 @@ struct Spot {
     /// Where that will be, for those who count the time until an “end”. What nothing is said about goes behind the others in its lane.
     static func begin(_ usual: Usual, _ call: Call, _ f: Finder) throws -> Double {
         if let t = try f.moment("at") { return t }
-        if let j = call["after"] ?? call["before"], let a = try? f.clip(j) { return call.has("after") ? a.end : a.start }
+        if let j = call["after"] ?? call["before"], let a = (try? f.clip(j)).map({ Titles.asOne($0, f.comp) }) { return call.has("after") ? a.end : a.start }
         let lane = try call.lane(f.comp), row = usual == .main || usual == .above && lane == 0
         return try row && way(call) != "connect" ? Timeline.lane(lane ?? 0, of: f.comp).last?.end ?? 0 : 0
     }
 
     static func way(_ call: Call) throws -> String? {
         try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
+    }
+
+    /// After a clip got another time or length, for which its lane may have no room: a picture goes under the words there, like one that is put there.
+    /// Where it went all the same is told. `k` is how it was, `lane` the one that was asked for.
+    static func settle(_ k: Clip, on lane: Int? = nil, _ call: Call, _ comp: ID, in p: inout Project) {
+        guard case let from = lane ?? k.lane, let c = p.comp(comp), let n = c.clip(k.id), n.lane != from else { return }
+        if from > 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: from, call, comp, in: &p) }
+        if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on lane \(from), so \(k.id) went to lane \(now).") }
     }
 
     static func slideUnder(_ ids: [ID], from lane: Int, _ call: Call, _ comp: ID, in p: inout Project) {
@@ -681,6 +690,7 @@ public enum Adding {
             let placed = !last.isEmpty || p.comp(f.comp.id)?.clip(k.id)?.props["position"] != nil
             try finish([k.id], last, call, f.comp.id, in: &p)
             if !placed { Titles.dodge([k.id], f.comp.id, call, in: &p) }
+            Spot.room(since: f.comp, call, in: p)
             return ((k.id, f.comp.id, p), "Add text “\(Clip.title(saying: words))”")
         }
         if let c = new.comp(comp), let k = c.clip(id) {
@@ -801,6 +811,7 @@ public enum Adding {
             try finish([k.id], more, call, f.comp.id, in: &p)
             // The same once more over itself is no other picture.
             if let n = p.comp(f.comp.id)?.clip(k.id), case let l = try call.lane(f.comp), let o = f.comp.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) }) { p = was; call.hush(to: told); return ((o.id, f.comp.id, p, o), "Add \(k.name.lowercased())") }
+            Spot.room(since: f.comp, call, in: p)
             return ((k.id, f.comp.id, p, nil), "Add \(k.name.lowercased())")
         }
         if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0) } ?? "") For a second one say where, with “position”. Another place for this one: \(Show.call("set", ["clip": .string(o.id), "set": ["position": "<x, y>"]])).", data: ["clip": .string(o.id), "clips": .list([o.id])]) }

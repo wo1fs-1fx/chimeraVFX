@@ -116,6 +116,36 @@ import VFXEffects
         #expect(b.ok(["op": "delete_clips", "clip": "titles"]).ok && b.c.clips.map(\.id) == ["c5"])
     }
 
+    /// Below the main lane it lies with all its clips. None of them gets into the row of pictures, where it would push those on.
+    @Test func aTitleGoesToTheBackAsAWhole() throws {
+        let b = try bench(), all = ["c1", "c2", "c3", "c4"], old = b.c
+        func lanes() -> [Int] { all.map { b.k($0).lane } }
+        let up = [1, 2, 3, 4], below = [-4, -3, -2, -1]
+        let ways: [(op: String, lane: JSON, to: [Int])] = [("move", "back", below), ("move", 1, up), ("move", "down", below), ("move", "up", up), ("set", -1, below), ("set", 0, up), ("move", -2, [-5, -4, -3, -2]), ("move", "main", up)]
+        for x in ways {
+            let r = b.ok(["op": .string(x.op), "clip": x.op == "set" ? "c4" : "c2", "lane": x.lane])
+            #expect(lanes() == x.to && b.c.clips.allSatisfy { $0.start == old.clip($0.id)?.start }, "\(x): \(r.all)")
+        }
+        b.ok(["op": "move", "clip": "c1", "lane": 2])
+        #expect(b.ok(["op": "set", "clip": "c3", "lane": 0]).warnings.contains { $0.contains("so it lies above the main lane") } && lanes() == up)
+        let copy = b.ok(["op": "duplicate", "clip": "c2", "lane": -1]).clips.map { b.k($0) }
+        #expect(copy.map(\.lane) == below && copy.map(\.start) == all.map { b.k($0).start } && b.k("c5").start == 0)
+        // One that is put there from the first is where it can be, and says so.
+        let low = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada", "Poet"], "at": 6, "duration": 3, "lane": -1])
+        #expect(low.clips.map { b.k($0).lane } == up && low.warnings.contains("A title goes above the main lane, so it is on lanes 1 to 4."), "\(low.all)")
+    }
+
+    /// What is put before or behind a part of a title goes before or behind all of it, and the next title makes room as a whole. It is named once.
+    @Test func titlesMakeRoomAsAWhole() throws {
+        let b = try bench(), next = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ben", "Cook"], "at": 5, "duration": 3]).clips, old = b.c
+        for (side, id) in [("after", "c1"), ("after", "c4"), ("before", next[0]), ("before", next[3])] {
+            let r = b.ok(["op": "add_solid", "color": "black", side: .string(id), "duration": 2]), n = b.k(r.clip), by = b.k(next[0]).start - 5
+            #expect(near(n.start, side == "after" ? 4 : 5, 0.001) && near(by, 2, 0.001) && next.allSatisfy { near(b.k($0).start - (old.clip($0)?.start ?? 0), by, 0.001) }, "\(side) \(id): \(r.all)")
+            #expect(b.c.clips.allSatisfy { k in next.contains(k.id) || k.id == n.id || k.start == old.clip(k.id)?.start } && r.warnings.contains("Because of that others moved as well: the title \(next[0])–\(next[3]) “Ben” to 0:07.00."), "\(side) \(id): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+    }
+
     /// Words that follow each other are told in their order, whichever is the largest.
     @Test func wordsInARowKeepTheirOrder() throws {
         let b = try Bench.trip(), said = b.ok(["op": "add_title", "title": "Word Slam", "texts": ["LOOK A LITTLE CLOSER"]]).message

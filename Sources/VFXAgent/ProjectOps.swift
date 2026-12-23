@@ -240,6 +240,8 @@ extension Op {
                 if given.isEmpty { throw CommandError("Say what to change: “name”, “format” (the size of the frame), “fps”, “background”, “range” (the part to export) or “notes”. What clips have is changed with set.") }
                 return CommandResult("Nothing to change: it is like that already.")
             }
+            // (Switched on, it closes its gaps at once.)
+            if changes.contains(where: { $0.hasPrefix("magnetic") }) { Edits.tellMoved(call.base?.mainComp, call.edited?.mainComp, call) }
             return CommandResult("Changed \(changes.joined(separator: "; ")).")
         },
         Op("duplicate_project", .projects, .changes, "Copies a project, to try something without touching the original", [Arg("name", .text, "Name of the copy", aliases: ["title", "new_name"])], aliases: ["copy_project"], order: ["name"], example: ["name": "Trip, short version"]) { call in
