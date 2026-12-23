@@ -216,6 +216,7 @@ extension FrameContext {
         h.combine(colored); h.combine(covers)
         let view = !covers && effects.contains { $0.1.margin?($0.2) == .infinity } ? Geometry.placement(clip, size: content.size, e, time: clip.start + t).view(of: comp.size) : nil
         if let view { h.combine(view.middle); h.combine(view.size) }
+        let part = cropValues(clip, e, t).map(FrameContext.part)
         if moves { h.combine(t); h.combine(fingerprint) }
         if hears { h.combine(e.loudness?(clip.start + t)) }
         // Sound that is still being worked out looks silent at first.
@@ -244,6 +245,7 @@ extension FrameContext {
         var shape: Picture?, started = false
         for (fx, def, v) in effects {
             var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start, view: view)
+            if let part { m.part = part }
             if carrier, def.kind == .generator {
                 // What its crop and masks leave of the solid is where they show, whatever color it has.
                 if !started { shape = try content.shape?(mask) }
@@ -460,6 +462,12 @@ extension FrameContext {
         return v
     }
 
+    /// What a crop leaves of a picture: left, top, right, bottom, from 0 to 1.
+    private static func part(_ crop: ParamValues) -> SIMD4<Float> {
+        let l = crop["cropLeft"] / 100, r = 1 - crop["cropRight"] / 100, t = crop["cropTop"] / 100, b = 1 - crop["cropBottom"] / 100
+        return SIMD4(Float(l), Float(t), Float(max(l, r)), Float(max(t, b)))
+    }
+
     /// Stands in for a file that isn't there.
     private func missing(_ comp: Comp, _ clip: Clip, _ px: (Int, Int, Double), _ size: Vec2? = nil) -> Content {
         Content(size: size ?? comp.size, width: px.0, height: px.1, density: px.2, identity: 404, draw: { _ in
@@ -534,9 +542,8 @@ extension FrameContext {
         var u = base
         u.size = SIMD4(Float(width), Float(height), Float(stored.0), Float(stored.1))
         if let c = crop {
-            let l = c["cropLeft"] / 100, r = 1 - c["cropRight"] / 100, t = c["cropTop"] / 100, b = 1 - c["cropBottom"] / 100
-            u.crop = SIMD4(Float(l), Float(t), Float(max(l, r)), Float(max(t, b)))
-            let side = min(max(0, r - l) * Double(width), max(0, b - t) * Double(height))
+            u.crop = FrameContext.part(c)
+            let side = min(Double(u.crop.z - u.crop.x) * Double(width), Double(u.crop.w - u.crop.y) * Double(height))
             u.cropMore.x = Float(c["cropRound"] / 100 * side / 2)
             u.cropMore.y = Float(c["cropFeather"] * scale)
             u.cropMore.w = Float(c["softSides"])
