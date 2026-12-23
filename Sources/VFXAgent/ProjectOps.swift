@@ -42,16 +42,21 @@ enum Format {
             // "vertical (1080x1920)": the size in it.
             if let r = s.range(of: #"\d{2,5}\s*[x×X*]\s*\d{2,5}"#, options: .regularExpression), r != s.startIndex..<s.endIndex { return size(String(s[r])) }
             // "Full HD portrait", "4K 9:16": one word says the shape, another how fine it is.
-            let words = s.split { !$0.isLetter && !$0.isNumber && $0 != ":" }.map(String.init)
+            let words = words(s)
             guard words.count > 1 else { return nil }
-            // "Instagram Reels", "instagram square": it shows several shapes, so its name only counts where no other word says which.
-            func isOpen(_ w: String) -> Bool { ["instagram", "feed", "post"].contains(Easing.key(w)) }
-            func isShape(_ w: String) -> Bool { !isOpen(w) && !["hd", "fullhd", "1080p", "4k", "uhd", "2160p", "720p", "1440p", "2k", "qhd", "youtube", "tv", "film"].contains(Easing.key(w)) && size(w) != nil }
-            let all = (words.contains(where: isShape) ? words.filter { !isOpen($0) } : words).compactMap(size), wide = all.first { $0.w > $0.h }
+            let all = (isOpen(s) ? words : words.filter { !open.contains(Easing.key($0)) }).compactMap(size), wide = all.first { $0.w > $0.h }
             guard let tall = all.first(where: { $0.w <= $0.h }) else { return wide }
             let fine = Double(wide?.h ?? 1080) / 1080
             return ((Double(tall.w) * fine).whole, (Double(tall.h) * fine).whole)
         }
+    }
+
+    private static func words(_ s: String) -> [String] { s.split { !$0.isLetter && !$0.isNumber && $0 != ":" }.map(String.init) }
+    private static let open: Set<String> = ["instagram", "feed", "post"], fine: Set<String> = ["hd", "fullhd", "1080p", "4k", "uhd", "2160p", "720p", "1440p", "2k", "qhd", "youtube", "tv", "film"]
+    /// Instagram shows several shapes: its name only stands for one where no other word says which, unlike in "Instagram Reels" and "instagram square".
+    static func isOpen(_ s: String) -> Bool {
+        let list = words(s)
+        return list.contains { open.contains(Easing.key($0)) } && !list.contains { w in !open.contains(Easing.key(w)) && !fine.contains(Easing.key(w)) && size(w) != nil }
     }
 
     /// "1080p60", "4K @ 30", "vertical, 60 fps": how many pictures a second, and the rest. (Without a word for it only what is usual: "1080p 16:9" and "1080p 10-bit" say nothing about that.)

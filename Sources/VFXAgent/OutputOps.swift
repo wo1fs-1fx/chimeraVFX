@@ -495,7 +495,7 @@ enum Output {
         /// Whether that is the shape the video has. nil when it says none.
         func isOwn(_ t: String) -> Bool? {
             guard let f = Format.size(t) else { return nil }
-            return abs(Double(f.w) / Double(f.h) / (Double(c.width) / Double(c.height)) - 1) < 0.02 || c.width != c.height && (isTall ? ["portrait", "vertical"] : ["landscape", "horizontal", "wide", "widescreen"]).contains(Easing.key(t))
+            return abs(Double(f.w) / Double(f.h) / (Double(c.width) / Double(c.height)) - 1) < 0.02 || c.width != c.height && (isTall ? ["portrait", "vertical"] : ["landscape", "horizontal", "wide", "widescreen"]).contains(Easing.key(t)) || c.height >= c.width && Format.isOpen(t)
         }
         // "1080p (Full HD)", "4K vertical": one word says how fine it is, the others say the shape or nothing about the picture.
         let fine = [#"\b\d{3,4}\s*p(?![a-z])"#, #"\b[248]\s*k\b"#, #"\b(ultra\s*|u|q)hd\b"#, #"\b(full\s*|f)?hd\b"#]

@@ -89,12 +89,20 @@ enum Media {
         return out
     }
 
-    /// The project's own copy of a file that had to be converted, as long as that wasn't changed since.
-    private static func twin(_ path: String, _ f: Finder) -> String? {
-        func changed(_ u: URL) -> Date? { (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
-        let u = URL(fileURLWithPath: path)
-        guard let own = f.copies(of: path).first.flatMap({ Places.file($0, project: f.project.id) }), let a = changed(u), let b = changed(own), a <= b, MediaProbe.needsConversion(u) else { return nil }
-        return own.path
+    /// The copies a project has of files that had to be converted, by the paths of those. (One that was changed since is another file.)
+    private static func converts(_ paths: [String], _ f: Finder) -> [String: (item: MediaItem, file: URL)] {
+        let own = f.project.media.filter { $0.path.hasPrefix("asset:") }.compactMap { m in Places.file(m, project: f.project.id).map { (item: m, file: $0) } }
+        let known = Dictionary(own.flatMap { o in Places.origins(of: o.file).map { ($0, o) } }, uniquingKeysWith: { a, _ in a })
+        func facts(_ u: URL) -> (size: Int, date: Date)? {
+            guard let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]), let size = v.fileSize, let date = v.contentModificationDate else { return nil }
+            return (size, date)
+        }
+        return Dictionary(paths.compactMap { p in
+            let u = Tools.place(p)
+            // (What was copied as it is has its size.)
+            guard let o = known[u.path], let a = facts(u), let b = facts(o.file), a.size != b.size, a.date <= b.date, MediaProbe.needsConversion(u) else { return nil }
+            return (p, o)
+        }, uniquingKeysWith: { a, _ in a })
     }
 
     /// Copies that work, in the project's folder, in place of files macOS can't open.
@@ -277,7 +285,7 @@ enum Media {
                 throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             if !FileManager.default.fileExists(atPath: Tools.place(w).path), !w.contains("*"), case let m = f.copies(of: w), m.count == 1 { return m }
-            if !w.contains("*"), twin(Tools.place(w).path, f) != nil, let m = f.copies(of: w).first { return [m] }
+            if let own = converts([w], f)[w] { return [own.item] }
             let found = try probe(try Tools.files([w]).files, call)
             return looks ? found : try kept(found, call)
         }
@@ -336,8 +344,7 @@ enum Media {
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
         var made: [URL] = []
         defer { for u in made { Exporter.note(u, isLoose: false) } }
-        // (What was converted once needn't be again.)
-        let files = found.files.map { twin($0, f) ?? $0 }
+        let done = converts(found.files, f), files = found.files.map { done[$0]?.file.path ?? $0 }
         var items = try probe(try call.flag("convert") ?? false ? converted(files, call, project: id, &made) : files, call)
         // What lies in the project's own folder goes wherever the project goes.
         for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }

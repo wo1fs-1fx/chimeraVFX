@@ -329,7 +329,7 @@ import VFXRender
         b.engine.pretend([.init(start: 0.5, end: 0.9, text: "Hello")])
         for op in ["remove_silence", "add_captions"] {
             let call = #"\#(op) {"project": "trip", "clip": "\#(voice)"}"#
-            b.no(["op": .string(op)], "The talk is inside the group \(group) “Talk”.", call)
+            b.no(["op": .string(op)], "Somebody talks inside the group \(group) “Talk”.", call)
             b.no(["op": .string(op), "clip": .string(group)], "\(group) “Talk” is a group.", call)
         }
         // Beside others that can be listened to it isn't passed over in silence.
@@ -348,6 +348,12 @@ import VFXRender
         let v = try Bench.trip(), film = try add(v, Material.talk, at: 0, lane: 0, spoken: true)
         v.ok(["op": "speed_ramp", "clip": .string(film), "points": [["at": 0, "speed": 1], ["at": 3, "speed": 2]]])
         for j in [["op": "remove_silence"], ["op": "remove_silence", "clip": .string(film)], ["op": "add_captions"]] as [JSON] { v.no(j, "\(film) “talk” has a speed ramp.", #"set {"project": "trip", "clip": "\#(film)", "set": {"speed": 1}}"#, "That takes the ramp away.") }
+        // Beside somebody else who talks it is only told that nothing was done to them.
+        _ = try add(v, Material.voice, at: 20, lane: -1, spoken: true)
+        let inside = try add(v, Material.voice, at: 30, lane: -1, spoken: true), talk = v.ok(["op": "group", "clip": .string(inside), "name": "Talk"]).clip
+        #expect(v.ok(["op": "remove_silence"]).warnings.contains { $0 == #"Somebody talks inside the group \#(talk) “Talk”. To cut the pauses in it: remove_silence {"project": "trip", "clip": "\#(inside)"}."# })
+        v.ok(["op": "ungroup", "clip": .string(talk)])
+        #expect(v.ok(["op": "remove_silence", "clip": "all"]).warnings.contains("\(film) “talk” has a speed ramp, so it was left out."))
         v.ok(["op": "set", "clip": .string(film), "set": ["speed": 1]])
         #expect(v.ok(["op": "remove_silence"]).message.hasPrefix("Cut "))
     }
