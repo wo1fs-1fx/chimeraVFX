@@ -457,9 +457,9 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         store.relieve(0)
         #expect(store.bytes < 2 << 20)
         #expect(numbers(m, [2]) == [60])
-        // After a fault of the graphics processor all of them are decoded anew.
+        // After a fault of the graphics processor all of them are decoded anew. (What is being decoded just then still arrives.)
         store.renew()
-        #expect(store.bytes == 0)
+        #expect(store.bytes < 1 << 20)
         #expect(numbers(m, [2, 1]) == [60, 30])
     }
 

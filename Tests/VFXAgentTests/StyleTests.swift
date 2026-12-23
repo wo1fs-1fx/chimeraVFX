@@ -22,7 +22,8 @@ struct StyleTests {
         for l in Style.all where !l.line.contains("normal speed") {
             let words = l.line.components(separatedBy: ": ")[1].components(separatedBy: ", ")[0], was = try b.comp
             let r = b.ok(["op": "style", "clip": "c1", "style": .string(words)])
-            #expect(try b.comp != was && r.message.hasPrefix("c1 “beach”: \(words) → "), "\(words): \(r.message)")
+            // (“warmer” only means itself.)
+            #expect(try b.comp != was && [" → ", "."].contains { r.message.hasPrefix("c1 “beach”: \(words)\($0)") }, "\(words): \(r.message)")
             b.ok(["op": "undo"])
             #expect(try b.comp == was, "\(words)")
         }
@@ -129,7 +130,9 @@ struct StyleTests {
             #expect(fx.count == 1)
             return (l["name"]?.text ?? "", ["temperature", "contrast", "exposure"].map { ChimeraFX.amount(of: $0, in: l).tidy })
         }
-        b.ok(["op": "style", "clip": "c1", "style": "warmer, more contrast, a bit brighter"])
+        // (Not “warmer → warmer”.)
+        let r = b.ok(["op": "style", "clip": "c1", "style": "warmer, more contrast, a bit brighter"])
+        #expect(r.message.contains(": warmer; more contrast; brighter."), "\(r.all)")
         #expect(try look("c1").has == [35, 35, 15])
         // A look that is named beside them has all of it, and a word that only stands for colors changes it as well.
         b.ok(["op": "apply_look", "clip": "c2", "look": "Midnight Blue"])

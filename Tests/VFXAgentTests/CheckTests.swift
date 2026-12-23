@@ -250,6 +250,14 @@ import VFXCore
         b.ok(["op": "undo"])
         #expect(!b.ok(["op": "batch", "commands": [low, ["op": "move", "clip": "$1.clip", "lane": "front"]]]).all.contains("can't be seen"))
         b.ok(["op": "undo"])
+        // A picture of the main lane is laid over on purpose, but not when it goes behind the others. Words on it never are.
+        let back = b.ok(["op": "move", "clip": "c3", "lane": "back"])
+        #expect(back.warnings.contains { $0.hasPrefix("c3 “Solid” can't be seen: ") }, "\(back.all)")
+        b.ok(["op": "undo"])
+        b.ok(["op": "move", "clip": "c6", "after": "c1", "lane": 0])
+        let laid = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 2, "duration": 2, "lane": 1])
+        #expect(laid.warnings.contains { $0.hasPrefix("c6 “Hello” can't be seen: \(laid.clip) “beach” lies in front of it") } && !laid.all.contains("c1 “Solid” can't be seen"), "\(laid.all)")
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
         // A group hides as much as what is in it, a half-clear color doesn't.
         b.ok(["op": "delete_clips", "clip": .string("\(over), \(next)")])
         let clear = b.ok(["op": "add_solid", "color": "#00000080", "at": 4, "duration": 4, "lane": 2]).clip

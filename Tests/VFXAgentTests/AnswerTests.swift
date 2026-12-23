@@ -778,6 +778,8 @@ import VFXRender
             #expect(r.w == w && r.h == h, "\(s) of \(c.width)×\(c.height): \(r)")
         }
         for s in ["50", "20", "8mbps", "20mbps", "1080x", "3%"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
+        // So many megabytes a second say nothing about the whole file.
+        #expect(Output.megabytes("1080p 5mb/s") == nil && Output.megabytes("8 Mbps") == nil && Output.megabytes("1080p, max 20 MB") == 20)
         let b = try Bench.colors(), u = b.folder.appendingPathComponent("a.mp4")
         let r = b.ok(["op": "export_video", "file": .string("\"\(b.folder.path)/a.avi\""), "format": "video/mp4", "size": "20MB", "quality": "best", "to": 0.2])
         #expect(r.warnings == ["“20MB” says how large the file may be, so it was read as \"max_mb\": 20.", "The file ends in .mp4 instead of .avi, to fit what is in it."], "\(r.all)")
@@ -803,6 +805,9 @@ import VFXRender
         // In a folder every moment is a file of its own.
         for (at, name) in [(1, "trip-1s.png"), (2.5, "trip-2.5s.png"), ("1, 2.5", "trip-1s-2.5s.png")] as [(JSON, String)] { #expect(b.ok(["op": "render_frame", "at": at, "file": .string(b.folder.path + "/stills/"), "width": 64]).message.contains("/stills/\(name).")) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: b.folder.path + "/stills").count == 3)
+        for (more, name) in [(["output_dir": .string(b.folder.path), "filename": "Two words"], "Two words.mp4"), (["folder": .string(b.folder.path + "/")], "trip.mp4")] as [([String: JSON], String)] {
+            #expect(b.ok(.object(["op": "export_video", "to": 0.1].merging(more) { $1 })).data["file"]?.text == b.folder.path + "/" + name)
+        }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)

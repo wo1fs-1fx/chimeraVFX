@@ -38,6 +38,8 @@ extension Op {
                 given["file"] = nil
                 for (k, v) in o { if let a = op.arg(k) { given[a.name] = given[a.name] ?? v } else { rest[k] = rest[k] ?? v } }
             }
+            // "folder": "/Users/me/Desktop", "name": "trip"
+            if let k = rest.keys.first(where: { ["folder", "directory", "dir", "outputfolder", "outputdirectory", "outputdir"].contains(Easing.key($0)) }), let d = rest[k]?.text, d.contains("/"), case let n = given["file"]?.text ?? "", !n.contains("/") { (given["file"], rest[k]) = (.string(d + "/" + n), nil) }
             if given["size"] == nil, let w = rest.keys.first(where: { Easing.key($0) == "width" }), let h = rest.keys.first(where: { Easing.key($0) == "height" }), let x = rest[w]?.text, let y = rest[h]?.text { (given["size"], rest[w], rest[h]) = (.string("\(x)x\(y)"), nil, nil) }
             else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(x.value.whole) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
             // "video/mp4"
@@ -308,7 +310,7 @@ enum Output {
         var asked = try sides.count == 2 ? "\(sides[0].value.whole)x\(sides[1].value.whole)" : call.text("size") ?? shape
         // "size": "20MB" is about the file and not about the picture, "1080p, max 20 MB" about both.
         if let z = asked, let m = megabytes(z) {
-            let rest = z.replacingOccurrences(of: #"(\b(max(imum)?|under|below|up to|at most|less than)\s*)?"# + bytes, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .alphanumerics.inverted)
+            let rest = z.replacingOccurrences(of: #"[\s,]*(\b(max(imum)?|under|below|up to|at most|less than|at|about|around|with)\s*)?"# + bytes, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .alphanumerics.inverted)
             if rest.contains(where: \.isNumber) || Format.size(rest) != nil {
                 call.warn(most == nil ? "“\(z)” was read as \"size\": \"\(rest)\" and \"max_mb\": \(m.short)." : "“max_mb” was sent too, so only “\(rest)” was taken of “\(z)”.")
                 asked = rest
@@ -318,9 +320,7 @@ enum Output {
             }
             most = most ?? m
         }
-        // "1080p60", "4K @ 30 fps"
-        if let z = asked, let r = z.range(of: #"(?<=\dp)[\s@/]*\d{2,3}(\.\d+)?(\s*fps\b|(?![\d.]*\s*[\w%×*]))|[\s@/]*\b\d{1,3}(\.\d+)?\s*fps\b"#, options: [.regularExpression, .caseInsensitive]), let n = Double(z[r].filter { $0.isNumber || $0 == "." }) {
-            let rest = z.replacingCharacters(in: r, with: "").trimmingCharacters(in: .whitespaces)
+        if let z = asked, let (n, rest) = Format.rate(z) {
             if rate != n { call.warn(rate.map { "“fps” is \($0.short), so the \(n.short) in “\(z)” was left out." } ?? "“\(z)” was read as \(rest.isEmpty ? "" : "“\(rest)” with ")\(n.short) frames per second.") }
             (rate, asked) = (rate ?? n, rest.isEmpty ? nil : rest)
         }
@@ -443,7 +443,7 @@ enum Output {
         return CommandResult(ok: j.state != .failed, j.isOver ? j.text : j.text + ". Ask again: \(Show.call("export_status", ["export": .string(j.id), "wait": .number(((j.left ?? 20) / 5).rounded().clamped(4, 9) * 5)]))", project: project ?? j.project, data: j.json)
     }
 
-    private static let bytes = #"\d[\d.]*\s*[kmg](i?b|ilobytes?|egabytes?|igabytes?)\b"#
+    private static let bytes = #"\d[\d.]*\s*[kmg](i?b|ilobytes?|egabytes?|igabytes?)\b(?!\s*(/|per\b))"#
 
     /// "25 MB", "500 kB", "1 GB" in megabytes. nil when that isn't in it.
     static func megabytes(_ s: String) -> Double? {
