@@ -516,7 +516,11 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
-        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) {
+            // (Behind clips of the same files it would show all of them twice, so it takes their place.)
+            let there = Timeline.lane(0, of: p.mainComp).contains { $0.media != nil && $0.kind.isVisual }
+            said.append("To cut the videos to it\(there ? ", in place of the clips on the main lane" : ""): \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4, "replace": there ? true : .null])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))")
+        }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
             let f = try call.engine.tools.footage(of: new, project: p.id)

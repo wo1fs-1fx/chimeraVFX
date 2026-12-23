@@ -238,20 +238,31 @@ enum Titles {
         }
     }
 
-    /// Gives a title other edges. A new start moves all of it, so what comes in piece by piece keeps its rhythm. A new end is that of the clips
-    /// that last until the end; what shows only for a while keeps its time.
-    static func trim(_ parts: [Clip], start: Double, end: Double, _ call: Call, _ comp: ID, in p: inout Project) throws -> String? {
-        guard let c = p.comp(comp), let from = parts.map(\.start).min(), let to = parts.map(\.end).max() else { return nil }
-        let by = c.snapToFrame(start) - from, long = c.snapToFrame(end - start), more = long - (to - from), late = max(0.3, (to - from) * 0.1)
-        guard abs(by) > 1e-6 || abs(more) > 1e-6 else { return nil }
+    /// Where the clips of a title are with other edges, and the one that would have no time left.
+    private static func edges(_ parts: [Clip], by: Double, long: Double, _ c: Comp) -> (plan: [ID: Clip]?, spans: [(start: Double, end: Double)], lost: Clip?) {
+        let from = parts.map(\.start).min() ?? 0, to = parts.map(\.end).max() ?? 0, more = long - (to - from), late = max(0.3, (to - from) * 0.1)
         let plan = abs(more) > 1e-6 ? designed(parts, start: from + by, duration: long, c) : nil
         let now = parts.map { k -> (start: Double, end: Double) in
             if let d = plan?[k.id] { return (d.start, d.end) }
             return (k.start + by, max(0, to - k.end) < late ? k.end + by + more : min(k.end + by, from + by + long))
         }
-        if let k = zip(parts, now).first(where: { $1.end < $1.start + c.frame * 0.5 })?.0 {
-            throw CommandError("\(Show.seconds(long)) is too short for this title: its “\(k.name)” only comes after \(Show.seconds(k.start - from)).")
-        }
+        return (plan, now, zip(parts, now).first { $1.end < $1.start + c.frame * 0.5 }?.0)
+    }
+
+    /// Whether a title can end at a moment. What comes in piece by piece needs its time.
+    static func canEnd(_ parts: [Clip], at end: Double, _ c: Comp) -> Bool {
+        guard let from = parts.map(\.start).min(), case let long = c.snapToFrame(end - from), long > c.frame / 2 else { return false }
+        return edges(parts, by: 0, long: long, c).lost == nil
+    }
+
+    /// Gives a title other edges. A new start moves all of it, so what comes in piece by piece keeps its rhythm. A new end is that of the clips
+    /// that last until the end; what shows only for a while keeps its time.
+    static func trim(_ parts: [Clip], start: Double, end: Double, _ call: Call, _ comp: ID, in p: inout Project) throws -> String? {
+        guard let c = p.comp(comp), let from = parts.map(\.start).min(), let to = parts.map(\.end).max() else { return nil }
+        let by = c.snapToFrame(start) - from, long = c.snapToFrame(end - start), more = long - (to - from)
+        guard abs(by) > 1e-6 || abs(more) > 1e-6 else { return nil }
+        let (plan, now, lost) = edges(parts, by: by, long: long, c)
+        if let k = lost { throw CommandError("\(Show.seconds(long)) is too short for this title: its “\(k.name)” only comes after \(Show.seconds(k.start - from)).") }
         // All of it goes up together where a lane has no room.
         let ids = Set(parts.map(\.id))
         var up = 0

@@ -188,8 +188,9 @@ enum Editing {
 
     /// How to keep only a part of the video. What comes after it goes first, so that the times before it still hold.
     static func keeping(_ a: JSON, _ b: JSON, but stay: JSON = .null) -> String {
-        let tail = Easing.key(b.text ?? "") == "end" ? "" : Show.call("delete_range", ["from": b, "to": "end", "keep": stay]) + ", then "
-        return "To keep only \(a.text ?? "that") to \(b.text ?? "that") of the video: \(tail)\(Show.call("delete_range", ["from": 0, "to": a, "keep": stay]))."
+        let tail = Easing.key(b.text ?? "") == "end" ? [] : [Show.call("delete_range", ["from": b, "to": "end", "keep": stay])]
+        let head = Read.number(a)?.value == 0 ? [] : [Show.call("delete_range", ["from": 0, "to": a, "keep": stay])]
+        return "To keep only \(a.text ?? "that") to \(b.text ?? "that") of the video: \((tail + head).joined(separator: ", then "))."
     }
 
     /// A cut with a start and an end: what is between them goes, or it is all that stays. One of the two destroys most of a clip.
@@ -553,7 +554,7 @@ enum Editing {
             let f = try call.finder(p), ripple = try call.flag("ripple") ?? false, named: [Clip]
             do { named = try f.editable() } catch let e as CommandError {
                 // ("main_lane_clip_86", "last clip": what is there at that time is a clip with a name.)
-                guard let w = call["clip"]?.text, f.isUnknown(w), let t = try? f.moment("end"), !["start", "in", "out", "duration"].contains(where: call.has), let k = Timeline.lane(0, of: f.comp).first(where: { $0.contains(t) }), !k.locked, !f.comp.lane(0).locked else { throw e }
+                guard let w = call["clip"]?.text, f.isUnknown(w), let t = try? f.moment("end"), !["start", "in", "out", "duration"].contains(where: call.has), let k = Timeline.lane(0, of: f.comp).first(where: { $0.contains(t) && t > $0.start + f.comp.frame / 2 }), !k.locked, !f.comp.lane(0).locked else { throw e }
                 throw CommandError("\(e) At \(Show.time(t)) it is \(k.label) (\(Show.span(k))): \(Show.call("trim", ["clip": .string(k.id), "end": .number(t.tidy)])).")
             }
             // A title counts once.
@@ -567,8 +568,15 @@ enum Editing {
                 clips = [last]
             }
             if clips.count > 1, call.has("start") || call.has("in") || call.has("out") {
-                let stretch = (call["start"] ?? call["in"]).flatMap { a in (call["end"] ?? call["out"]).map { (a, $0) } }
-                throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.\(stretch.map { " \(keeping($0.0, $0.1, but: call["except"] ?? .null)) To take that part out instead: \(Show.call("delete_range", ["from": $0.0, "to": $0.1, "keep": call["except"] ?? .null]))." } ?? "")")
+                // (A part of the video is one that lies in it and isn't all of it.)
+                let all = f.comp.duration, e = f.comp.frame, stay = call["except"] ?? .null
+                let part = [call["start"] ?? call["in"], call["end"] ?? call["out"]].compactMap { $0.flatMap { try? f.time($0, "start") } }.map { min(max(0, $0), all) }.sorted()
+                var ways = ""
+                if part.count == 2, part[1] > part[0] + e, part[0] > e || part[1] < all - e {
+                    let a = JSON.number(part[0].tidy), b: JSON = part[1] < all - e ? .number(part[1].tidy) : "end"
+                    ways = " \(keeping(a, b, but: stay)) To take that part out instead: \(Show.call("delete_range", ["from": a, "to": b, "keep": stay]))."
+                }
+                throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.\(ways)")
             }
             let under = call.has("duration") ? Editing.under(clips, f.comp, call) : []
             clips.removeAll { k in under.contains { $0.id == k.id } }
@@ -982,7 +990,7 @@ enum Editing {
                 throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).\(tip)")
             }
             // ("from": "end-2", "to": 12 can only be about the end of the video.)
-            if b < a, call["from"]?.text?.lowercased().hasPrefix("end") ?? false { throw CommandError("“to” is before “from”, which is at \(Show.time(a)). To let the video end at \(Show.time(b)): \(Show.call("delete_range", ["from": .number(b.tidy), "to": "end"])).") }
+            if b < a, call["from"]?.text?.lowercased().hasPrefix("end") ?? false { throw CommandError("“to” is before “from”, which is at \(Show.time(a)).\(b > f.comp.frame ? " To let the video end at \(Show.time(b)): \(Show.call("delete_range", ["from": .number(b.tidy), "to": "end"]))." : "") To take its last \(Show.seconds(f.comp.duration - a)) off: \(Show.call("delete_range", ["from": .number(a.tidy), "to": "end"])).") }
             guard b > a else { throw CommandError("“to” has to be after “from”.\(a > b ? " \(Show.call("delete_range", ["from": .number(b.tidy), "to": .number(a.tidy)]))" : "")") }
             let end = min(b, f.comp.duration), locked = f.comp.clips.filter { f.comp.isLocked($0) && $0.start < end && $0.end > a && !keep.contains($0.id) }
             if !locked.isEmpty {
@@ -1246,6 +1254,7 @@ enum Editing {
         }
         guard let first = points.map(\.t).min(), let k = row.first(where: { abs($0.start - first) < 0.3 }) ?? row.first(where: { $0.contains(first) }) else { return CommandError("Say which “clip” gets the ramp. \(f.roster())") }
         let one = Set(points.map(\.v)).count == 1
+        if one, k.props["timeRemap"]?.isAnimated != true, abs(k.speed - points[0].v) < 0.001 { return CommandError("Say which “clip” gets the ramp. \(k.label) (\(Show.span(k))) plays at \(k.speed.short)× all the way already. \(f.roster())") }
         let how: String = one ? Show.call("set", ["clip": .string(k.id), "set": ["speed": .number(points[0].v)]])
             : Show.call("speed_ramp", ["clip": .string(k.id), "points": .array(points.map { ["time": .number(max(0, $0.t - k.start).tidy), "speed": .number($0.v)] })])
         return CommandError("Say which “clip” it is about. At \(Show.time(first)) it is \(k.label) (\(Show.span(k)))\(one ? ", and one speed for all of it is no ramp" : "; “time” counts from the start of the clip"): \(how).")
