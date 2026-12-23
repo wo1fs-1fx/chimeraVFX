@@ -131,7 +131,7 @@ extension AppModel {
     /// ⌥P, ⌥R, ⌥T, ⌥A: a keyframe of one setting at the playhead for all selected clips. Where each of them has one there already, it goes.
     func toggleKeys(_ id: String) {
         let all = keyable(), list = all.filter { $0.spec(id) != nil }, there = hasKeys(id), near = tolerance
-        guard !list.isEmpty else { if let k = all.first { say("\(all.count == 1 ? "“\(k.title)” has" : "These clips have") no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).") }; return }
+        guard !list.isEmpty else { if !all.isEmpty { sayMissing(id, all) }; return }
         editComp(there ? "Remove Keyframe" : "Add Keyframe") { c in
             for k in list {
                 guard let i = c.index(k.id) else { continue }
@@ -144,6 +144,11 @@ extension AppModel {
         timeline.opened.formUnion(list.map(\.id))
         // (While only some rows show, its row comes to them.)
         timeline.shown?.insert(id)
+    }
+
+    /// These clips have no such setting: a null isn't seen, a sound lies nowhere.
+    func sayMissing(_ id: String, _ all: [Clip]) {
+        say("\(all.count == 1 ? "“\(all[0].title)” has" : "These clips have") no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).")
     }
 
     /// True when all selected clips under the playhead have a keyframe of a setting there.
