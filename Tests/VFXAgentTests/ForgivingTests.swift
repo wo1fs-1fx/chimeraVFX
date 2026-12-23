@@ -283,6 +283,20 @@ import VFXCore
         #expect(b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "Gold Dust"], "has no preset “Gold Dust”").message.contains("of its own") == false)
     }
 
+    /// Longer than its clip a movement would never get to where it was to go: 125% instead of 130%.
+    @Test func aMovementEndsWithItsClip() throws {
+        for c in [["duration": 4], ["start": 0, "duration": 9], ["start": 1, "duration": 3], ["end": 40]] as [[String: JSON]] {
+            let b = try Bench.colors(), r = b.ok(.object(c.merging(["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 130]) { $1 })), k = b.k("c3").prop("scale").keys
+            #expect(k.count == 2 && k[1].t == 2 && k[0].t == (c["start"]?.double ?? 0) && r.warnings.contains { $0.hasPrefix("c3 is only 2 s long, so the movement takes ") }, "\(c): \(r.all)")
+        }
+        // Keyframes stay where they are put, and a round of what repeats itself is as long as it is.
+        let b = try Bench.colors()
+        b.ok(["op": "animate", "clip": "c3", "property": "scale", "keyframes": [["time": 0, "value": 100], ["time": 4, "value": 130]]])
+        #expect(b.k("c3").prop("scale").keys.last?.t == 4)
+        b.ok(["op": "animate", "clip": "c4", "property": "rotation", "from": 0, "to": 20, "duration": 3, "loop": "pingpong"])
+        #expect(b.k("c4").prop("rotation").keys.last?.t == 3)
+    }
+
     /// One clip and both of its ends: the whole video faded in and out, and the clip got nothing.
     @Test func whoseEndsAreMeant() throws {
         func ends(_ c: JSON, group: Bool = false) throws -> (Bench, String) {

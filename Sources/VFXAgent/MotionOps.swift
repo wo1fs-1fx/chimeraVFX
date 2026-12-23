@@ -572,6 +572,12 @@ enum Motion {
                 let said = try ends.map { try f.time($0.value, $0.name, in: k) }, l = min(k.duration, long ?? (said.count == 2 && said[1] > said[0] ? said[1] - said[0] : 0.5)), more = ["from": start, "to": goal].compactMapValues { $0 }
                 throw CommandError("\(k.id) is over by then: it is \(Show.seconds(k.duration)) long, and “start” and “end” are seconds from its start. For its last \(Show.seconds(l)): \(Show.call("animate", .object(["clip": .string(k.id), "property": .string(name), "start": .number((k.duration - l).tidy), "end": .number(k.duration.tidy)].merging(more) { x, _ in x })))")
             }
+            // Four seconds in a clip of three: what was asked for is where it ends, and cut off it would never get there. (Of what repeats itself one round is that
+            // long, and one movement for several clips is the same in all of them.)
+            if one, b > k.duration + f.comp.frame, !call.has("loop") {
+                call.warn("\(k.id) is only \(Show.seconds(k.duration)) long, so the movement takes \(Show.seconds(k.duration - a)), until its end, and not \(Show.seconds(b - a)).")
+                b = k.duration
+            }
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
             // "From 100 to 120" is how something gets bigger, and opacity ends at 100. “Nothing moves” was read as advice to begin at 80.
