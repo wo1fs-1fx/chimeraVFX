@@ -205,7 +205,8 @@ final class CommandLineTool: @unchecked Sendable {
     }
 
     private func ops(_ group: String?) -> Int32 {
-        if json { say(Op.table.string(pretty: true)); return 0 }
+        // (“ops full --json”: the tools as a model is shown them.)
+        if json { say(group.flatMap { ["basic", "full", "all"].contains($0) ? MCPServer.Choice($0) : nil }.map(MCPServer.definitions) ?? Op.table.string(pretty: true)); return 0 }
         if let group { return help(group) }
         say(Reference.overview())
         return 0
