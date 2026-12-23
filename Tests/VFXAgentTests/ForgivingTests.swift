@@ -366,12 +366,12 @@ import VFXCore
         for (names, effects, opacity) in [("vhs and glow", ["vhs", "glow"], []), ("film grain and vignette", ["filmGrain", "vignette"], []), ("black and white", ["blackWhite"], []), ("reverse, vhs + fade in", ["vhs"], [0, 100]), ("fade, vhs", ["vhs"], [0, 100]),
                                           ("fade in and out", [], [0, 100, 100, 0]), ("vhs, vhs", ["vhs"], []), ("brightness, contrast", ["colorAdjust"], []), ("black and white and grain", ["blackWhite", "filmGrain"], []), ("slide in and fade out", [], [100, 0]),
                                           ("fade in and blur", ["gaussianBlur"], [0, 100]), ("glow with fade in", ["glow"], [0, 100]), ("fade in and zoom in", [], [0, 100]),
-                                          ("strong vhs and glow", ["vhs", "glow"], []), ("golden glow and grain", ["glow", "filmGrain"], []), ("Golden Reel and vhs", ["chimeraFX", "vhs"], []), ("warm and golden", ["chimeraFX"], []), ("vintage and faded", ["chimeraFX"], [])] as [(String, [String], [Double])] {
+                                          ("strong vhs and glow", ["vhs", "glow"], []), ("golden glow and grain", ["glow", "filmGrain"], []), ("Golden Reel and vhs", ["chimeraFX", "vhs"], []), ("Golden Reel 50% and vhs 30%", ["chimeraFX", "vhs"], []), ("opacity 50% and vhs", ["vhs"], []), ("warm and golden", ["chimeraFX"], []), ("vintage and faded", ["chimeraFX"], [])] as [(String, [String], [Double])] {
             let r = b.ok(["op": "add_effect", "clip": .string(k), "effect": .string(names), "settings": names == "brightness, contrast" ? ["brightness": 20, "contrast": 10] : [:]]), c = try b.clip(k)
             #expect(c.effects.map(\.type) == effects && c.prop("opacity").keys.map(\.v.number) == opacity && c.reversed == names.hasPrefix("reverse"), "\(names): \(r.all)")
             #expect(!r.all.contains("already") && r.all.contains("was put on once") == (names == "vhs, vhs"), "\(r.all)")
             // What went on in one call comes off in one.
-            if !["vhs, vhs", "brightness, contrast", "fade in and zoom in"].contains(names) { b.ok(["op": "remove_effect", "clip": .string(k), "effect": .string(names)]); #expect(try b.clip(k).effects.isEmpty && !b.clip(k).reversed && b.clip(k).props.values.allSatisfy(\.keys.isEmpty), "\(names)"); b.ok(["op": "undo"]) }
+            if !["vhs, vhs", "brightness, contrast", "fade in and zoom in", "opacity 50% and vhs"].contains(names) { b.ok(["op": "remove_effect", "clip": .string(k), "effect": .string(names)]); #expect(try b.clip(k).effects.isEmpty && !b.clip(k).reversed && b.clip(k).props.values.allSatisfy(\.keys.isEmpty), "\(names)"); b.ok(["op": "undo"]) }
             b.ok(["op": "undo"])
         }
         // Each gets what is said of it, also inside a batch where only that names the project.
@@ -417,7 +417,7 @@ import VFXCore
         let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, clip = JSON.string(k)
         func now(_ k: String) throws -> [[String: Double]] { try b.clip(k).effects.map { $0.params.compactMapValues(\.value.number) } }
         for op in ["add_effect", "set_effect"] {
-            for (name, params) in [("vhs with strong noise", [["noise": 70]]), ("glow with a radius of 20", [["radius": 20]]), ("strong vhs with noise 80%", [["noise": 80, "wear": 75]]), ("more contrast and less saturation", [["contrast": 35, "saturation": -40]]), ("strong vhs and glow", [["wear": 75], [:]])] as [(String, [[String: Double]])] {
+            for (name, params) in [("vhs with strong noise", [["noise": 70]]), ("glow with a radius of 20", [["radius": 20]]), ("strong vhs with noise 80%", [["noise": 80, "wear": 75]]), ("more contrast and less saturation", [["contrast": 35, "saturation": -40]]), ("strong vhs and glow", [["wear": 75], [:]]), ("vhs 80% and glow 30%", [["wear": 80], ["amount": 30]])] as [(String, [[String: Double]])] {
                 let r = b.ok(["op": .string(op), "clip": clip, "effect": .string(name)])
                 #expect(try now(k) == params, "\(op) \(name): \(r.all)")
                 b.ok(["op": "undo"])
@@ -427,7 +427,13 @@ import VFXCore
         b.ok(["op": "add_effect", "clip": clip, "effect": "Golden Reel, vhs, glow"])
         b.ok(["op": "set_effect", "clip": clip, "effect": "strong vhs and golden glow"]); b.ok(["op": "set_effect", "clip": clip, "effect": "Golden Reel 50%"]); b.ok(["op": "set_effect", "clip": clip, "effect": "vhs with low noise"])
         #expect(try now(k)[0]["strength"] == 50 && now(k)[1] == ["wear": 75, "noise": 24] && now(k)[2]["radius"] == 80)
-        #expect(b.ok(["op": "set_effect", "clip": clip, "effect": "subtle vhs", "preset": "Third Copy"]).all.contains("“subtle” in “subtle vhs” was left out, as “preset” is “Third Copy”"))
+        b.ok(["op": "set_effect", "clip": clip, "effect": "vhs 60% and glow 30%"])
+        #expect(try now(k)[1]["wear"] == 60 && now(k)[2]["amount"] == 30)
+        // Where the call says what to change, that is only what the effect is called.
+        for more in [["settings": ["mix": 70]], ["enabled": false], ["preset": "Third Copy"]] as [[String: JSON]] {
+            let r = b.ok(.object(["op": "set_effect", "clip": clip, "effect": "strong vhs"].merging(more) { $1 }))
+            #expect(r.all.contains("“strong” in “strong vhs” was left out, because the call already says what to change.") && (try? now(k)[1]["wear"]) == (more["preset"] == nil ? 60 : 55), "\(r.all)")
+        }
         // A look isn't all that such a name says, and what isn't there is told.
         b.ok(["op": "remove_effect", "clip": clip, "effect": "Golden Reel and strong vhs"])
         #expect(try b.clip(k).effects.map(\.type) == ["glow"])
