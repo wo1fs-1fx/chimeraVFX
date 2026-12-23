@@ -189,6 +189,20 @@ import VFXCore
         #expect(all.contains("beach"))
     }
 
+    /// The name says what goes, and beside it stands what is to stay: the call that was offered took that away, too.
+    @Test func namesThatDeleteLeaveSomeOut() throws {
+        let b = try film(), hello = try id("Hello", b), all = Set(try left(b))
+        func rest(_ call: JSON) throws -> Set<String> { b.ok(call); let l = Set(try left(b)); b.ok(["op": "undo"]); return l }
+        for call: JSON in [["op": "delete_texts", "except": .string(hello)], ["op": "delete_layer", "layer": 1, "except": "Hello"], ["op": "delete_text", "clip": "texts", "keep": .string(hello)]] { #expect(try rest(call) == all.subtracting(["World"]), "\(call.string())") }
+        for call: JSON in [["op": "delete_everything", "except": .string(hello)], ["op": "delete_all_except", "clips": [.string(hello)]], ["op": "keep_only", "name": "Hello"]] { #expect(try rest(call) == ["Hello"], "\(call.string())") }
+        #expect(try rest(["op": "delete_all_except", "lane": 0]) == ["beach", "street"])
+        // What is asked about leaves it out as well.
+        let r = b.no(["op": "delete_text", "clip": "all", "except": .string(hello)], "To take out")
+        #expect(!r.all.contains("“Hello”"), "\(r.all)")
+        b.no(["op": "delete_audio", "except": "music"], "there are no sounds but", #""muted": true"#)
+        #expect(try Set(left(b)) == all)
+    }
+
     /// What is locked was meant to stay, and the call that unlocks it works: on a locked lane that is the lane, not its clips.
     @Test func locksHold() throws {
         let b = try film(), hello = try id("Hello", b), all = Set(try left(b))
