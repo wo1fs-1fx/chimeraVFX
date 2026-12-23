@@ -1038,9 +1038,10 @@ enum Editing {
                     throw CommandError("Nothing moved: the main lane begins at 0 and has no gaps, so all of it can't start \(Show.seconds(abs(by))) \(by > 0 ? "later. To put something in front of it: \(Show.call("add_solid", ["color": "black", "duration": .number(by.tidy), "before": .string(head.id)]))." : "earlier.")")
                 }
                 Timeline.move(set, by: t - first.start, lanes: (lane ?? first.lane) - first.lane, comp: c.id, in: &p)
-                // A picture that comes down, out of the main lane, or only to another time, goes under the words there. One that goes up, or in front of all others, is meant to cover them.
-                if first.lane == 0 || lane ?? first.lane <= first.lane, lane ?? 0 < Edits.top(c) {
-                    if clips.count == 1 { Spot.settle(first, on: lane, call, c.id, in: &p) } else { Spot.settle(clips, up: (lane ?? first.lane) - first.lane, call, c.id, in: &p) }
+                // A picture that comes down, out of the main lane, or only to another time, goes under the words there. In front of all others it is meant to cover them.
+                if lane ?? 0 < Edits.top(c) {
+                    let up = (lane ?? first.lane) - first.lane
+                    if clips.count == 1 { Spot.settle(first, on: lane, call, c.id, in: &p) } else { Spot.settle(clips, up: up, up > 0 && first.lane > 0 ? .over : .on, call, c.id, in: &p) }
                 }
                 if let lane, let k = (clips.first { $0.lane == first.lane && $0.kind != .audio } ?? clips.first { $0.lane == first.lane }).flatMap({ p.comp(c.id)?.clip($0.id) }), k.lane != lane { call.warn(Setter.missed(lane, k)) }
                 if clips.count == 1 || clips.count > named.count, let k = p.comp(c.id)?.clip(clips.count == 1 ? first.id : clips.first { $0.lane == first.lane }?.id ?? first.id) {
@@ -1411,8 +1412,8 @@ enum Editing {
                 start = put.last { $0.lane == 0 && c.magnetic }?.end ?? start + span
             }
             if !quiet.isEmpty { call.warn("\(quiet.joined(separator: ", ")) \(quiet.count == 1 ? "is" : "are") muted, because the sound would play twice.") }
-            // Pictures that aren't to lie over the original go under the words there, and so do those of the main lane.
-            if dl <= 0 || aim.from == 0 { Spot.settle(meant, up: 0, call, c.id, in: &p) }
+            // Pictures go under the words there. Those that are to lie over the original are meant to cover the words of their lane, too.
+            Spot.settle(meant, up: 0, dl > 0 && aim.from > 0 ? .over : .on, call, c.id, in: &p)
             // Where the first one couldn't go.
             if case let mine = clips.filter({ own.contains($0.id) }), let i = mine.firstIndex(where: { $0.lane == aim.from }), let k = p.comp(c.id)?.clip(new[i]), case let t = want + mine[i].start - first.start {
                 if time != nil, k.lane == 0, c.magnetic, abs(k.start - t) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.") }

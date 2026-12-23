@@ -41,11 +41,16 @@ struct Setter {
                 (gone, went) = (Set(row.map(\.id)), n)
                 Timeline.move(gone.union(Edits.partners(gone, c).subtracting(ids)), by: 0, lanes: n, comp: comp, in: &p)
                 // (Pictures go under the words of that lane, like one alone. In front of all others they are meant to lie over the words, too.)
-                if n < Edits.top(c) { Spot.settle(row, up: n, call, comp, in: &p) }
+                if n < Edits.top(c) { Spot.settle(row, up: n, .on, call, comp, in: &p) }
             }
             // (What lay in front of another one still does.)
             func height(_ id: ID) -> Int { (c.clip(id)?.lane ?? 0) * (n < 0 ? -1 : 1) }
             order = ids.enumerated().sorted { (height($0.element), $0.offset) < (height($1.element), $1.offset) }.map(\.element)
+        }
+        // "+1": each would run into the next one, which is to go on as well, so the last one goes first.
+        if ids.count > 1, let t = all.first(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) })?.value, let sign = (t["time"] ?? t).text?.trimmingCharacters(in: .whitespaces).first, "+-−".contains(sign) {
+            func way(_ id: ID) -> Double { (before?.clip(id)?.start ?? 0) * (sign == "+" ? -1 : 1) }
+            order = order.enumerated().sorted { (way($0.element), $0.offset) < (way($1.element), $1.offset) }.map(\.element)
         }
         for id in order {
             var changes: [String] = []
@@ -89,7 +94,7 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
-            if gone.contains(id), !changes.contains(where: { $0.hasPrefix("moved to ") }), let c = p.comp(comp), let now = c.clip(id) {
+            if gone.contains(id), !changes.contains(where: { $0.hasPrefix("moved to ") || $0.contains(", moved to ") }), let c = p.comp(comp), let now = c.clip(id) {
                 if now.lane != went { call.warn(Setter.missed(went, now)) }
                 changes.insert("moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([id], c).subtracting(ids)))", at: 0)
             }
@@ -175,9 +180,10 @@ struct Setter {
     /// A clip that gets longer and goes elsewhere needs the room there and not where it was, so it goes first.
     private func placeFirst(_ all: [(name: String, value: JSON)], _ id: ID, _ p: Project) -> [(name: String, value: JSON)] {
         func at(_ names: [String]) -> Int? { all.firstIndex { names.contains(Easing.key($0.name)) } }
-        let speed = at(["speed", "playbackspeed", "rate"]), length = at(["duration", "length"])
-        guard let s = at(["start", "at", "starttime"]), all[s].value["end"] == nil, let l = [speed, length].compactMap({ $0 }).min(), l < s, let c = p.comp(comp), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return all }
-        let long = length.flatMap { TimeText.read(shifted(k, "duration", all[$0].value, c), rate: c.rate, length: c.duration) }, fast = speed.flatMap { try? Setter.speed(all[$0].value, was: k.speed, note: { _ in }) }
+        let speed = at(["speed", "playbackspeed", "rate"]), length = at(["duration", "length"]), end = at(["end", "endtime"])
+        guard let s = at(["start", "at", "starttime"]) ?? at(["lane", "track", "layer"]), all[s].value["end"] == nil, let l = [speed, length, end].compactMap({ $0 }).min(), l < s, let c = p.comp(comp), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return all }
+        func time(_ i: Int, _ name: String) -> Double? { TimeText.read(shifted(k, name, all[i].value, c), rate: c.rate, length: c.duration) }
+        let long = length.flatMap { time($0, "duration") } ?? end.flatMap { time($0, "end") }.map { $0 - k.start }, fast = speed.flatMap { try? Setter.speed(all[$0].value, was: k.speed, note: { _ in }) }
         if long.map({ $0 < k.duration }) ?? fast.map({ $0 > k.speed }) ?? false { return all }
         var all = all
         all.insert(all.remove(at: s), at: l)
@@ -827,7 +833,7 @@ struct Setter {
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
         // (In front of all others it is meant to lie over the words, too.)
-        if k.lane == 0 || lane ?? k.lane <= k.lane, lane ?? 0 < Edits.top(c) { Spot.settle(k, on: lane, call, comp, in: &p) }
+        if lane ?? 0 < Edits.top(c) { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, k.lane != 0 || at != k.start { call.due[k.id] = at }

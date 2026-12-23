@@ -255,6 +255,14 @@ import VFXCore
         b.ok(["op": "undo"])
         #expect(!b.ok(["op": "batch", "commands": [low, ["op": "move", "clip": "$1.clip", "lane": "front"]]]).all.contains("can't be seen"))
         b.ok(["op": "undo"])
+        // The lane above all others can be locked or hidden: then it goes on the next one.
+        for shut in ["locked", "hidden"] {
+            b.ok(["op": "set_lane", "lane": 3, .init(shut): true])
+            let k = b.ok(low).clip
+            b.ok(["op": "move", "clip": .string(k), "lane": "front"])
+            #expect(try b.clip(k).lane == 4 && !lines(b).contains("can't be seen"), "\(shut): \(lines(b))")
+            for _ in 0..<3 { b.ok(["op": "undo"]) }
+        }
         // A picture of the main lane is laid over on purpose, but not when it goes behind the others. Words on it never are.
         let back = b.ok(["op": "move", "clip": "c3", "lane": "back"])
         #expect(back.warnings.contains { $0.hasPrefix("c3 “Solid” can't be seen: ") }, "\(back.all)")

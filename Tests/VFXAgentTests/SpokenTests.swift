@@ -192,6 +192,7 @@ import VFXCore
         #expect(s["project"] == "trip" && s["clip"]?.strings == ["c1"] && s["scale"] == 120)
         // A command to copy names a clip by its id, also behind another note.
         #expect(Read.joined(["“src” was taken as “media”.", "c4 “owl” (5×5) is odd: set {\"clip\": \"c4\"}."])[1] == "c4 “owl” (5×5) is odd: set {\"clip\": \"c4\"}.")
+        #expect(Read.joined(["c7 “Ada” stays in front of it.", "c8 “Poet” stays in front of it."]) == ["c7 “Ada” and c8 “Poet” stay in front of it."])
     }
 
     @Test func partsBeyondTheFile() throws {
