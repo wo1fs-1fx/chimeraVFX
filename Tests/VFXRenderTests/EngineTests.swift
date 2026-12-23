@@ -619,7 +619,9 @@ final class TestReel: MediaSource, @unchecked Sendable {
         tries = 0
         #expect(try LostFrame.again(0.001) { tries += 1; if tries < 5 { throw LostFrame(full) }; return tries } == 5)
         #expect(LostFrame.GaveUp(last: LostFrame(full)).description.contains("no memory left for this frame"))
-        for (e, most) in [(theirs, 6), (ours, 3)] {
+        let fault = NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.pageFault.rawValue))
+        #expect(LostFrame(fault).isFault && !LostFrame(full).isFault && !LostFrame(ours).isFault)
+        for (e, most) in [(theirs, 6), (ours, 3), (fault, 5)] {
             tries = 0
             #expect { try LostFrame.again(0.001) { tries += 1; throw LostFrame(e) } } throws: { $0 is LostFrame.GaveUp }
             #expect(tries == most)

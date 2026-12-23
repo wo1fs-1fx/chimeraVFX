@@ -205,13 +205,13 @@ extension GenerateEffects {
           float4 color = premul(mixColor(p.color1.rgb, p.color2.rgb, k), mix(p.color1.a, p.color2.a, k));
           if (p.look == 2) {
             // Three strands: the wave, a calmer one, and one that swings against them.
-            float half_ = max(p.fill * 0.006 * side, 0.5); float3 near = 1e9; float2 a[3], b[3];
+            float half_ = max(p.fill * 0.006 * side, 0.5); float3 near = 1e9; float2 a, b[3] = { float2(0.0), float2(0.0), float2(0.0) };
             for (int j = -4; j <= 4; j++) {
               float w = u + float(j) * 0.25 * (half_ + 1.5) / (max(r, half_ * 2.0) * TAU), v = around(fx, w);
               float2 dir = float2(-sin((w - 0.5) * TAU), cos((w - 0.5) * TAU));
               for (int s = 0; s < 3; s++) {
                 float x = v * (s == 0 ? 1.0 : (s == 1 ? 0.40 : -0.55)); if (p.grow != 2) x = 0.6 * (x + sqrt(x * x + 0.02)) * (p.grow == 1 ? -1.0 : 1.0);
-                a[s] = b[s]; b[s] = dir * (ring + x * reach); if (j > -4) near[s] = min(near[s], sdSegment(q, a[s], b[s]));
+                a = b[s]; b[s] = dir * (ring + x * reach); if (j > -4) near[s] = min(near[s], sdSegment(q, a, b[s]));
               }
             }
             return color * max(edge(near.x - half_), 0.6 * max(edge(near.y - half_ * 0.6), edge(near.z - half_ * 0.6)));

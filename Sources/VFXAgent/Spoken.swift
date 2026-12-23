@@ -46,7 +46,7 @@ enum Spoken {
             "muted": "silent silenced noaudio nosound audiomuted muteaudio",
             "fadeIn": "audiofadein soundfadein fadeinduration fadeintime fadeinlength audiofadeinduration",
             "fadeOut": "audiofadeout soundfadeout fadeoutduration fadeouttime fadeoutlength audiofadeoutduration",
-            "flipHorizontal": "flipx mirrorx hflip fliphorizontally mirrorhorizontal flipped mirrored", "flipVertical": "flipy mirrory vflip flipvertically mirrorvertical",
+            "flipHorizontal": "flipx mirrorx hflip fliphorizontally mirrorhorizontal", "mirrored": "flipped ismirrored isflipped", "flipVertical": "flipy mirrory vflip flipvertically mirrorvertical",
             "lane": "order zindex zorder stackorder trackindex tracknumber layerindex layernumber",
             "x": "posx xpos xposition xoffset offsetx translatex", "y": "posy ypos yposition yoffset offsety translatey",
             "scale": "scalefactor zoomlevel zoomfactor", "rotation": "rotationangle rotateangle degrees",

@@ -466,7 +466,8 @@ enum Habits {
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
         case "swap", "swapclips": return "Two clips change places with move {\"clip\": \"c1\", \"swap\": \"c3\"}; another order is move {\"clip\": \"c3\", \"before\": \"c1\"}."
-        case "splitscreen", "sidebyside": return "Two clips side by side: move one of them to the start of the other with “lane”: 1. Then set both with \"cropLeft\": 25 and \"cropRight\": 25, one with \"x\": \"25%\" and the other with \"x\": \"75%\"."
+        // (As a style or an effect it is one picture in several panels.)
+        case "splitscreen" where what == nil, "sidebyside" where what == nil: return "Two clips side by side: move one of them to the start of the other with “lane”: 1. Then set both with \"cropLeft\": 25 and \"cropRight\": 25, one with \"x\": \"25%\" and the other with \"x\": \"75%\"."
         case "sticker", "addsticker", "addstickers", "addgif", "addsvg": return "Stickers are pictures: add_clip with the file, \"position\": \"top right\" and “scale”. add_text writes an emoji, add_shape draws a star, heart or bubble."
         case "closeproject", "close", "publish", "upload", "download", "install": return "Everything is saved already. export_video writes the finished file."
         default: return nil

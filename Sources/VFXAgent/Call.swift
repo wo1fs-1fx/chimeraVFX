@@ -540,6 +540,8 @@ final class Draft {
     var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
+    /// A project as it was before the first step.
+    func before(_ id: ID) -> Project? { entries[id]?.base }
     /// Projects the batch made itself, the newest last; nobody else can see them yet.
     var new: [Project] { made.compactMap { entries[$0]?.now } }
     func isNew(_ id: ID?) -> Bool { id.map(made.contains) ?? false }

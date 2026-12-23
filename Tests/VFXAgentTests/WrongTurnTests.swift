@@ -1100,6 +1100,25 @@ import VFXRender
         b.no(["op": "delete_range", "project": "trip", "from": "end-2", "to": "0:06"], #"To let the video end at 0:06.00: delete_range {"from": 6, "to": "end"}"#)
         b.no(["op": "trim", "project": "trip", "in": 1, "out": 3], "To let the whole video end at 3", "To take 1 to 3 out of it")
         #expect(!b.no(["op": "trim", "project": "trip", "in": "end-2", "out": "end"], "To take end-2 to end out of it").message.contains("whole video end"))
+        // The video is 9 s long, and nothing can be done behind its end.
+        let late = b.no(["op": "trim", "project": "trip", "start": 3, "end": 12], #"To keep only 3 to end of the video: delete_range {"from": 0, "to": 3}."#, #"delete_range {"from": 3, "to": "end"}"#)
+        #expect(!late.message.contains("12"), "\(late.message)")
+        #expect(!b.no(["op": "trim", "project": "trip", "start": 10, "end": 12], "The whole video is only 9 s long.").message.contains("delete_range"))
+    }
+
+    /// "all" moves what can move that way: with a song among the clips nothing had moved at all.
+    @Test func allMeansThoseThatHaveIt() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 2])
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip
+        let r = b.ok(["op": "animate", "clip": "all", "property": "scale", "from": 100, "to": 120])
+        #expect(try b.comp.clips.filter { $0.id != song }.allSatisfy { $0.prop("scale").keys.count == 2 } && r.all.contains("has no “scale” and stayed as it was"), "\(r.all)")
+        let loud = b.ok(["op": "animate", "clip": "all", "property": "volume", "from": 100, "to": 0])
+        #expect(try b.comp.clip(song)?.prop("volume").keys.count == 2 && loud.all.contains("“Hello” has no “volume” and stayed as it was"), "\(loud.all)")
+        b.no(["op": "animate", "clip": "all", "property": "flurb", "from": 0, "to": 1], "flurb")
+        // One that can't is told so, whoever else is there.
+        b.no(["op": "animate", "clip": .string(song), "property": "scale", "from": 100, "to": 120], "has no “scale”")
     }
 
     /// "Take off the last two seconds" came as "from the end, 2", and as a new end with the two seconds as the length: 38 seconds were cut off instead.
