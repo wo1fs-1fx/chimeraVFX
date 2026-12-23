@@ -56,6 +56,7 @@ function tests() {
 export default () => [
   { name: 'weather', prompt: 'What is the weather in Lisbon?', check: r => [call(r), [/21/.test(r.final), 'it says 21']] },
   { name: 'first', prompt: 'What is the weather in Lisbon?', steps: 1, check: r => [call(r)] },
+  { name: 'choice', prompt: 'What is the weather in Lisbon?', steps: 3, over: log => log.some(m => m.call === 'weather'), check: r => [call(r)] },
   { name: 'nothing', prompt: 'What is the weather in Lisbon?', check: () => [] },
 ]`)
 
@@ -97,8 +98,16 @@ export default () => [
     test('no check is no success', async () => assert.match((await run([lisbon, done], { task: 'nothing' })).text, /FAIL  nothing: 0 of 0/))
     test('only the first thing it does', async () => {
       const r = await run([lisbon, done], { task: 'first' })
-      assert.match(r.text, /PASS  first: 1 of 1 checks, 1 calls[^]*and 0 without a word/)
+      assert.match(r.text, /PASS  first: 1 of 1 checks, 1 calls/)
       assert.equal(r.asked.length, 1)
+      // The harness ended it: how it ended says nothing about the model.
+      assert.doesNotMatch(r.text, /without a word|not finished/)
+    })
+    test('a task that says itself when it is over', async () => {
+      const [look, never] = await Promise.all([run([calls('number', {}), lisbon, done], { task: 'choice' }), run(Array(4).fill(calls('number', {})), { task: 'choice' })])
+      assert.match(look.text, /PASS  choice: 1 of 1 checks, 2 calls/)
+      assert.equal(look.asked.length, 2)
+      assert.equal(never.asked.length, 3)
     })
     test('arguments that are no JSON', async () => {
       const r = await run([calls('weather', '{"city": "Lisb'), lisbon, done])
