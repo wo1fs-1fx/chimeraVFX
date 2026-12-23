@@ -243,6 +243,26 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(after("Something", "c3").values == [112, 101] && p.comps[0].clips[0] == was)
     }
 
+    /// A trail: each clip is where the one before was a moment ago. On the small stacks of the renderer it goes on from thread to thread.
+    @Test func trails() {
+        let rows = (1...30).map { i in var q = Prop(0); q.expression = "thisComp.layer(index - 1).rotation.valueAtTime(time - 0.05)"; return clip("k\(i)", "N\(i)", ["rotation": q], duration: 10) }
+        var p = Project(id: "p", name: "P")
+        p.comps[0].clips = [clip("k0", "First", ["rotation": Prop(0, keys: [Keyframe(0, 0), Keyframe(10, 360)])], duration: 10)] + rows
+        let project = p, done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var wrong: [String] = []
+        let t = Thread {
+            for frame in 0..<6 {
+                let e = Evaluator(project: project, comp: project.mainComp), at = 5 + Double(frame) / 30
+                for (i, c) in project.mainComp.clips.enumerated() { let v = e.value(c, "rotation", at: at).number; if !near(v, 36 * (at - 0.05 * Double(i)), 1e-4) { wrong.append("\(i) at \(at): \(v)") } }
+                if let m = e.errors.first { wrong.append("\(m)") }
+            }
+            done.signal()
+        }
+        t.stackSize = 512 << 10
+        t.start(); done.wait()
+        #expect(wrong.isEmpty, "\(wrong.prefix(3))")
+    }
+
     /// Hundreds of clips that all read one slider stay quick.
     @Test func oneSliderForMany() {
         var clips = [clip("c0", "Rig", effects: [effect("e1", "wordHolder", ["knob": Prop(5, expression: "value + Math.sin(time) * 3")])])]

@@ -399,10 +399,19 @@ public final class Expressions: @unchecked Sendable {
 
     private static let slot = "chimeravfx.expressions"
 
+    /// What a thread works with. It takes milliseconds to make, and rows of clips that follow each other get new threads all the time: when one
+    /// ends, the next gets it.
+    private final class Loan {
+        let box: Box
+        init(_ b: Box) { box = b }
+        deinit { Expressions.shared.lock.withLock { if Expressions.shared.spare.count < 4 { Expressions.shared.spare.append(box) } } }
+    }
+    private var spare: [Box] = []
+
     private func box() -> Box {
-        if let b = Thread.current.threadDictionary[Expressions.slot] as? Box { return b }
-        let b = Box()
-        Thread.current.threadDictionary[Expressions.slot] = b
+        if let l = Thread.current.threadDictionary[Expressions.slot] as? Loan { return l.box }
+        let b = lock.withLock { spare.popLast() } ?? Box()
+        Thread.current.threadDictionary[Expressions.slot] = Loan(b)
         return b
     }
 
