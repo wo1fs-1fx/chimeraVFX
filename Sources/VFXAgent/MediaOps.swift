@@ -343,7 +343,7 @@ enum Media {
             return ((all, p.media.count - n), "Import \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) files")")
         }
         let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old[m.path] == nil ? "" : isKnown(m) ? " (was there already)" : " (was there already; the file was changed since, so it was read again)") }
-        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : "") + (Show.next(try call.project(), idle: true).map { "\n\($0)" } ?? ""),
+        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: \(all.count == 1 ? "this file is" : "these files are") in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : "") + (Show.next(try call.project(), idle: true).map { "\n\($0)" } ?? ""),
                              data: ["media": .list(all.map(\.id)), "items": .array(all.prefix(60).map { ["id": .string($0.id), "name": .string($0.name), "kind": .string($0.kind.rawValue), "duration": .number($0.duration.tidy), "width": .num($0.width), "height": .num($0.height), "sound": .bool($0.kind == .audio || $0.hasAudio)] })])
     }
 
@@ -591,7 +591,10 @@ enum Media {
         let (names, gone): ([String], Int) = try call.edit { p in
             let f = try call.finder(p), items = try f.media(call["media"] ?? .null), ids = Set(items.map(\.id))
             let users = p.comps.flatMap { c in c.clips.filter { $0.media.map(ids.contains) ?? false } }
-            guard users.isEmpty || withClips else { throw CommandError("\(Read.list(items.map(\.label))) \(items.count == 1 ? "is" : "are") used by \(Finder.some(users)). Delete those clips first, or send \"clips\": true to remove them too.") }
+            if !users.isEmpty, !withClips {
+                let used = items.filter { m in users.contains { $0.media == m.id } }, idle = items.filter { m in !used.contains { $0.id == m.id } }.map(\.id).joined(separator: ", ")
+                throw CommandError("\(Read.list(used.map(\.label))) \(used.count == 1 ? "is" : "are") used by \(Finder.some(users)). Delete those clips first, or send \"clips\": true to remove them too.\(idle.isEmpty ? "" : " To take out only what no clip uses: \(Show.call("remove_media", ["project": .string(p.id), "media": .string(idle)])).")")
+            }
             for c in p.comps { Timeline.remove(Set(users.map(\.id)), comp: c.id, in: &p) }
             p.media.removeAll { ids.contains($0.id) }
             return ((items.map(\.label), users.count), "Remove \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) media items")")
@@ -601,17 +604,17 @@ enum Media {
 
     static func relink(_ call: Call) throws -> CommandResult {
         guard let path = try call.text("file") else { throw CommandError("“file” is the full path of the file.") }
-        let given = try call.engine.tools.probe(path), there = try call.project()
+        let there = try call.project(), named = (try? call.finder(there).media(call["media"] ?? .null)) ?? [], given = try call.engine.tools.probe(file(path, for: named, there, call))
         // (Asked before the file is copied: a copy can take the place of the one that was lost.)
-        let gone = ((try? call.finder(there).media(call["media"] ?? .null)) ?? []).contains { Places.file($0, project: there.id) == nil }, new = try kept([given], call, replaces: true)[0]
+        let gone = named.contains { Places.file($0, project: there.id) == nil }, new = try kept([given], call, replaces: true)[0]
         let text: String = try call.edit { p in
             let f = try call.finder(p), items = try f.media(call["media"] ?? .null)
             guard items.count == 1, let i = p.media.firstIndex(where: { $0.id == items[0].id }) else { throw CommandError("Relink one media item at a time.") }
             let old = p.media[i]
             guard old.kind == new.kind else { throw CommandError("\(old.label) is \(old.kind == .image ? "an image" : "\(old.kind.rawValue)"), and \(new.name) is \(new.kind.rawValue). It can only be swapped for the same kind of file.") }
             var m = old.playing(new)
-            // (The number that a copy got behind its name is nobody's concern.)
-            m.name = given.name == old.name ? old.name : new.name
+            // (The number that a copy got behind its name is nobody's concern, and two of one name can't be told apart.)
+            m.name = given.name == old.name || p.media.contains { $0.id != old.id && $0.path == new.path } ? old.name : new.name
             if m == old { return (gone ? "\(old.label) plays \(m.path) again." : "Nothing to change: \(old.label) plays \(m.path) already.", "Relink “\(old.name)”") }
             p.media[i] = m
             let short = p.comps.flatMap(\.clips).filter { $0.media == m.id && m.duration > 0 && $0.sourceIn + $0.sourceDuration > m.duration + 0.05 }
@@ -619,6 +622,22 @@ enum Media {
             return ("\(old.label) now plays \(m.path)\(m.name == old.name ? "" : " and is called “\(m.name)”").", "Relink “\(old.name)”")
         }
         return CommandResult(text)
+    }
+
+    /// Of a folder the file that is called like the old one, and of a name the one beside the other files or in the project. (Looked for in whatever
+    /// folder this program was started from, the answer spoke of files that have nothing to do with it.)
+    private static func file(_ w: String, for old: [MediaItem], _ p: Project, _ call: Call) throws -> String {
+        let u = Tools.place(w)
+        if let isFolder = (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory {
+            guard isFolder else { return w }
+            let names = old.count == 1 ? [(old[0].place as NSString).lastPathComponent, "\(old[0].name).\((old[0].place as NSString).pathExtension)"] : []
+            if let f = names.map(u.appendingPathComponent).first(where: { FileManager.default.fileExists(atPath: $0.path) }) { return f.path }
+            throw CommandError("\(u.path) is a folder\(names.isEmpty ? "" : ", and there is no “\(names[0])” in it"). Send the full path of the file.")
+        }
+        guard !w.contains("/") else { return w }
+        if let f = try beside(w, p, call) { return f }
+        if case let m = try call.finder(p).item(w), m.count == 1, let f = Places.file(m[0], project: p.id) { return f.path }
+        throw CommandError("“\(w)” is a name and not a place: send its full path, from the first / on, as you were given it.")
     }
 }
 

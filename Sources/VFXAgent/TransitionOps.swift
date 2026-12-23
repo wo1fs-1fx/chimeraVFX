@@ -219,20 +219,6 @@ enum Transitions {
                 }
                 // Several of which one stands by itself aren't the cuts between them: each of them comes in with it.
                 let alone = all || titles.count == 1 ? [] : pictures.filter { k in ![false, true].contains { after in Timeline.neighbor(k, after: after, in: c).map { n in list.contains { $0.id == n.id } } ?? false } }
-                func each() {
-                    ends(pictures)
-                    // Of several clips the cuts are meant, and not the start of the first one in the video.
-                    func joins(_ e: Edge) -> Bool { c.clip(e.clip).flatMap { Timeline.neighbor($0, after: !e.start, in: c) } != nil }
-                    let row = list.allSatisfy { $0.lane == 0 }, inner = edges.filter { e in joins(e) || !row && c.clip(e.clip)?.lane != 0 }
-                    if list.count > 1, row || many, !inner.isEmpty {
-                        edges = inner
-                        // (Nothing comes before the first clip, here as well.)
-                        if asked == nil, let first = alone.first(where: { Timeline.neighbor($0, after: false, in: c) == nil }), let next = Timeline.neighbor(first, after: true, in: c) {
-                            edges.insert(Edge(clip: next.id, start: true), at: 0)
-                            call.warn("No clip comes before \(first.id), so the transition is where \(next.id) follows it.")
-                        }
-                    }
-                }
                 if titles.count == 1, !titles[0].title.isEmpty { ends(pictures) }
                 else if side == nil, list.count == 2, let a = list.min(by: { $0.start < $1.start }), let b = list.max(by: { $0.start < $1.start }), Timeline.neighbor(a, after: true, in: c)?.id == b.id { cut(b, start: true) }
                 else if many, side == nil, alone.isEmpty {
@@ -240,10 +226,21 @@ enum Transitions {
                     for k in pictures { if let n = Timeline.neighbor(k, after: false, in: c), pictures.contains(where: { $0.id == n.id }) || owned && f.omitted.contains(n.id) { cut(k, start: true) } }
                     if edges.isEmpty, case let shut = cuts(c).map(\.clip).filter({ k in touches(k) && list.contains { $0.id == k.id || $0.id == Timeline.neighbor(k, after: false, in: c)?.id } }), !shut.isEmpty { throw nothing(shut) }
                     if edges.isEmpty, all, case let shut = cuts(c).map(\.clip).filter({ !f.omitted.contains($0.id) }), !shut.isEmpty, shut.allSatisfy(c.isLocked) { _ = try f.unlocked(shut) }
-                    // (Three texts that don't touch each other are like two of them.)
-                    if edges.isEmpty, !all { each() }
                     if edges.isEmpty { throw CommandError("There are no cuts between these clips: \(Finder.some(list)). To have it at the end of the whole video: \(Show.call("add_transition", ["project": .string(p.id), "clip": "all", "side": "end", "transition": .string(d.id)]))") }
-                } else { each() }
+                } else {
+                    ends(pictures)
+                    // Of several clips the cuts are meant, and not the start of the first one in the video.
+                    func joins(_ e: Edge) -> Bool { c.clip(e.clip).flatMap { Timeline.neighbor($0, after: !e.start, in: c) } != nil }
+                    let row = list.allSatisfy { $0.lane == 0 }, inner = edges.filter { e in joins(e) || !row && c.clip(e.clip)?.lane != 0 }
+                    if list.count > 1, row || many, !inner.isEmpty {
+                        edges = inner
+                        // (Nothing comes before the first clip, here as well.)
+                        if asked == nil, let first = alone.first(where: { Timeline.neighbor($0, after: false, in: c) == nil }), let next = Timeline.neighbor(first, after: true, in: c), !touches(next) {
+                            edges.insert(Edge(clip: next.id, start: true), at: 0)
+                            call.warn("No clip comes before \(first.id), so the transition is where \(next.id) follows it.")
+                        }
+                    }
+                }
             } else if let told = Transitions.side(of: name, d, last: true), !call.has("every") {
                 // "fade to black" and nothing else is the end of the video, "fade in" its start.
                 try outer(told == "start")
