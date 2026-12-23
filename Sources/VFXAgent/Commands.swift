@@ -497,9 +497,9 @@ struct References {
         func isClip(_ a: Arg?) -> Bool { a?.kind == .clip || a?.kind == .clips }
         let isOpen = !Echo.making.contains(op.name) && op.args.contains(where: isClip) && !args.keys.contains { isClip(op.arg($0)) || Finder.isClip($0) }
         for (k, v) in args where k != "as" {
-            let a = op.arg(k)
-            // (The new words of “replace_text” come under names that stand for clips elsewhere.)
-            if isShown(op.name == "set" && ["with", "replace", "replacewith", "replacement"].contains(Easing.key(k)) ? "content" : a?.name ?? k, v, in: args, orClip: isOpen) { out[k] = v; continue }
+            let a = op.arg(k), isSet = op.name == "set"
+            // (The new words of “replace_text” come under names that stand for clips elsewhere, and which clip gets them only “title” and “caption” can say.)
+            if isShown(isSet && ["with", "replace", "replacewith", "replacement"].contains(Easing.key(k)) ? "content" : a?.name ?? k, v, in: args, orClip: isOpen && (!isSet || ["title", "caption"].contains(Easing.key(k)))) { out[k] = v; continue }
             // (The text of a file with captions, or a list. In [0, 1.8, "$5 off"] the words are the last.)
             if a?.name == "captions" {
                 if let l = Call.unpacked(v).array { out[k] = .array(try l.map { c in try c.array.map { .array(try $0.dropLast().map(fill) + $0.suffix(1)) } ?? fill(c) }); continue }
