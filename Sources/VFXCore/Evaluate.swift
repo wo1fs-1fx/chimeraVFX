@@ -19,8 +19,20 @@ public final class Evaluator: @unchecked Sendable {
         var asked: [(ask: Ask, wrong: String?)] = []
         /// What other clips' expressions gave. Long rows of clips that follow each other would be worked out over and over.
         var known: [Ask: Value] = [:]
-        /// Counts what can be different when it is asked for again: sound that wasn't decoded yet, and what was stopped halfway.
-        var passing = 0
+        /// Counts what has no value yet because it was stopped halfway.
+        var stopped = 0
+        /// Counts what was heard: sound that isn't decoded yet can be there when it is asked for again, so what came of it is known for one
+        /// question only. It has to be known that long: clips that each look twice at the one before them double the work with every clip.
+        var heard = 0, fleeting: Set<Ask> = []
+        /// How many expressions this question took so far.
+        var steps = 0
+
+        /// A question is answered, with all that was asked in between.
+        func answered() {
+            for a in fleeting { known[a] = nil }
+            fleeting = []; steps = 0
+            if known.count > 20_000 { known.removeAll() }
+        }
     }
     private let work: Work
     /// How loud any composition is, for the others.
@@ -78,19 +90,22 @@ public final class Evaluator: @unchecked Sendable {
         // Coming back to one that is still at work: each of them waits for the next. None has a value, whichever was asked first.
         if let i = work.asked.firstIndex(where: { $0.ask == ask }) { blame(i, "it goes round in a circle: what it follows follows it"); return v }
         if work.asked.count >= Evaluator.deepest { blame(0, "it goes on from clip to clip more than \(Evaluator.deepest) times"); return v }
+        work.steps += 1
+        if work.steps > Evaluator.most { blame(0, "what it follows looks at other clips in turn, all together more than \(Evaluator.most) times"); return v }
         work.asked.append((ask, nil))
         // Rows of clips that follow each other go deep.
         func run() -> Result<Value, Expressions.Failure> { Expressions.shared.run(code, value: v, prop: prop, spec: spec, clip: clip, at: t, in: self, key: key) }
         let r = work.asked.count > 8 ? Stack.roomy(run) : run()
         let wrong = work.asked.removeLast().wrong
+        if work.asked.isEmpty { work.answered() }
         switch r {
         case .success(let x): if let wrong { note(key, wrong) } else { return x }
-        case .failure(let e): if e.isStopped { work.passing += 1 } else { note(key, wrong ?? e.message) }
+        case .failure(let e): if e.isStopped { work.stopped += 1 } else { note(key, wrong ?? e.message) }
         }
         return v
     }
 
-    private static let deepest = 500
+    private static let deepest = 500, most = 200_000
     private func note(_ key: String, _ message: String) { if work.errors[key] == nil { work.errors[key] = message } }
     private func blame(_ from: Int, _ message: String) { for i in from..<work.asked.count where work.asked[i].wrong == nil { work.asked[i].wrong = message } }
 
@@ -98,15 +113,19 @@ public final class Evaluator: @unchecked Sendable {
     func look(_ c: Clip, _ id: String, at t: Double) -> Value {
         guard let s = c.setting(id) else { return .number(0) }
         guard s.prop?.expression != nil else { return value(s.prop, s.spec, c, t, "") }
-        let ask = Ask(key: "\(c.id).\(id)", t: (t * 1e6).rounded()), before = work.passing
-        if let v = work.known[ask] { return v }
+        let ask = Ask(key: "\(c.id).\(id)", t: (t * 1e6).rounded()), stopped = work.stopped, heard = work.heard
+        if let v = work.known[ask] {
+            if work.fleeting.contains(ask) { work.heard += 1 }
+            return v
+        }
         let v = value(s.prop, s.spec, c, t, ask.key)
-        if work.known.count > 2000 { work.known.removeAll() }
-        if work.passing == before { work.known[ask] = v }
+        if work.stopped == stopped {
+            work.known[ask] = v
+            if work.heard != heard { work.fleeting.insert(ask) }
+        }
         return v
     }
-    /// What is heard now can be different when it is asked for again.
-    fileprivate func pass() { work.passing += 1 }
+    fileprivate func listened() { work.heard += 1 }
 
     private lazy var places = Dictionary(comp.clips.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
     private lazy var names = Dictionary(comp.clips.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
@@ -360,7 +379,7 @@ public final class Expressions: @unchecked Sendable {
             }
             let loud: @convention(block) (Double) -> Double = { [unowned self] t in
                 guard let e = evaluator, let f = e.loudness else { return 0 }
-                e.pass()
+                e.listened()
                 let from = DispatchTime.now().uptimeNanoseconds, v = f(begin + t)
                 // Listening through a file for the first time takes a while. That isn't the fault of the expression.
                 if DispatchTime.now().uptimeNanoseconds - from > 20_000_000 { arm() }
