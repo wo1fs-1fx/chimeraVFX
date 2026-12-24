@@ -34,6 +34,31 @@ public final class AgentServer: @unchecked Sendable {
     public init(engine: CommandEngine) { self.engine = engine }
     deinit { stop() }
 
+    /// macOS lets an app nap that nobody sees. It hardly gets a turn then while other programs keep the Mac busy: a command that takes 10 ms took
+    /// seconds. So it is awake from when one arrives until half a minute after the last. (The Mac itself may go to sleep.)
+    private final class Awake: @unchecked Sendable {
+        private let lock = NSLock()
+        private var activity: NSObjectProtocol?, busy = 0, turns = 0
+        func begin() {
+            lock.lock(); defer { lock.unlock() }
+            busy += 1; turns += 1
+            if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Working for an agent") }
+        }
+        func end() {
+            lock.lock(); defer { lock.unlock() }
+            busy -= 1
+            guard busy == 0 else { return }
+            let mine = turns
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30) { [self] in
+                lock.lock(); defer { lock.unlock() }
+                guard turns == mine, let a = activity else { return }
+                activity = nil
+                ProcessInfo.processInfo.endActivity(a)
+            }
+        }
+    }
+    private let awake = Awake()
+
     /// Starts listening (on this port or, when it is taken, one of the next) and writes agent.json (port, token) for the command line tool.
     public func start(from first: UInt16 = AgentServer.defaultPort) throws {
         guard listener == nil else { return }
@@ -99,6 +124,8 @@ public final class AgentServer: @unchecked Sendable {
     private static let most = 200
 
     private func accept(_ c: NWConnection) {
+        // (The tool first asks whether somebody is here. By the time its command comes, this app is wide awake.)
+        awake.begin(); awake.end()
         lock.lock()
         // Somebody who only holds connections open doesn't keep the agents out.
         if lines.count >= AgentServer.most, let old = lines.values.filter({ !$0.isKnown }).min(by: { $0.since < $1.since }) {
@@ -153,7 +180,9 @@ public final class AgentServer: @unchecked Sendable {
         guard r.method == method else { return no(405, "Use \(method) for \(path).") }
         if path == "/v1/health" { return done(.json(200, ["ok": true, "app": "chimeraEDIT", "version": .string(About.version), "pid": .num(Int(getpid()))])) }
         guard knows(r) else { return no(AgentServer.stranger.status, AgentServer.stranger.message) }
+        awake.begin()
         work.addOperation { [self] in
+            defer { awake.end() }
             switch path {
             case "/v1/ops": done(.json(200, ["ok": true, "ops": Op.table]))
             case "/v1/projects":
@@ -176,6 +205,8 @@ public final class AgentServer: @unchecked Sendable {
     }
 
     private func run(_ command: JSON, _ who: String, _ news: @escaping CommandEngine.Progress) -> CommandResult {
+        awake.begin()
+        defer { awake.end() }
         let result = engine.run(command, who: who, progress: news)
         if let activity {
             let op = (try? CommandEngine.understand(command).op.name) ?? "?", who = CommandEngine.author(who)
