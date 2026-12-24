@@ -122,6 +122,7 @@ enum LookTools {
     }
 
     /// The widths of three running averages in a row that make ChimeraFX's bell curve for wider blurs.
+    /// (After Ivan Kutskir's boxesForGauss, MIT license: see THIRD-PARTY.txt.)
     private static func boxes(_ sigma: Double) -> [Int] {
         let v: Double = 12 * sigma * sigma
         var low = (v / 3 + 1).squareRoot().rounded(.down)

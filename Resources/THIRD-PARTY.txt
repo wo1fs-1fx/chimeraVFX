@@ -51,6 +51,13 @@ Easing Functions
   Here  bounce and elastic in Sources/VFXCore/Easing.swift
   (He offers them under the MIT license and the 3-clause BSD license.)
 
+Fastest Gaussian Blur: how wide the running averages have to be that make a blur
+  Copyright (c) Ivan Kutskir
+  From  http://blog.ivank.net/fastest-gaussian-blur.html
+  Here  boxesForGauss in ChimeraFX's engine, Resources/chimerafx/chimerafx-engine.js,
+        and in its renderer for the tests, Tests/CCFX/cfx_blur.cpp
+        boxes in Sources/VFXRender/ChimeraFX/LookTools.swift
+
 The MIT License, for all of the above:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software

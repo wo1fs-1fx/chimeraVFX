@@ -192,5 +192,10 @@ The look is Chimera's: machined graphite, the Archivo typeface and the LED dot-m
 
 ## License
 
-chimeraVFX is under the [MIT license](LICENSE), and so are the parts of ChimeraFX in here. Some shader code, two icons and the Archivo typeface
-come from others and keep their own licenses: [Resources/THIRD-PARTY.txt](Resources/THIRD-PARTY.txt).
+chimeraVFX is under the [MIT license](LICENSE), and so are the parts of ChimeraFX in here.
+
+The MIT license covers chimeraVFX's code and documentation. It grants no rights to the Chimera, chimeraVFX and ChimeraFX names, the mark, the
+icons or other branding, and a fork uses its own name and icon.
+
+A few pieces of code, two Lucide icons and the Archivo typeface come from others and keep their own licenses:
+[Resources/THIRD-PARTY.txt](Resources/THIRD-PARTY.txt).
