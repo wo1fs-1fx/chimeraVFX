@@ -2,7 +2,7 @@
   <img src="docs/icon.png" width="110" alt="chimeraVFX: Chimera's dot-matrix mark with a purple play triangle and a lit purple node">
 </p>
 
-<h1 align="center">chimeraVFX 0.1.0</h1>
+<h1 align="center">chimeraVFX 0.1.1</h1>
 
 <p align="center">
   <b>Keyframes and curves, on a timeline that stays out of your way.</b><br>
