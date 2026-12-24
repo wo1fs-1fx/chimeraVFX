@@ -185,8 +185,9 @@ Sources/
   EditEffects/      the library: effects, transitions, motions, titles, as data and Metal shader text
   EditRender/       decoding, compositing, text, sound, analysis, export, ChimeraFX looks
   EditAgent/        the commands, project files and the local web API
-  ChimeraEditApp/   the app
-  EditCLI/          chimeraedit: the command line and the MCP server
+  EditTool/         chimeraedit: the command line and the MCP server
+  ChimeraEditApp/   the app, which is also the tool when it is started under its name
+  EditCLI/          the tool as a program of its own, while developing
   FXLab/            fxlab: draws and measures effects while they are being written
 Tests/              the test suites, and ChimeraFX's own renderer (C++) that our looks are checked against
 Resources/          Info.plist, the icon, Archivo (SIL OFL 1.1), notices for code by others (THIRD-PARTY.txt), ChimeraFX's

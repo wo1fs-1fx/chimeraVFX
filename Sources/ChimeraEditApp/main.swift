@@ -1,5 +1,9 @@
 import AppKit
 import EditCore
+import EditTool
+
+// Contents/Helpers/chimeraedit is a link to this program.
+if Tool.isMeant { Tool.run() }
 
 MainActor.assumeIsolated {
     #if DEBUG

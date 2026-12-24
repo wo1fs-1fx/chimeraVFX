@@ -1,22 +1,4 @@
-import EditAgent
-import EditCore
-import Foundation
+import EditTool
 
-// `chimeraedit`: the commands of chimeraEDIT for the shell, and the MCP server for AI agents.
-signal(SIGPIPE, SIG_IGN)
-let tool = CommandLineTool(Array(CommandLine.arguments.dropFirst()))
-
-// Ctrl-C, or whoever started it stops it: a half-written export is taken away first. A server ends by itself.
-let interrupts = [SIGINT, SIGTERM, SIGHUP].map { s in
-    signal(s, SIG_IGN)
-    let i = DispatchSource.makeSignalSource(signal: s, queue: .global())
-    i.setEventHandler { if tool.stop(s) { exit(128 + s) } }
-    i.resume()
-    return i
-}
-
-// The main thread stays free for the parts of the system that need it.
-let worker = Thread { let code = tool.run(); exit(tool.stopped.map { 128 + $0 } ?? code) }
-worker.stackSize = 8 << 20
-worker.start()
-dispatchMain()
+// The tool as a program of its own, for "swift build" and "swift run". In the app bundle the app itself is it, under this name.
+Tool.run()

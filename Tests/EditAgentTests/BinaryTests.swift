@@ -1,6 +1,7 @@
 @testable import EditAgent
 import EditCore
 import EditRender
+@testable import EditTool
 import Foundation
 import Testing
 
@@ -64,15 +65,32 @@ import Testing
         return r.end()
     }
 
-    /// As the installer leaves it: in the app, and called by its name through a link somewhere else.
+    /// As the installer leaves it: the app's own program, and links that lead to it. Called by its name, or by its place with a command, no window opens.
     @Test func whenItIsInstalled() throws {
-        let app = home.appendingPathComponent("Some.app/Contents"), bin = home.appendingPathComponent("bin"), inside = app.appendingPathComponent("Helpers/chimeraedit")
-        for f in [inside.deletingLastPathComponent(), bin] { try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
-        try FileManager.default.copyItem(at: Run.tool, to: inside)
-        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("chimeraedit"), withDestinationURL: inside)
+        let app = home.appendingPathComponent("Some.app/Contents"), bin = home.appendingPathComponent("bin"), real = app.appendingPathComponent("MacOS/chimeraEDIT"), inside = app.appendingPathComponent("Helpers/chimeraedit"), fm = FileManager.default
+        for f in [real.deletingLastPathComponent(), inside.deletingLastPathComponent(), bin] { try fm.createDirectory(at: f, withIntermediateDirectories: true) }
+        try fm.copyItem(at: Run.tool.deletingLastPathComponent().appendingPathComponent("ChimeraEditApp"), to: real)
+        try fm.createSymbolicLink(atPath: inside.path, withDestinationPath: "../MacOS/chimeraEDIT")
+        for name in ["chimeraedit", "chimeravfx"] { try fm.createSymbolicLink(at: bin.appendingPathComponent(name), withDestinationURL: inside) }
         try (["CFBundleShortVersionString": "7.8.9"] as NSDictionary).write(to: app.appendingPathComponent("Info.plist"))
-        let r = try Run(["chimeraedit", "--version"], home: home, ["PATH": bin.path], start: URL(fileURLWithPath: "/usr/bin/env"))
-        #expect(r.end().out == "chimeraedit 7.8.9\n")
+        for name in ["chimeraedit", "chimeravfx"] {
+            #expect(try Run([name, "--version"], home: home, ["PATH": bin.path], start: URL(fileURLWithPath: "/usr/bin/env")).end().out == "chimeraedit 7.8.9\n")
+        }
+        for start in [inside, real] {
+            let r = try Run(["create_project", "Trip"], home: home, start: start).end()
+            #expect(r.code == 0 && r.out.contains("Trip"), "\(r)")
+        }
+    }
+
+    @Test func appOrTool() {
+        let app = "/Applications/chimeraEDIT.app/Contents/MacOS/chimeraEDIT", inside = "/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit"
+        for (path, words) in [(app, []), (app, ["-psn_0_12345"]), (app, ["-AppleLanguages", "(de)"]), (app, ["--drive", "a.json"]), ("/Applications/chimeraEDIT.app/Contents/Helpers/../MacOS/chimeraEDIT", []), ("/src/.build/debug/ChimeraEditApp", [])] {
+            #expect(!Tool.isMeant(path: path, words: words), "\(path) \(words)")
+        }
+        // (On most disks chimeraEDIT and chimeraedit are the same name, so it doesn't tell which one was meant.)
+        for (path, words) in [(inside, []), (inside, ["mcp"]), ("/Users/me/.local/bin/chimeraedit", []), ("/Users/me/.local/bin/chimeraEDIT", []), ("/Users/me/.local/bin/chimeravfx", ["help"]), ("/tmp/chimeraedit", ["-h"]), (app, ["mcp"]), (app, ["--json", "apply", "-"]), ("/src/.build/debug/chimeraedit", [])] {
+            #expect(Tool.isMeant(path: path, words: words), "\(path) \(words)")
+        }
     }
 
     /// Somebody had it when it was called chimeraVFX. Their projects are there with the first command, also by the old command's name, and what scripts

@@ -12,22 +12,30 @@ cd "$(dirname "$0")/.."
 
 [ -d dist/chimeraEDIT.app ] || scripts/build-app.sh
 
+# The process of the app itself, if it is open. (Not by its name: servers that agents have started are the same program. They can go on working.)
+running() {    # identifier
+	local app
+	app="$(lsappinfo find bundleid="$1" 2>/dev/null | head -1)"
+	[ -z "$app" ] || lsappinfo info -only pid "$app" 2>/dev/null | tr -dc 0-9
+}
 quit() {    # name, identifier
-	pgrep -xq "$1" || return 0
+	local pid said
+	pid="$(running "$2" || true)"
+	[ -n "$pid" ] || return 0
 	# During an export it asks before it quits (-128: it is still there and has a question). The export is not to be lost.
-	local said
-	said="$(osascript -e "tell application id \"$2\" to quit" 2>&1)" || case "$said" in *-128*) ;; *) pkill -x "$1" || true ;; esac
-	for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq "$1" || return 0; sleep 0.5; done
+	said="$(osascript -e "tell application id \"$2\" to quit" 2>&1)" || case "$said" in *-128*) ;; *) kill "$pid" || true ;; esac
+	for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.5; done
 	echo "$1 is still open, with an export or a question. Quit it, then run this again: nothing has changed." >&2
 	exit 1
 }
 quit chimeraEDIT engineering.chimera.edit
 quit chimeraVFX engineering.chimera.vfx
 
-# Copied next to the older one first: when that fails, with a full disk, the older one is still there.
+# Copied next to the older one first: when that fails, with a full disk, the older one is still there. (Compressed by the file system it takes half
+# the room, and starts as fast.)
 NEW=/Applications/.chimeraEDIT.new
 rm -rf "$NEW"
-ditto dist/chimeraEDIT.app "$NEW" && codesign --verify --strict "$NEW" || { rm -rf "$NEW"; echo "The app couldn't be copied to /Applications. Nothing has changed." >&2; exit 1; }
+ditto --hfsCompression dist/chimeraEDIT.app "$NEW" && codesign --verify --strict "$NEW" || { rm -rf "$NEW"; echo "The app couldn't be copied to /Applications. Nothing has changed." >&2; exit 1; }
 rm -rf /Applications/chimeraEDIT.app
 mv "$NEW" /Applications/chimeraEDIT.app
 OLD=/Applications/chimeraVFX.app
