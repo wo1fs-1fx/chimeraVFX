@@ -111,7 +111,9 @@ extension SourcePool {
             guard let inner = v.clip.comp.flatMap({ plan.inner[$0] }) else { return nil }
             source = CompSound(inner, self); key = inner.key; length = inner.voices.map(\.last).max() ?? 0; most = 20
         } else {
-            guard let item = plan.project.item(v.clip.media), let s = try? store.sound(item, project: plan.project.id), waits || s.isComplete, let n = try? s.length() else { return nil }
+            guard let item = plan.project.item(v.clip.media), let s = try? store.sound(item, project: plan.project.id) else { return nil }
+            if !waits { s.goOn() }
+            guard waits || s.isComplete, let n = try? s.length() else { return nil }
             source = s; key = s.key; length = n; most = 60
         }
         let found = shared("\(key)|speech") { Found() }

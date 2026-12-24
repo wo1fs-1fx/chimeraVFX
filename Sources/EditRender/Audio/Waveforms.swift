@@ -96,7 +96,8 @@ public final class Waveforms: @unchecked Sendable {
     }
 
     /// Works it out now. Not in a task.
-    public func load(_ item: MediaItem, project: ID) throws -> Waveform {
+    /// - Parameter keeps: the decoded sound, too. For somebody who will play it that saves doing it twice; for an agent it would only fill the disk.
+    public func load(_ item: MediaItem, project: ID, keeps: Bool = true) throws -> Waveform {
         guard let url = Places.file(item, project: project) else { throw CommandError("“\(item.name)” is missing (\(item.path)). Put the file back or relink it.") }
         let name = name(item, project), key = try SoundStore.key(url)
         lock.lock()
@@ -105,7 +106,7 @@ public final class Waveforms: @unchecked Sendable {
         if let entry, entry.key == key, !entry.wave.peaks.isEmpty { return entry.wave }
         let place = folder().appendingPathComponent(key + ".wave"), wave: Waveform
         if let w = Waveforms.read(place) { wave = w } else {
-            wave = try Waveforms.make(try store.sound(url))
+            wave = try Waveforms.make(try store.sound(url), keeps: keeps)
             write(wave, to: place)
         }
         remember(wave, key, name)
@@ -129,12 +130,11 @@ public final class Waveforms: @unchecked Sendable {
 
     // MARK: Making them
 
-    static func make(_ sound: DecodedSound) throws -> Waveform {
+    static func make(_ sound: DecodedSound, keeps: Bool = true) throws -> Waveform {
         let frames = try sound.length(), step = Waveforms.step, count = (frames + step - 1) / step, most = 512
         var peaks = [Float](repeating: 0, count: count), levels = peaks
         let s = Stereo(most * step), n = vDSP_Length(step)
-        for first in stride(from: 0, to: count, by: most) {
-            sound.read(first * step, most * step, s.l, s.r, wait: true)
+        func measure(_ first: Int) {
             for i in first..<min(count, first + most) {
                 let l = s.l + (i - first) * step, r = s.r + (i - first) * step
                 var a: Float = 0, b: Float = 0
@@ -143,6 +143,25 @@ public final class Waveforms: @unchecked Sendable {
                 peaks[i] = min(1, max(l.peak(step), r.peak(step)))
                 levels[i] = min(1, ((a + b) / 2).squareRoot())
             }
+        }
+        if keeps {
+            for first in stride(from: 0, to: count, by: most) {
+                sound.read(first * step, most * step, s.l, s.r, wait: true)
+                measure(first)
+            }
+        } else {
+            var first = 0, full = 0
+            try sound.pass { part, n in
+                var at = 0
+                while at < n {
+                    let k = min(n - at, s.count - full)
+                    (s.l + full).copy(part.l + at, k)
+                    (s.r + full).copy(part.r + at, k)
+                    at += k; full += k
+                    if full == s.count { measure(first); first += most; full = 0 }
+                }
+            }
+            if full > 0 { s.clear(full); measure(first) }
         }
         return Waveform(peaks: peaks, levels: levels)
     }

@@ -685,7 +685,7 @@ struct Energy {
     /// Smoothed loudness, four values a second, 0…1.
     let curve: [Double]
 
-    init(_ m: MediaItem, project: ID) throws { self.init(levels: try Waveforms.shared.load(m, project: project).levels.map(Double.init), rate: Waveform.rate) }
+    init(_ m: MediaItem, project: ID) throws { self.init(levels: try Waveforms.shared.load(m, project: project, keeps: false).levels.map(Double.init), rate: Waveform.rate) }
 
     init(levels: [Double], rate: Double) {
         let step = max(1, Int(rate / 4))

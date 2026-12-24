@@ -143,7 +143,11 @@ public enum Places {
         if let r = Bundle.main.resourceURL { tries.append(r) }
         let folder = executable.deletingLastPathComponent()
         tries += [folder.appendingPathComponent("../Resources"), folder.appendingPathComponent("../share/chimeraedit")]
+        // While developing: beside the sources, which the build folder is in. (Another one says where they are only in a debug build: a release mustn't tell in whose folder it was made.)
+        for up in ["../../..", "../../../.."] { tries.append(folder.appendingPathComponent(up + "/Resources")) }
+        #if DEBUG
         tries.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources"))
+        #endif
         return (tries.first { fm.fileExists(atPath: $0.appendingPathComponent("Archivo.ttf").path) } ?? tries[tries.count - 1]).standardizedFileURL
     }()
 }

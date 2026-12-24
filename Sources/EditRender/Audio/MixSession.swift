@@ -33,6 +33,7 @@ final class SourcePool: @unchecked Sendable {
             source = shared(key) { CompSound(inner, self) }
         } else {
             guard let item = plan.project.item(c.media), let s = try? store.sound(item, project: plan.project.id) else { return nil }
+            if !waits { s.goOn() }
             key = "\(s.key)|\(waits)"
             source = s
         }

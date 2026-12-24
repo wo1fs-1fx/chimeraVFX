@@ -16,6 +16,8 @@ public final class SoundStore: @unchecked Sendable {
     fileprivate let near = OperationQueue(), rest = OperationQueue()
     private let cleaner = DispatchQueue(label: "chimeraedit.sound.cleaner", qos: .utility)
     private var cleaned = Date.distantPast
+    /// What nobody has opened for a week goes, too: it takes 5 seconds to decode an hour again.
+    private static let age = 7 * 86400.0
 
     init(limit: Int = 4 << 30, folder: @escaping () -> URL) {
         self.limit = limit
@@ -52,20 +54,21 @@ public final class SoundStore: @unchecked Sendable {
         return new
     }
 
-    /// Removes the oldest files until the rest fits. Files in use stay.
-    func clean(now: Bool = false) {
-        cleaner.async { [self] in
+    /// Removes the oldest files until the rest fits, and those nobody has used for long. Files in use stay. Waits for it: the command line tool
+    /// is gone long before something in the background gets its turn. (Looking at a hundred files takes a millisecond.)
+    public func clean(now: Bool = false) {
+        cleaner.sync { [self] in
             guard now || Date().timeIntervalSince(cleaned) > 60 else { return }
             cleaned = Date()
-            SoundStore.prune(folder(), to: limit, SampleFile.isFree)
+            SoundStore.prune(folder(), to: limit, age: SoundStore.age, SampleFile.isFree)
         }
     }
 
-    /// How much may stay: less than the limit when the disk is nearly full, at most an eighth of what would be free without these files.
-    static func room(_ limit: Int, free: Int, used: Int) -> Int { min(limit, (max(0, free) + used) / 8) }
+    /// How much may stay: less than the limit when the disk is nearly full, at most a sixteenth of what would be free without these files.
+    static func room(_ limit: Int, free: Int, used: Int) -> Int { min(limit, (max(0, free) + used) / 16) }
 
-    /// Removes the oldest files of a folder until it has no more than so many bytes.
-    static func prune(_ folder: URL, to limit: Int, _ isFree: (URL) -> Bool) {
+    /// Removes the oldest files of a folder until it has no more than so many bytes, and all that are older than so many seconds.
+    static func prune(_ folder: URL, to limit: Int, age: Double = .infinity, _ isFree: (URL) -> Bool) {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .contentModificationDateKey]
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
         var list = files.compactMap { u -> (url: URL, size: Int, date: Date)? in
@@ -75,7 +78,7 @@ public final class SoundStore: @unchecked Sendable {
         list.sort { $0.date < $1.date }
         var total = list.reduce(0) { $0 + $1.size }, disk = statfs()
         let most = statfs(folder.path, &disk) == 0 ? room(limit, free: Int(disk.f_bavail) * Int(disk.f_bsize), used: total) : limit
-        for f in list where total > most && isFree(f.url) {
+        for f in list where (total > most || -f.date.timeIntervalSinceNow > age) && isFree(f.url) {
             try? FileManager.default.removeItem(at: f.url)
             total -= f.size
         }
@@ -94,7 +97,8 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     static let version = 3
     /// Samples in a chunk: 2.7 seconds.
     static let chunk = 1 << 17
-    private static let missing: UInt8 = 0, there: UInt8 = 1, lost: UInt8 = 2
+    /// (`one`: it is there, and the same on both sides. Then it is written once.)
+    private static let missing: UInt8 = 0, there: UInt8 = 1, lost: UInt8 = 2, one: UInt8 = 3
 
     public let url: URL
     /// The same for the same content.
@@ -110,13 +114,15 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     private var state: [UInt8] = []
     private var left = 0
     private var wanted: [Int] = []
+    /// Somebody plays it: then the rest is decoded, too.
+    private var goesOn = false
+    /// The chunk that was read last, and how many were read one after the other.
+    private var heard = -9, row = 0
     private enum Work { case none, queued(Int, urgent: Bool), running }
     private var work = Work.none
     private var tickets = 0
     // Used by the decoding thread only (there is one at a time):
-    private var tracks: SoundTracks?
-    /// Open readers and the chunk they are at.
-    private var readers: (list: [TrackReader], at: Int)?
+    private var unpacker: Unpacker?
     /// macOS' reader has given up in this file.
     private var isHard = false
     private var unsaved = 0
@@ -126,9 +132,15 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         self.url = url; self.key = key; self.place = place; self.store = store
         near = store.near; rest = store.rest
         if let f = SampleFile.open(place) { use(f) }
-        gate.lock()
+    }
+
+    /// Decodes all of it in the background, for those who can't wait. Exports and checks can: ten seconds out of a recording of two hours cost them
+    /// 4 MB, and not 2.7 GB.
+    func goOn() {
+        gate.lock(); defer { gate.unlock() }
+        guard !goesOn else { return }
+        goesOn = true
         if file == nil || left > 0 { start(urgent: false) }
-        gate.unlock()
     }
 
     /// Its length in samples. Waits until it is known.
@@ -170,13 +182,20 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
                     if wait { gate.wait() } else { holes.append(c); break }
                 }
             }
-            // Playing on (in either direction) will need the neighbours soon.
-            for c in [final + 1, first - 1] where state.indices.contains(c) && state[c] == DecodedSound.missing { want(c) }
+            if final != heard { row = final == heard + 1 ? row + 1 : 0; heard = final }
+            // Going on (in either direction) will need the neighbours soon. Who has gone on for a while gets several at a time: so the decoder works side
+            // by side with an export, which doesn't have to wait for it.
+            let few = row > 4 && (final + 1...final + 3).contains { state.indices.contains($0) && state[$0] == DecodedSound.missing }
+            for c in few ? Array(final + 1...final + 6) : [final + 1, first - 1] where state.indices.contains(c) && state[c] == DecodedSound.missing { want(c) }
         }
+        let flags = state
         gate.unlock()
         l.clear(a - from); r.clear(a - from)
         (l + (a - from)).copy(file.left + a, b - a)
-        (r + (a - from)).copy(file.right + a, b - a)
+        for c in a / DecodedSound.chunk...(b - 1) / DecodedSound.chunk {
+            let x = max(a, c * DecodedSound.chunk), y = min(b, (c + 1) * DecodedSound.chunk)
+            (r + (x - from)).copy((flags[c] == DecodedSound.one ? file.left : file.right) + x, y - x)
+        }
         l.advanced(by: b - from).clear(from + count - b)
         r.advanced(by: b - from).clear(from + count - b)
         // These may be half written just now.
@@ -186,6 +205,38 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
             (r + (x - from)).clear(y - x)
         }
         return holes.isEmpty
+    }
+
+    /// Goes through all of it once, from start to end, and keeps nothing of what has to be decoded for that: to know how loud an hour of sound is takes no
+    /// gigabyte on the disk. `use` gets a chunk and how many samples of it count.
+    func pass(_ use: (Stereo, Int) -> Void) throws {
+        let frames = try length()
+        gate.lock()
+        let file = file, flags = state
+        gate.unlock()
+        var unpacker: Unpacker?, failures = 0
+        for c in flags.indices {
+            let start = c * DecodedSound.chunk, n = min(DecodedSound.chunk, frames - start)
+            autoreleasepool {
+                var part: Stereo?
+                if let file, [DecodedSound.there, DecodedSound.one].contains(flags[c]) {
+                    let s = Stereo(DecodedSound.chunk)
+                    s.l.copy(file.left + start, n)
+                    s.r.copy((flags[c] == DecodedSound.one ? file.left : file.right) + start, n)
+                    part = s
+                } else if flags[c] == DecodedSound.missing, failures < 30 {
+                    do {
+                        let u = try unpacker ?? Unpacker(url)
+                        unpacker = u
+                        let s = try u.read(c)
+                        DecodedSound.soften(s, start, of: frames)
+                        part = s
+                        failures = 0
+                    } catch { failures += 1 }
+                }
+                use(part ?? Stereo(DecodedSound.chunk), n)
+            }
+        }
     }
 
     // MARK: Decoding
@@ -229,9 +280,10 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     private func prepare() {
         var found: SampleFile?, trouble: String?
         do {
-            let t = try SoundTracks(url)
-            tracks = t
-            found = try SampleFile.make(place, frames: t.frames)
+            let u = try Unpacker(url)
+            unpacker = u
+            store?.clean()
+            found = try SampleFile.make(place, frames: u.frames)
         } catch { trouble = "\(error)" }
         gate.lock()
         if let found { use(found) } else { problem = trouble ?? "The sound can't be read." }
@@ -243,30 +295,52 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     private func next(_ urgent: Bool) -> Int? {
         gate.lock()
         wanted.removeAll { state[$0] != DecodedSound.missing }
-        let at = readers?.at ?? 0, near = wanted.first { (at...at + 2).contains($0) }
+        // Before a pause: what is there is of use to the next program only when it is noted.
+        if unsaved > 0, left > 0, wanted.isEmpty, !goesOn, let f = file {
+            let flags = state
+            gate.unlock()
+            f.save(flags)
+            unsaved = 0
+            return next(urgent)
+        }
+        let at = unpacker?.at ?? 0, near = wanted.first { (at...at + 2).contains($0) }
         if left > 0, urgent == !wanted.isEmpty {
             defer { gate.unlock() }
             // Going on costs nothing, starting elsewhere does. (Behind a damaged place no reader is open. Beginning before it again would end at it again, for ever.)
-            if let w = wanted.first { return near == nil || readers == nil ? w : at }
+            if let w = wanted.first { return near == nil || unpacker?.at == nil ? w : at }
             return state.indices.contains(at) && state[at] == DecodedSound.missing ? at : state[min(at, state.count)...].firstIndex(of: DecodedSound.missing) ?? state.firstIndex(of: DecodedSound.missing)
         }
         let f = file, flags = state, isDone = left == 0
         work = .none
-        if !isDone { start(urgent: !wanted.isEmpty) }
+        if !isDone { if goesOn || !wanted.isEmpty { start(urgent: !wanted.isEmpty) } else { closeLater(tickets) } }
         gate.unlock()
         if isDone, let f {
-            readers = nil
-            tracks = nil
+            unpacker = nil
             if unsaved > 0 { f.save(flags); unsaved = 0; store?.clean() }
         }
         return nil
     }
 
+    /// Open readers take some megabytes for each file. They go when nobody has wanted anything more for a few seconds.
+    private func closeLater(_ ticket: Int) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self else { return }
+            gate.lock()
+            guard case .none = work, tickets == ticket else { return gate.unlock() }
+            let old = unpacker
+            unpacker = nil
+            gate.unlock()
+            // (It takes a moment to close them, and nobody has to wait for that.)
+            withExtendedLifetime(old) {}
+        }
+    }
+
     private func decode(_ c: Int) {
         do {
-            let t = try tracks ?? SoundTracks(url)
-            tracks = t
-            try finish(c, try read(c, t))
+            let u = try unpacker ?? Unpacker(url, isHard: isHard)
+            unpacker = u
+            defer { isHard = u.isHard }
+            try finish(c, try u.read(c))
             failures = 0
         } catch {
             // A damaged place stays silent. What can't be read at all isn't tried forever.
@@ -278,32 +352,6 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         }
     }
 
-    /// A chunk of all tracks together. The readers stay open behind it, as going on costs nothing.
-    private func read(_ c: Int, _ t: SoundTracks) throws -> Stereo {
-        let start = c * DecodedSound.chunk, part = Stereo(DecodedSound.chunk)
-        do {
-            if readers?.at != c { readers = (try t.tracks.map { try TrackReader($0, of: t.asset, from: start, byPacket: isHard) }, c) }
-            for r in readers?.list ?? [] { try r.add(DecodedSound.chunk, to: part) }
-            readers?.at = c + 1
-        } catch {
-            readers = nil
-            // macOS reads ahead, and gives up many seconds before the packet it can't take. By packet, only what is damaged gets lost, and that can be nothing.
-            if !isHard, t.tracks.contains(where: { $0.packets != nil }) { isHard = true; return try read(c, t) }
-            // In other kinds of files it gets close when it is asked for a third of a second at a time.
-            part.clear()
-            let n = DecodedSound.chunk / 8
-            var lost = 0
-            for k in 0..<8 {
-                let piece = Stereo(n)
-                do { for one in t.tracks { try TrackReader(one, of: t.asset, from: start + k * n, count: n, byPacket: isHard).add(n, to: piece) } } catch { lost += 1; continue }
-                (part.l + k * n).copy(piece.l, n)
-                (part.r + k * n).copy(piece.r, n)
-            }
-            if lost == 8 { throw error }
-        }
-        return part
-    }
-
     private func finish(_ c: Int, _ part: Stereo) throws {
         gate.lock()
         let f = file, flags = state
@@ -311,17 +359,18 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         guard let f, flags[c] == DecodedSound.missing else { return }
         let start = c * DecodedSound.chunk, n = min(DecodedSound.chunk, f.frames - start)
         DecodedSound.soften(part, start, of: f.frames)
+        let isOne = memcmp(part.l, part.r, n * 4) == 0
         var full: SampleFile?
-        if !f.write(part, at: start, count: n) {
+        if !f.write(part, at: start, count: n, once: isOne) {
             // The disk is full: go on in memory, with what is there already.
             let m = try SampleFile.make(nil, frames: f.frames)
-            for i in flags.indices where flags[i] == DecodedSound.there { m.copy(from: f, at: i * DecodedSound.chunk, count: min(DecodedSound.chunk, f.frames - i * DecodedSound.chunk)) }
-            _ = m.write(part, at: start, count: n)
+            for i in flags.indices where flags[i] == DecodedSound.there || flags[i] == DecodedSound.one { m.copy(from: f, at: i * DecodedSound.chunk, count: min(DecodedSound.chunk, f.frames - i * DecodedSound.chunk)) }
+            _ = m.write(part, at: start, count: n, once: isOne)
             full = m
         }
         gate.lock()
         if let full { file = full }
-        state[c] = DecodedSound.there
+        state[c] = isOne ? DecodedSound.one : DecodedSound.there
         left -= 1
         let now = state
         gate.broadcast()
@@ -338,6 +387,46 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
             let g = Float(frames - start - i) / Float(tail + 1)
             s.l[i] *= g; s.r[i] *= g
         }
+    }
+}
+
+/// Decodes a file chunk by chunk. The readers stay open behind a chunk, as going on costs nothing.
+private final class Unpacker {
+    private let tracks: SoundTracks
+    private var readers: (list: [TrackReader], at: Int)?
+    /// macOS' reader has given up in this file.
+    private(set) var isHard: Bool
+
+    init(_ url: URL, isHard: Bool = false) throws { tracks = try SoundTracks(url); self.isHard = isHard }
+
+    var frames: Int { tracks.frames }
+    /// The chunk that costs nothing more now, if there is one.
+    var at: Int? { readers?.at }
+
+    /// A chunk of all tracks together.
+    func read(_ c: Int) throws -> Stereo {
+        let t = tracks, start = c * DecodedSound.chunk, part = Stereo(DecodedSound.chunk)
+        do {
+            if readers?.at != c { readers = (try t.tracks.map { try TrackReader($0, of: t.asset, from: start, byPacket: isHard) }, c) }
+            for r in readers?.list ?? [] { try r.add(DecodedSound.chunk, to: part) }
+            readers?.at = c + 1
+        } catch {
+            readers = nil
+            // macOS reads ahead, and gives up many seconds before the packet it can't take. By packet, only what is damaged gets lost, and that can be nothing.
+            if !isHard, t.tracks.contains(where: { $0.packets != nil }) { isHard = true; return try read(c) }
+            // In other kinds of files it gets close when it is asked for a third of a second at a time.
+            part.clear()
+            let n = DecodedSound.chunk / 8
+            var lost = 0
+            for k in 0..<8 {
+                let piece = Stereo(n)
+                do { for one in t.tracks { try TrackReader(one, of: t.asset, from: start + k * n, count: n, byPacket: isHard).add(n, to: piece) } } catch { lost += 1; continue }
+                (part.l + k * n).copy(piece.l, n)
+                (part.r + k * n).copy(piece.r, n)
+            }
+            if lost == 8 { throw error }
+        }
+        return part
     }
 }
 
@@ -385,7 +474,7 @@ private final class SampleFile {
                 // Keeps others from removing it, and says that it is still needed.
                 flock(fd, LOCK_SH | LOCK_NB)
                 futimes(fd, nil)
-                if let f = SampleFile(fd, frames: frames, flags: flags.map { $0 == 1 ? 1 : 0 }) { return f }
+                if let f = SampleFile(fd, frames: frames, flags: flags.map { [1, 3].contains($0) ? $0 : 0 }) { return f }
             }
         }
         close(fd)
@@ -424,11 +513,13 @@ private final class SampleFile {
         return flock(fd, LOCK_EX | LOCK_NB) == 0
     }
 
-    /// False when the disk is full.
-    func write(_ s: Stereo, at start: Int, count: Int) -> Bool {
+    /// False when the disk is full. `once`: both sides are the same, and only the left one is written.
+    func write(_ s: Stereo, at start: Int, count: Int, once: Bool) -> Bool {
         let bytes = count * 4
-        for (from, plane) in [(s.l, head), (s.r, head + plane)] {
+        for (from, plane) in [(s.l, head), (s.r, head + plane)].prefix(once ? 1 : 2) {
             if fd < 0 { memcpy(memory + plane + start * 4, from, bytes); continue }
+            // Where nothing was written there are zeros already, and they take no room.
+            if from.peak(count) == 0 { continue }
             var done = 0
             while done < bytes {
                 let n = pwrite(fd, UnsafeRawPointer(from) + done, bytes - done, off_t(plane + start * 4 + done))
@@ -450,7 +541,7 @@ private final class SampleFile {
     func save(_ state: [UInt8]) {
         guard fd >= 0 else { return }
         if fcntl(fd, F_BARRIERFSYNC) == -1 { fsync(fd) }
-        let flags = state.map { UInt8($0 == 1 ? 1 : 0) }
+        let flags = state.map { [1, 3].contains($0) ? $0 : 0 }
         pwrite(fd, flags, flags.count, 32)
     }
 }

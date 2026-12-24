@@ -1,4 +1,5 @@
 import EditCore
+import EditRender
 import Foundation
 
 /// There is no project with this id.
@@ -255,6 +256,19 @@ public final class ProjectStore: @unchecked Sendable {
         try Files.write(data, to: file(id))
         lock.lock(); seen[id] = Stamp(file(id)).map { ($0, History.hash(data)) }; let first = !swept; swept = true; lock.unlock()
         if first { Files.sweep(folder); Files.sweep(Places.home) }
+        if index != nil { tidy() }
+    }
+
+    /// What can be made again and nobody needs any more goes once a day, whichever program comes by first: agents can work for weeks without anybody
+    /// opening the app. It takes some milliseconds, and any other time only a look at the date of a file.
+    private func tidy() {
+        let fm = FileManager.default, mark = Places.caches.appendingPathComponent(".tidied")
+        if let d = Stamp(mark)?.date, abs(d.timeIntervalSinceNow) < 86400 { return }
+        try? fm.createDirectory(at: Places.caches, withIntermediateDirectories: true)
+        guard fm.createFile(atPath: mark.path, contents: nil) else { return }
+        SoundStore.shared.clean(now: true)
+        let posters = Places.caches.appendingPathComponent("Posters", isDirectory: true)
+        for n in Places.names(in: posters) where !exists((n as NSString).deletingPathExtension) { try? fm.removeItem(at: posters.appendingPathComponent(n)) }
     }
 
     private func aside(_ name: String, _ ending: String = "") -> URL { Files.aside(name, ending, in: trash) }

@@ -9,7 +9,7 @@ public enum About {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { return v }
         let folder = Places.executable.deletingLastPathComponent()
         if let i = NSDictionary(contentsOf: folder.appendingPathComponent("../Info.plist").standardizedFileURL), let v = i["CFBundleShortVersionString"] as? String { return v }
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../VERSION").standardizedFileURL
+        let source = Places.resources.deletingLastPathComponent().appendingPathComponent("VERSION")
         return ((try? String(contentsOf: source, encoding: .utf8)) ?? "0.1").trimmingCharacters(in: .whitespacesAndNewlines)
     }()
 }

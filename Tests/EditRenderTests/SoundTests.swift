@@ -435,6 +435,11 @@ enum Studio {
             #expect(within(30) { for c in [0, 1, 2, 1, 3] { _ = s.samples(from: c * n, count: n) } }, "damaged at \(second) s")
             let some = s.isComplete || within(30, { _ = s.samples(from: 0, count: 60 * 48_000) }) ? wrong(s.samples(from: 0, count: 60 * 48_000).left) : [-1]
             #expect(some.allSatisfy { $0 == second }, "damaged at \(second) s: \(some)")
+            // The same for who only passes through.
+            let (kept, passed) = (try Waveforms.make(s), try Waveforms.make(SoundStore { Studio.folder.appendingPathComponent("Passed", isDirectory: true) }.sound(early), keeps: false))
+            // (How much of the second with the damage is lost isn't the same every time.)
+            let off = zip(kept.peaks, passed.peaks).enumerated().filter { abs($0.element.0 - $0.element.1) > 0.02 }.map { Double($0.offset) / Waveform.rate }
+            #expect(kept.peaks.count == passed.peaks.count && off.allSatisfy { abs($0 - Double(second) - 0.5) < 1 }, "damaged at \(second) s: \(off)")
         }
     }
 
@@ -468,8 +473,34 @@ enum Studio {
         return done.wait(timeout: .now() + seconds) == .success
     }
 
+    /// A few seconds out of a long recording don't have all of it decoded, unless somebody plays it; and what is the same on both sides is written once.
+    @Test func onlyWhatIsNeededIsDecoded() throws {
+        let place = Studio.folder.appendingPathComponent("Part", isDirectory: true), f = try Studio.wav("long part", [Studio.noise(120)])
+        func size() throws -> Int { try FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: nil).reduce(0) { try $0 + ($1.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize ?? 0) } }
+        let store = SoundStore { place }, s = try store.sound(f), part = s.samples(from: 960_000, count: 48_000)
+        // How loud it is from start to end is found out on the way through it.
+        let wave = try Waveforms.make(s, keeps: false)
+        usleep(300_000)
+        #expect(!s.isComplete && part.left == part.right && wave.peaks.count == 24_000)
+        // (Three pieces of half a megabyte. macOS fills gaps of less than 16 MB in a file, so a short sound would take as much as with both sides.)
+        #expect(try size() < 6 << 20)
+        s.goOn()
+        for _ in 0..<400 where !s.isComplete { usleep(10_000) }
+        #expect(s.isComplete && s.samples(from: 960_000, count: 48_000) == part)
+        #expect(try size() < 26 << 20)
+        for keeps in [true, false] { #expect(try Waveforms.make(s, keeps: keeps).peaks == wave.peaks && Waveforms.make(s, keeps: keeps).levels == wave.levels) }
+        // The next one finds what the one before has decoded, also when that didn't get to the end.
+        let two = try Studio.wav("two sides", [Studio.noise(60, seed: 7), Studio.noise(60, seed: 8)])
+        let x = try SoundStore { place }.sound(two).samples(from: 960_000, count: 48_000)
+        usleep(200_000)
+        let later = try SoundStore { place }.sound(two)
+        #expect(later.samples(from: 960_000, count: 48_000) == x && x.left != x.right)
+        let there = try Waveforms.make(later, keeps: false)
+        #expect(try there.peaks == Waveforms.make(later).peaks)
+    }
+
     @Test func theCacheDropsTheOldest() throws {
-        let place = Studio.folder.appendingPathComponent("Small", isDirectory: true), files = try (0..<3).map { try Studio.wav("part\($0)", [Studio.noise(3, seed: UInt32($0) + 20)]) }
+        let place = Studio.folder.appendingPathComponent("Small", isDirectory: true), files = try (0..<3).map { try Studio.wav("part\($0)", [Studio.noise(3, seed: UInt32($0) + 20), Studio.noise(3, seed: UInt32($0) + 40)]) }
         // Room for two: each takes 1.2 MB.
         for (i, f) in files.enumerated() {
             try autoreleasepool {
@@ -486,7 +517,7 @@ enum Studio {
         store.waitForCleaning()
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasSuffix("pcm") }.count == 2)
         // On a disk that is nearly full there is less room for them.
-        #expect(SoundStore.room(4 << 30, free: 8 << 30, used: 0) == 1 << 30 && SoundStore.room(4 << 30, free: 400 << 30, used: 1) == 4 << 30)
+        #expect(SoundStore.room(4 << 30, free: 8 << 30, used: 0) == 512 << 20 && SoundStore.room(4 << 30, free: 400 << 30, used: 1) == 4 << 30)
     }
 }
 

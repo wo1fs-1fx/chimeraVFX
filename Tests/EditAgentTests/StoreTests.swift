@@ -49,6 +49,31 @@ import Testing
         #expect(next().list().map(\.name) == ["Three"])
     }
 
+    /// Agents can work for weeks without anybody opening the app. What can be made again and nobody needs goes all the same, once a day.
+    @Test func whatNobodyNeedsGoes() throws {
+        let fm = FileManager.default, caches = Bench.home.appendingPathComponent("Caches", isDirectory: true)
+        let s = ProjectStore(folder: Bench.home.appendingPathComponent(UUID().uuidString, isDirectory: true), index: caches.appendingPathComponent("\(UUID().uuidString).json"))
+        func put(_ name: String, days: Double = 0) throws -> URL {
+            let u = caches.appendingPathComponent(name)
+            try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: u)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86400 * days)], ofItemAtPath: u.path)
+            return u
+        }
+        let old = try put("Sound/old.pcm", days: 8), new = try put("Sound/new.pcm", days: 6), gone = try put("Posters/gone.jpg"), mine = try put("Posters/mine.v2.jpg"), wave = try put("Waves/old.wave", days: 8)
+        _ = try put(".tidied", days: 1.1)
+        try s.create(project("mine.v2"))
+        #expect([old, new, gone, mine, wave].map { fm.fileExists(atPath: $0.path) } == [false, true, false, true, true])
+        // Not again on the same day.
+        let next = try put("Sound/old.pcm", days: 8)
+        try s.save(s.load("mine.v2"))
+        #expect(fm.fileExists(atPath: next.path))
+        // A store of somebody else's, a backup for example, says nothing about what the person has.
+        _ = try put(".tidied", days: 2)
+        try store().create(project("b"))
+        #expect(fm.fileExists(atPath: next.path) && fm.fileExists(atPath: mine.path))
+    }
+
     @Test func aSaveNeverWritesOverSomeoneElsesWork() throws {
         let a = store(), b = ProjectStore(folder: a.folder)
         try a.create(project("a"))
