@@ -111,14 +111,21 @@ public enum Fonts {
     nonisolated(unsafe) private static var cache: [String: CTFontDescriptor] = [:]
     private static let lock = NSLock()
 
-    /// Registers the fonts that come with the app. Safe to call more than once.
+    /// Where the fonts that come with the app are. They are registered when the first font is looked for: it takes 8 ms, and most commands draw no text.
     public static func register(_ folder: URL) {
-        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where ["ttf", "otf"].contains(f.pathExtension.lowercased()) {
+        lock.lock(); Fonts.folder = folder; lock.unlock()
+    }
+    nonisolated(unsafe) private static var folder: URL?
+    /// Goes before every look for a font.
+    public static let ready: Void = {
+        lock.lock(); let folder = Fonts.folder ?? Places.resources; lock.unlock()
+        for f in Places.names(in: folder).map(folder.appendingPathComponent) where ["ttf", "otf"].contains(f.pathExtension.lowercased()) {
             CTFontManagerRegisterFontsForURL(f as CFURL, .process, nil)
         }
-    }
+    }()
 
     public static func font(_ family: String, size: Double, weight: Double = 400, width: Double = 100, italic: Bool = false) -> CTFont {
+        _ = ready
         let key = "\(family)|\(weight)|\(width)|\(italic)"
         lock.lock()
         if let d = cache[key] { lock.unlock(); return CTFontCreateWithFontDescriptor(d, CGFloat(max(1, size)), nil) }

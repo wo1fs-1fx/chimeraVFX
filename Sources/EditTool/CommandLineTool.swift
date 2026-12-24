@@ -135,7 +135,7 @@ final class CommandLineTool: @unchecked Sendable {
         if first.hasPrefix("{") || first.hasPrefix("[") { return edit(Data(first.utf8), project: rest.first, "The command") }
         if first.hasPrefix("-") { return fail("There is no option “\(first)”. chimeraedit --help shows all.") }
         do {
-            let ids = Set(ProjectStore().list().flatMap { [$0.id, $0.name] })
+            let ids = Set(router.store.list().flatMap { [$0.id, $0.name] })
             let named = try words.map { try filled($0) }
             var c = try Line.command(named, project: Env["PROJECT"]) { w in
                 ids.contains(w) || ids.contains { Easing.key($0) == Easing.key(w) } || ["open", "last", "current"].contains(w)

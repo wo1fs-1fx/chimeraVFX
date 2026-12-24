@@ -2,6 +2,18 @@ import Foundation
 
 /// Where things are kept on disk.
 public enum Places {
+    /// The names in a folder, in no order. (FileManager gets the system's file services going for this, 5 ms at every start.)
+    public static func names(in folder: URL) -> [String] {
+        guard let d = opendir(folder.path) else { return [] }
+        defer { closedir(d) }
+        var out: [String] = []
+        while let e = readdir(d) {
+            let n = withUnsafePointer(to: &e.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: Int(e.pointee.d_namlen) + 1) { String(cString: $0) } }
+            if n != ".", n != ".." { out.append(n) }
+        }
+        return out
+    }
+
     /// ~/Library/Application Support/chimeraEDIT, or the folder in CHIMERAEDIT_HOME.
     public static var home: URL { own ?? usual }
 

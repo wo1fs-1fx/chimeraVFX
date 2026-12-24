@@ -14,7 +14,26 @@ public enum ISO {
         return f
     }()
     public static func string(_ d: Date) -> String { f.string(from: d) }
-    public static func date(_ s: String) -> Date? { f.date(from: s) }
+    public static func date(_ s: String) -> Date? { plain(s) ?? f.date(from: s) }
+
+    /// "2026-12-24T16:52:33Z", as this app writes them. (A project has up to 200 in its log, and the formatter takes 0.05 ms for each.)
+    private static func plain(_ s: String) -> Date? {
+        var s = s
+        return s.withUTF8 { u in
+            guard u.count == 20, u[4] == 45, u[7] == 45, u[10] == 84, u[13] == 58, u[16] == 58, u[19] == 90 else { return nil }
+            func n(_ i: Int, _ len: Int = 2) -> Int? {
+                var v = 0
+                for b in u[i..<(i + len)] { guard b > 47, b < 58 else { return nil }; v = v * 10 + Int(b) - 48 }
+                return v
+            }
+            guard let y = n(0, 4), let m = n(5), let d = n(8), let h = n(11), let min = n(14), let sec = n(17), y > 1600, (1...12).contains(m), (1...28).contains(d) || (d <= 31 && d > 28 && d <= days(y, m)), h < 24, min < 60, sec < 60 else { return nil }
+            // Days since 1970-01-01 in the Gregorian calendar, with years that begin in March.
+            let a = m < 3 ? y - 1 : y, era = a / 400, yoe = a - era * 400, doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1
+            let day = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+            return Date(timeIntervalSince1970: Double(day * 86_400 + h * 3600 + min * 60 + sec))
+        }
+    }
+    private static func days(_ y: Int, _ m: Int) -> Int { m == 2 ? (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) ? 29 : 28) : [4, 6, 9, 11].contains(m) ? 30 : 31 }
 }
 
 /// Times as people and agents write them.

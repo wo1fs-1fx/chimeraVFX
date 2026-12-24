@@ -20,7 +20,7 @@ public enum CustomEffects {
 
     /// Makes the saved ones known. Files that can't be read are left alone; they show up when they are used.
     static func load() {
-        for f in ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() where f.hasSuffix(".json") {
+        for f in Places.names(in: folder).sorted() where f.hasSuffix(".json") {
             guard let d = try? Data(contentsOf: folder.appendingPathComponent(f)), let j = try? JSON.parse(d), let def = try? read(j), isMine(def.id) || EffectRegistry.shared[def.id] == nil else { continue }
             add(def)
         }

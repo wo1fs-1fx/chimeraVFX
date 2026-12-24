@@ -29,7 +29,30 @@ public struct SearchWords: Sendable {
     ]
 
     /// Small letters, and one space between words: "8-bit" is "8 bit". (An é is one character, however it was typed.)
-    static func plain(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
+    static func plain(_ s: String) -> String { ascii(s) ?? s.precomposedStringWithCanonicalMapping.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
+
+    /// The same for what has only the letters of English in it, as nearly all of the library: without looking up every letter in Unicode's tables.
+    private static func ascii(_ s: String) -> String? {
+        var s = s
+        return s.withUTF8 { all -> String? in
+            guard all.allSatisfy({ $0 < 128 }) else { return nil }
+            return String(unsafeUninitializedCapacity: all.count) { out in
+                var n = 0, gap = false
+                for b in all {
+                    let small: UInt8
+                    switch b {
+                    case 65...90: small = b | 32
+                    case 97...122, 48...57: small = b
+                    default: gap = true; continue
+                    }
+                    if gap, n > 0 { out[n] = 32; n += 1 }
+                    gap = false
+                    out[n] = small; n += 1
+                }
+                return n
+            }
+        }
+    }
 
     /// The words without those that say nothing. When there are no others, they count.
     private static func telling(_ plain: String) -> [String] {

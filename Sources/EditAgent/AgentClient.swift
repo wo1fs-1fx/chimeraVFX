@@ -16,21 +16,9 @@ public final class AgentClient: @unchecked Sendable {
         guard let d = try? Data(contentsOf: AgentServer.note), let j = try? JSON.parse(d), let port = j["port"]?.int.flatMap(UInt16.init(exactly:)), let token = j["token"]?.text, let pid = j["pid"]?.int.flatMap(Int32.init(exactly:)), pid > 0 else { return nil }
         guard kill(pid, 0) == 0 || errno == EPERM else { return nil }
         let c = AgentClient(port: port, pid: pid, version: j["version"]?.text ?? "", token: token)
-        var r = c.request("/v1/health")
-        r.timeoutInterval = 2
         // The token only goes to a server that says it is this process.
-        r.setValue(nil, forHTTPHeaderField: "Authorization")
-        guard case .success(let (_, body)) = c.send(r), let h = try? JSON.parse(body), ["chimeraEDIT", OldName.app].contains(h["app"]?.text), h["pid"]?.int == Int(pid) else { return nil }
+        guard let (_, body) = try? c.talk("GET /v1/health", limit: 2), let h = try? JSON.parse(body), ["chimeraEDIT", OldName.app].contains(h["app"]?.text), h["pid"]?.int == Int(pid) else { return nil }
         return c
-    }
-
-    private func request(_ path: String) -> URLRequest {
-        var u = URLComponents()
-        u.scheme = "http"; u.host = "127.0.0.1"; u.port = Int(port); u.path = path
-        var r = URLRequest(url: u.url ?? URL(fileURLWithPath: "/"))
-        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        return r
     }
 
     /// The app went away. `sent` tells whether it may have begun with the command.
@@ -38,69 +26,76 @@ public final class AgentClient: @unchecked Sendable {
 
     /// Runs a command in the app. Tells its news while it works.
     func run(_ command: JSON, who: String, progress: @escaping CommandEngine.Progress) throws -> CommandResult {
-        var r = request("/v1/command")
-        r.httpMethod = "POST"
-        r.httpBody = command.data(pretty: false)
-        r.timeoutInterval = 24 * 3600
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
-        r.setValue(who.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed), forHTTPHeaderField: "X-Chimera-Actor")
-        let result = Late<CommandResult>()
-        switch send(r, line: { l in
+        var result: CommandResult?
+        let (status, body) = try talk("POST /v1/command", ["Authorization: Bearer \(token)", "Content-Type: application/json", "Accept: application/x-ndjson", "X-Chimera-Actor: \(who.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "agent")"], command.data(), limit: 24 * 3600) { l in
             guard let j = try? JSON.parse(l) else { return }
-            if let x = j["result"] { result.value = CommandResult(json: x) } else if let k = j["progress"]?.double { progress(k, j["text"]?.text ?? "") }
-        }) {
-        case .failure(let e):
-            let code = (e as? URLError)?.code
-            throw Gone(sent: ![.cannotConnectToHost, .cannotFindHost, .timedOut, .notConnectedToInternet].contains(code ?? .unknown), reason: e.localizedDescription)
-        case .success(let (status, body)):
-            if let v = result.value { return v }
-            guard let j = try? JSON.parse(body) else { throw Gone(sent: true, reason: "status \(status)") }
-            return CommandResult(json: j)
+            if let x = j["result"] { result = CommandResult(json: x) } else if let k = j["progress"]?.double { progress(k, j["text"]?.text ?? "") }
         }
+        if let result { return result }
+        guard let j = try? JSON.parse(body) else { throw Gone(sent: true, reason: "status \(status)") }
+        return CommandResult(json: j)
     }
 
-    // MARK: Waiting for answers
-
-    /// Collects an answer, and hands on whole lines as they come.
-    private final class Collector: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-        let done = DispatchSemaphore(value: 0)
-        let line: ((Data) -> Void)?
-        var body = Data()
-        var status = 0
-        var error: Error?
-        private var stream = false
-        init(line: ((Data) -> Void)?) { self.line = line }
-
-        func urlSession(_ s: URLSession, dataTask: URLSessionDataTask, didReceive r: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-            status = (r as? HTTPURLResponse)?.statusCode ?? 0
-            stream = line != nil && r.mimeType == "application/x-ndjson"
-            completionHandler(.allow)
+    /// Asks the app something over a plain connection inside this Mac, and hands on whole lines as they come. (URLSession has proxies, cookies and a cache
+    /// to get ready first: 6 ms and 1 MB of every command.) Waits at most `limit` seconds for the next word of the answer.
+    private func talk(_ what: String, _ headers: [String] = [], _ body: Data = Data(), limit: Int, line: ((Data) -> Void)? = nil) throws -> (status: Int, body: Data) {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        func gone(_ sent: Bool) -> Gone { Gone(sent: sent, reason: String(cString: strerror(errno == 0 ? ECONNRESET : errno))) }
+        guard fd >= 0 else { throw gone(false) }
+        defer { close(fd) }
+        var on: Int32 = 1, wait = timeval(tv_sec: limit, tv_usec: 0), to = sockaddr_in()
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, 4)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        (to.sin_len, to.sin_family, to.sin_port, to.sin_addr.s_addr) = (UInt8(MemoryLayout<sockaddr_in>.size), sa_family_t(AF_INET), port.bigEndian, UInt32(0x7f00_0001).bigEndian)
+        guard withUnsafePointer(to: &to, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }) == 0 else { throw gone(false) }
+        let head = (["\(what) HTTP/1.1", "Host: 127.0.0.1:\(port)", "Connection: close", "Content-Length: \(body.count)"] + headers).joined(separator: "\r\n") + "\r\n\r\n"
+        try (Data(head.utf8) + body).withUnsafeBytes { b in
+            var at = 0
+            while at < b.count {
+                let n = write(fd, b.baseAddress?.advanced(by: at), b.count - at)
+                if n < 0, errno == EINTR { continue }
+                // (When it hangs up on a long command, it says why.)
+                if n < 0 { if at > 0 { return }; throw gone(false) }
+                at += n
+            }
         }
-        func urlSession(_ s: URLSession, dataTask: URLSessionDataTask, didReceive d: Data) {
-            body.append(d)
-            guard stream else { return }
-            while let i = body.firstIndex(of: 10) { line?(Data(body[body.startIndex..<i])); body = Data(body[(i + 1)...]) }
+        var got = Data(), piece = [UInt8](repeating: 0, count: 1 << 16)
+        /// More of the answer. False at its end.
+        func more() throws -> Bool {
+            while true {
+                errno = 0
+                let n = read(fd, &piece, piece.count)
+                if n < 0 { if errno == EINTR { continue }; throw gone(true) }
+                got.append(contentsOf: piece[0..<n])
+                return n > 0
+            }
         }
-        func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) { error = e; done.signal() }
-        // It never sends anyone elsewhere, so whoever does isn't it.
-        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
-    }
-
-    private func send(_ r: URLRequest, line: ((Data) -> Void)? = nil) -> Result<(Int, Data), Error> {
-        let how = URLSessionConfiguration.ephemeral
-        // Straight to this Mac, whatever proxy the network has.
-        how.connectionProxyDictionary = [:]
-        how.httpCookieStorage = nil
-        how.timeoutIntervalForRequest = r.timeoutInterval
-        how.timeoutIntervalForResource = max(60, r.timeoutInterval)
-        how.waitsForConnectivity = false
-        let c = Collector(line: line), s = URLSession(configuration: how, delegate: c, delegateQueue: nil)
-        s.dataTask(with: r).resume()
-        c.done.wait()
-        s.finishTasksAndInvalidate()
-        if let e = c.error { return .failure(e) }
-        return .success((c.status, c.body))
+        /// All until this word, which is taken away with it.
+        func next(_ word: String) throws -> Data {
+            while true {
+                if let r = got.range(of: Data(word.utf8)) { defer { got = Data(got[r.upperBound...]) }; return Data(got[..<r.lowerBound]) }
+                guard try more() else { throw gone(true) }
+            }
+        }
+        func take(_ n: Int) throws -> Data {
+            while got.count < n { guard try more() else { throw gone(true) } }
+            defer { got = Data(got.dropFirst(n)) }
+            return Data(got.prefix(n))
+        }
+        let top = String(decoding: try next("\r\n\r\n"), as: UTF8.self).lowercased(), status = top.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
+        guard top.contains("transfer-encoding: chunked") else {
+            let length = top.components(separatedBy: "\r\n").first { $0.hasPrefix("content-length:") }.flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) }
+            if let length { return (status, try take(max(0, length))) }
+            while try more() {}
+            return (status, got)
+        }
+        var text = Data()
+        while let n = Int(String(decoding: try next("\r\n"), as: UTF8.self), radix: 16), n > 0 {
+            text += try take(n)
+            _ = try next("\r\n")
+            while let line, let i = text.firstIndex(of: 10) { line(Data(text[..<i])); text = Data(text[(i + 1)...]) }
+        }
+        return (status, text)
     }
 }
 
@@ -114,13 +109,15 @@ public final class Router: @unchecked Sendable {
     /// Seconds this process waits for an export of its own.
     public var patience = 20.0
 
-    public init(offline: Bool = false) { self.offline = offline }
+    /// The projects, for whoever asks this process about them.
+    public let store: ProjectStore
+    public init(offline: Bool = false, store: ProjectStore = ProjectStore()) { self.offline = offline; self.store = store }
 
     /// The engine of this process, made when it is needed.
     public var local: CommandEngine {
         lock.lock(); defer { lock.unlock() }
         if let engine { return engine }
-        let e = CommandEngine(host: FileHost())
+        let e = CommandEngine(host: FileHost(store: store))
         e.patience = patience
         engine = e
         return e

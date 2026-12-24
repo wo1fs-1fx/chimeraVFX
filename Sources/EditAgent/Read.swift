@@ -1,5 +1,6 @@
 import CoreText
 import EditCore
+import EditRender
 import Foundation
 
 extension JSON {
@@ -594,7 +595,10 @@ enum Read {
                 "true": 700, "false": 400, "yes": 700, "no": 400, "on": 700, "off": 400, "extrabold": 800, "heavy": 800, "ultrabold": 800, "black": 900][Easing.key(j.text ?? "")]
     }
 
-    private static let families: [String] = (CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).filter { !$0.hasPrefix(".") }
+    private static let families: [String] = {
+        _ = Fonts.ready
+        return (CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).filter { !$0.hasPrefix(".") }
+    }()
 
     private static let familyKeys = Set(families.map(Easing.key)).union(["archivo"])
     static func hasFont(_ s: String) -> Bool { familyKeys.contains(Easing.key(s)) }

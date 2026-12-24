@@ -1,6 +1,7 @@
 import CryptoKit
 import EditCore
 import Foundation
+import os
 
 /// What a project was like at some time. `ProjectStore.versions` lists them, `ProjectStore.version` reads one.
 public struct Version: Identifiable, Hashable, Sendable {
@@ -37,18 +38,36 @@ struct History {
     let folder: URL
     init(_ folder: URL) { self.folder = folder }
 
-    static func hash(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+    static func hash(_ d: Data) -> String {
+        let hex = Array("0123456789abcdef".utf8)
+        return String(decoding: SHA256.hash(data: d).flatMap { [hex[Int($0 >> 4)], hex[Int($0 & 15)]] }, as: UTF8.self)
+    }
+
+    /// What was read of versions already. They never change, so for each of them once is enough.
+    private static let known = OSAllocatedUnfairLock<[URL: (stamp: ProjectStore.Stamp, version: Version)]>(initialState: [:])
 
     /// Oldest first; all of them, or only the newest.
     func list(last most: Int = .max) -> [Version] {
-        let numbers = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap { Int($0) }.sorted().suffix(most)
-        return numbers.compactMap { i -> Version? in
+        let numbers = Places.names(in: folder).compactMap { Int($0) }.sorted(), known = History.known.withLock { $0 }
+        var all: [URL: (stamp: ProjectStore.Stamp, version: Version)] = [:]
+        let list = numbers.suffix(most).compactMap { i -> Version? in
             let u = folder.appendingPathComponent(String(i))
-            // The head is one line of JSON at the start; the rest isn't needed to find a version.
-            guard let f = try? FileHandle(forReadingFrom: u), let d = try? f.read(upToCount: 4096), let end = d.firstIndex(of: 10),
-                  let h = try? JSONDecoder().decode(Version.Head.self, from: d[..<end]) else { return nil }
-            return Version(number: i, head: h, url: u)
+            guard let stamp = ProjectStore.Stamp(u) else { return nil }
+            let v = known[u].flatMap { $0.stamp == stamp ? $0.version : nil } ?? head(i, u)
+            all[u] = v.map { (stamp, $0) }
+            return v
         }
+        // (Only of the project somebody works on. Those that weren't asked for this time are read when they are.)
+        for i in numbers.dropLast(most) { let u = folder.appendingPathComponent(String(i)); all[u] = known[u] }
+        History.known.withLock { [all] in $0 = all }
+        return list
+    }
+
+    /// The head is one line of JSON at the start; the rest isn't needed to find a version.
+    private func head(_ i: Int, _ u: URL) -> Version? {
+        guard let f = try? FileHandle(forReadingFrom: u), let d = try? f.read(upToCount: 4096), let end = d.firstIndex(of: 10),
+              let h = try? JSONDecoder().decode(Version.Head.self, from: d[..<end]) else { return nil }
+        return Version(number: i, head: h, url: u)
     }
 
     func data(_ v: Version) throws -> Data {

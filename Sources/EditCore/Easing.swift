@@ -129,7 +129,26 @@ public enum Easing {
         return m
     }()
 
-    public static func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+    /// A name without what people write differently: "Ease In-Out" → "easeinout".
+    public static func key(_ s: String) -> String {
+        // (Nearly all of them are plain ASCII, and thousands are compared for one command.)
+        var t = s
+        let plain: String? = t.withUTF8 { u in
+            guard u.allSatisfy({ $0 < 128 }) else { return nil }
+            return String(unsafeUninitializedCapacity: u.count) { out in
+                var n = 0
+                for b in u {
+                    switch b {
+                    case 65...90: out[n] = b + 32; n += 1
+                    case 97...122, 48...57: out[n] = b; n += 1
+                    default: break
+                    }
+                }
+                return n
+            }
+        }
+        return plain ?? s.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
 
     /// A curve by id, name or common alias ("ease-in-out", "easeOutBack"), or "cubic-bezier(.2,.9,.1,1)" / ".2,.9,.1,1".
     public static func named(_ s: String) -> EaseCurve? {

@@ -315,6 +315,80 @@ import Testing
         do { _ = try app.run(["op": "status"], who: "x", progress: quiet) } catch { #expect((error as? AgentClient.Gone)?.sent == false) }
     }
 
+    /// The other end of a connection as a script: what comes back for each request, in how many pieces, and whether it hangs up then.
+    private final class Script: @unchecked Sendable {
+        let port: UInt16
+        private let fd: Int32
+        /// For everything but the question whether somebody is here.
+        var answer: (bytes: String, step: Int, hangsUp: Bool) = ("", 1 << 20, true)
+        init() throws {
+            let f = socket(AF_INET, SOCK_STREAM, 0)
+            var at = sockaddr_in(), n = socklen_t(MemoryLayout<sockaddr_in>.size)
+            (at.sin_len, at.sin_family, at.sin_addr.s_addr) = (UInt8(n), sa_family_t(AF_INET), UInt32(0x7f00_0001).bigEndian)
+            let ok = withUnsafeMutablePointer(to: &at) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(f, $0, n) == 0 && listen(f, 9) == 0 && getsockname(f, $0, &n) == 0 } }
+            guard ok else { throw CommandError("no port") }
+            (fd, port) = (f, UInt16(bigEndian: at.sin_port))
+            Thread { [self] in while case let c = accept(f, nil, nil), c >= 0 { Thread { self.serve(c) }.start() } }.start()
+        }
+        func end() { close(fd) }
+        private func serve(_ c: Int32) {
+            var got = Data(), piece = [UInt8](repeating: 0, count: 1 << 16), on: Int32 = 1
+            setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, 4)
+            setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &on, 4)
+            func whole() -> Bool {
+                guard let r = got.range(of: Data("\r\n\r\n".utf8)) else { return false }
+                let n = String(decoding: got[..<r.lowerBound], as: UTF8.self).components(separatedBy: "\r\n").first { $0.hasPrefix("Content-Length: ") }.flatMap { Int($0.dropFirst(16)) } ?? 0
+                return got.count - r.upperBound >= n
+            }
+            while !whole(), case let n = read(c, &piece, piece.count), n > 0 { got += piece[0..<n] }
+            let here = "{\"app\": \"chimeraEDIT\", \"pid\": \(getpid())}", a = got.starts(with: Data("GET /v1/health".utf8)) ? ("HTTP/1.1 200 OK\r\nContent-Length: \(here.utf8.count)\r\n\r\n\(here)", 1 << 20, false) : answer
+            var left = Data(a.0.utf8)
+            while !left.isEmpty {
+                _ = left.prefix(a.1).withUnsafeBytes { write(c, $0.baseAddress, $0.count) }
+                left = Data(left.dropFirst(a.1))
+                if !left.isEmpty { usleep(300) }
+            }
+            // (Otherwise the line stays open: whoever waits for its end waits for long.)
+            if !a.2 { _ = read(c, &piece, 1) }
+            close(c)
+        }
+    }
+
+    /// What the app says arrives however it comes: with its length, in chunks and little pieces, or until it hangs up. When it breaks off, that is known.
+    @Test func answersInEveryForm() throws {
+        let s = try Script()
+        defer { s.end(); try? FileManager.default.removeItem(at: AgentServer.note) }
+        try Data("{\"port\": \(s.port), \"token\": \"x\", \"pid\": \(getpid()), \"version\": \"1\"}".utf8).write(to: AgentServer.note)
+        let from = Date(), app = try #require(AgentClient.find()), result = "{\"ok\": true, \"message\": \"Zoë’s film\", \"data\": {}}", news = Late<[Double]>()
+        func ask(_ bytes: String, step: Int = 1 << 20, hangsUp: Bool = false) throws -> CommandResult {
+            s.answer = (bytes, step, hangsUp); news.value = []
+            return try app.run(["op": "status"], who: "x") { k, _ in news.value?.append(k) }
+        }
+        func chunk(_ t: String) -> String { "\(String(t.utf8.count, radix: 16))\r\n\(t)\r\n" }
+        let head = "HTTP/1.1 200 OK\r\n", lines = "Transfer-Encoding: chunked\r\nContent-Type: application/x-ndjson\r\n\r\n", all = ["{\"progress\": 0.25, \"text\": \"a\"}\n", "{\"progress\": 0.5, \"text\": \"b\"}\n", "{\"result\": \(result)}\n"]
+        #expect(try ask(head + "Content-Length: \(result.utf8.count)\r\n\r\n" + result).message == "Zoë’s film")
+        #expect(try ask(head + "content-length:\(result.utf8.count)\r\n\r\n" + result, step: 1).message == "Zoë’s film")
+        #expect(try ask(head + "\r\n" + result, hangsUp: true).message == "Zoë’s film")
+        for step in [1, 7, 1 << 20] {
+            #expect(try ask(head + lines + all.map(chunk).joined() + "0\r\n\r\n", step: step).message == "Zoë’s film" && news.value == [0.25, 0.5])
+        }
+        // The lines needn't end where the chunks do.
+        #expect(try ask(head + lines + chunk(String(all.joined().prefix(20))) + chunk(String(all.joined().dropFirst(20))) + "0\r\n\r\n").ok && news.value == [0.25, 0.5])
+        #expect(Date().timeIntervalSince(from) < 30, "it waited for the end of a line that stays open")
+        for broken in ["", "HTTP/1.1 200", head + "Content-Length: 500\r\n\r\n" + result, head + lines + chunk(all[0]) + "ff\r\n{\"res", head + lines + "nonsense\r\n\r\n"] {
+            do { _ = try ask(broken, hangsUp: true); Issue.record("no error: \(broken)") } catch { #expect((error as? AgentClient.Gone)?.sent == true, "\(error)") }
+        }
+    }
+
+    /// Too much at once: it hangs up on it, and what it said about that still arrives.
+    @Test func aCommandThatIsTooLarge() throws {
+        let b = try Bench.colors(), s = AgentServer(engine: b.engine)
+        try s.start(from: 48210)
+        defer { s.stop() }
+        let r = try #require(AgentClient.find()).run(["op": "status", "more": .string(String(repeating: "a", count: HTTP.bodyLimit + 1000))], who: "x") { _, _ in }
+        #expect(!r.ok && r.message.contains("larger than 64 MB"), "\(r)")
+    }
+
     @Test func theRouterUsesTheAppWhileItIsThere() throws {
         let b = try Bench.colors(), router = Router()
         // Closed: the files in this process's own home, where there is no “trip”.

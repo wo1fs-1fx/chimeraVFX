@@ -88,6 +88,25 @@ public final class ProjectStore: @unchecked Sendable {
         var date: Date { Date(timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1e9) }
     }
 
+    /// The project that was read last, as its file was then. A command looks at its project several times, and the next command is mostly about the same one.
+    private struct Kept { let id: ID, stamp: Stamp, project: Project, data: Data, hash: String, notes: [String] }
+    private var kept: Kept?
+
+    /// A project as its file is now.
+    private func newest(_ id: ID, _ stamp: Stamp?) throws -> (project: Project, data: Data, hash: String, notes: [String]) {
+        lock.lock(); let k = kept; lock.unlock()
+        if let k, k.id == id, k.stamp == stamp { return (k.project, k.data, k.hash, k.notes) }
+        let data: Data
+        do { data = try Data(contentsOf: file(id)) } catch { throw CommandError("Can't read \(file(id).path): \(error.localizedDescription)") }
+        let notes = ReadingNotes()
+        var p = try ProjectFile.decode(data, name: "\(id).json", notes: notes)
+        // The file name is the id, also when someone copied or renamed the file.
+        p.id = id
+        let hash = History.hash(data)
+        if let stamp { lock.lock(); kept = Kept(id: id, stamp: stamp, project: p, data: data, hash: hash, notes: notes.lines); lock.unlock() }
+        return (p, data, hash, notes.lines)
+    }
+
     /// The description of a file as it was at that moment, and which version of this app found it.
     private struct Known: Codable { let stamp: Stamp; let info: ProjectInfo; var by = About.version }
 
@@ -117,8 +136,8 @@ public final class ProjectStore: @unchecked Sendable {
 
     /// Both at once.
     public func scan() -> (infos: [ProjectInfo], problems: [ProjectProblem]) {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        var out: [ProjectInfo] = [], bad: [ProjectProblem] = [], isNew = false
+        let names = Places.names(in: folder)
+        var out: [ProjectInfo] = [], bad: [ProjectProblem] = [], isNew = 0
         lock.lock()
         if !hasIndex, let index {
             hasIndex = true
@@ -134,21 +153,20 @@ public final class ProjectStore: @unchecked Sendable {
             lock.unlock()
             if let known, known.stamp == stamp { out.append(known.info); continue }
             do {
-                var p = try ProjectFile.decode(try Data(contentsOf: file(id)), name: n)
-                p.id = id
-                var info = ProjectInfo(p)
+                var info = ProjectInfo(try newest(id, stamp).project)
                 // Undo brings back old files with old dates inside; when the file was written is what counts.
                 info.modified = stamp.date
                 lock.lock(); infos[id] = Known(stamp: stamp, info: info); lock.unlock()
                 out.append(info)
-                isNew = true
+                isNew += 1
             } catch {
                 let e = error as? Unreadable ?? Unreadable(name: n, isNewer: false, why: Show.error(error))
                 let last = History(history(id)).list().last
                 bad.append(ProjectProblem(id: id, name: e.name == n ? last?.head.name ?? id : e.name, isNewer: e.isNewer, why: e.why, modified: stamp.date, last: last))
             }
         }
-        if isNew, let index {
+        // (One alone is the project somebody works on right now: every command reads that anyway, so its line isn't written after each of them.)
+        if isNew > 1, let index {
             let ids = Set(out.map(\.id))
             lock.lock()
             infos = infos.filter { ids.contains($0.key) }
@@ -171,14 +189,9 @@ public final class ProjectStore: @unchecked Sendable {
     func read(_ id: ID) throws -> (project: Project, data: Data) {
         guard exists(id) else { throw ProjectMissing(id: id) }
         let stamp = Stamp(file(id))
-        let data: Data
-        do { data = try Data(contentsOf: file(id)) } catch { throw CommandError("Can't read \(file(id).path): \(error.localizedDescription)") }
-        let notes = ReadingNotes()
-        var p = try ProjectFile.decode(data, name: "\(id).json", notes: notes)
-        // The file name is the id, also when someone copied or renamed the file.
-        p.id = id
-        lock.lock(); seen[id] = stamp.map { ($0, History.hash(data)) }; last[id] = nil; left[id] = notes.lines.isEmpty ? nil : (notes.lines, false); lock.unlock()
-        return (p, data)
+        let now = try newest(id, stamp)
+        lock.lock(); seen[id] = stamp.map { ($0, now.hash) }; last[id] = nil; left[id] = now.notes.isEmpty ? nil : (now.notes, false); lock.unlock()
+        return (now.project, now.data)
     }
 
     /// True when there is something else in the file than what was last loaded or saved here.
@@ -488,7 +501,7 @@ extension Files {
 
     /// Clears away what `write` left of files in a folder when its program was killed in the middle. (Another Mac may be writing in a shared folder.)
     static func sweep(_ folder: URL) {
-        for n in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where n.hasPrefix(".") {
+        for n in Places.names(in: folder) where n.hasPrefix(".") {
             let parts = n.split(separator: "."), u = folder.appendingPathComponent(n)
             guard parts.count > 2, UInt32(parts[parts.count - 1]) != nil, let id = pid_t(parts[parts.count - 2]), id > 0, kill(id, 0) != 0, errno == ESRCH,
                   let d = try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate] as? Date, abs(d.timeIntervalSinceNow) > 60 else { continue }

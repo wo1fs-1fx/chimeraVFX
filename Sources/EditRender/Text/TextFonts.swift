@@ -52,6 +52,7 @@ enum TextFonts {
 
     /// Changes when fonts are installed or removed, so layouts made before are not used any more.
     static var version: Int {
+        _ = Fonts.ready
         _ = watching
         lock.lock(); defer { lock.unlock() }
         return edition
@@ -70,6 +71,7 @@ enum TextFonts {
     // MARK: Choosing
 
     static func choose(_ family: String, weight: Double, width: Double, italic: Bool) -> Choice {
+        _ = Fonts.ready
         let q = Query(family: family.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), weight: weight, width: width, italic: italic)
         lock.lock()
         if let c = choices[q] { lock.unlock(); return c }
@@ -184,6 +186,7 @@ enum TextFonts {
 
     /// Every family on this Mac, ours first. The first call takes about a quarter of a second.
     static func all() -> [FontFamily] {
+        _ = Fonts.ready
         lock.lock()
         if let c = catalogue { lock.unlock(); return c }
         let started = edition

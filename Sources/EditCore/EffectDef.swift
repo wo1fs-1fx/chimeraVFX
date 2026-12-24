@@ -251,7 +251,13 @@ public struct EffectDef: Sendable, Identifiable {
                 still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, length: Double = 0.5, curve: String = "easyEase", showcase: [String: Value] = [:],
                 follows: (@Sendable (ParamValues) -> Set<EffectNeed>)? = nil, foreign: Bool = false, shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.foreign = foreign; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.slows = slows; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
+        self.passes = passes; self.shader = shader; self.foreign = foreign; self.hears = EffectDef.hears(shader); self.assets = assets; self.memory = memory; self.animated = animated; self.slows = slows; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
+    }
+
+    /// (Looked for in the bytes: letter by letter it took 45 ms for all shaders, at every start.)
+    private static func hears(_ shader: String) -> Bool {
+        var s = shader
+        return s.withUTF8 { u in "fx.loud".utf8.withContiguousStorageIfAvailable { w in memmem(u.baseAddress ?? w.baseAddress!, u.count, w.baseAddress!, w.count) != nil } ?? shader.contains("fx.loud") }
     }
 
     public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }

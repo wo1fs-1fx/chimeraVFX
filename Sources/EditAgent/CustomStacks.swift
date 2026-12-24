@@ -16,7 +16,7 @@ public enum CustomStacks {
 
     /// Makes the saved ones known. Files that can't be read are left alone.
     static func load() {
-        let files = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".json") }
+        let files = Places.names(in: folder).filter { $0.hasSuffix(".json") }
         let all = files.compactMap { f -> EffectStack? in
             guard let k = kept(folder.appendingPathComponent(f)) else { return nil }
             let list = k.effects.map { (type: $0.type, params: $0.params.mapValues(\.value)) }
