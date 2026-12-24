@@ -3,7 +3,7 @@
 //
 //   node --test scripts/tool-calls/choices.test.mjs        (one to three minutes)
 //
-// It needs a chimeravfx: CHIMERAVFX_TOOL=/path/to/chimeravfx, or the one that run.mjs finds. Without one it is skipped.
+// It needs a chimeraedit: CHIMERAEDIT_TOOL=/path/to/chimeraedit, or the one that run.mjs finds. Without one it is skipped.
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -259,7 +259,8 @@ const server = createServer((q, r) => {
 /// Lets run.mjs do all requests that have such an answer, and tells what each came to.
 async function run(model) {
   const [, kind, n] = model.match(/^(right|wrong)-(\d+)$/) || [], only = tasks.map(t => t.name).filter(t => !kind || answers[t][kind][n]), out = join(work, model)
-  const args = ['--url', `http://127.0.0.1:${server.address().port}/v1`, '--model', model, '--tasks', join(here, 'choices.mjs'), '--only', only.join(), '--out', out, ...(process.env.CHIMERAVFX_TOOL ? ['--tool', process.env.CHIMERAVFX_TOOL] : [])]
+  const tool = process.env.CHIMERAEDIT_TOOL || process.env.CHIMERAVFX_TOOL
+  const args = ['--url', `http://127.0.0.1:${server.address().port}/v1`, '--model', model, '--tasks', join(here, 'choices.mjs'), '--only', only.join(), '--out', out, ...(tool ? ['--tool', tool] : [])]
   const p = spawn(process.execPath, [join(here, 'run.mjs'), ...args], { env: { ...process.env, TMPDIR: work }, stdio: ['ignore', 'ignore', 'pipe'] })
   let errors = ''
   p.stderr.setEncoding('utf8').on('data', d => { errors += d })

@@ -1,6 +1,6 @@
-# chimeraVFX (a Head for Chimera)
+# chimeraEDIT (a Head for Chimera)
 
-Makes and changes videos right in a chat, with the chimeraVFX app on this Mac. It needs chimeraVFX in Applications.
+Makes and changes videos right in a chat, with the chimeraEDIT app on this Mac. It needs chimeraEDIT in Applications.
 Everything happens on this Mac; nothing goes to the internet.
 
 ## What to ask
@@ -24,7 +24,7 @@ can all go into one message. Videos are at most three minutes long and always sm
 Spanish words are understood as well.
 
 It can't write subtitles, speak, steady a shaky clip, take people or things out of a picture or make them move, or show two
-clips side by side; it says so when you ask. Some of that chimeraVFX itself can do.
+clips side by side; it says so when you ask. Some of that chimeraEDIT itself can do.
 
 Chimera chooses the Head by the words of a message. When it answers with text instead, say what you want made: "make the
 **video** longer", not only "longer".
@@ -38,7 +38,7 @@ beside it.
 
 ## Going on by hand
 
-The last four videos can be opened in chimeraVFX, with all their clips, titles and effects: Agents → Chimera.
+The last four videos can be opened in chimeraEDIT, with all their clips, titles and effects: Agents → Chimera.
 
 ## Lending
 
@@ -48,5 +48,5 @@ also ask for clips, songs and projects of yours by name. Your own computers can 
 ## Where things are
 
 Chimera runs the Head in its sandbox: without internet, and with nothing of your home folder but the media folders and
-chimeraVFX's projects, which it only reads. Its own files are in `plugin-cache/chimeravfx` in Chimera's data folder:
+chimeraEDIT's projects, which it only reads. Its own files are in `plugin-cache/chimeraedit` in Chimera's data folder:
 what the last 20 videos were made of, for changes, and `last-job.log`, about the last one. It never keeps more than 1 GB.

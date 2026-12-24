@@ -1,4 +1,4 @@
-// The harness itself, tested without a model and without chimeravfx: the model is a script, and the MCP server is this file, too.
+// The harness itself, tested without a model and without chimeraedit: the model is a script, and the MCP server is this file, too.
 //
 //   node --test scripts/tool-calls/*.test.mjs
 

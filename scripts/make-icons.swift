@@ -1,11 +1,11 @@
 #!/usr/bin/env swift
 //
-// make-icons.swift — renders chimeraVFX's icons from code.
+// make-icons.swift — renders chimeraEDIT's icons from code.
 //
 //     swift scripts/make-icons.swift            (from the repository root)
 //
 // The artwork is the Chimera family's: the 8-bit block mark on an LED dot matrix, three triangles around a lit node (this is
-// chimeraNODE's make-icons.swift with other lamps). For chimeraVFX the node glows purple, and so does the left triangle:
+// chimeraNODE's make-icons.swift with other lamps). For chimeraEDIT the node glows purple, and so does the left triangle:
 // it happens to be a play button.
 //
 // Outputs
@@ -57,7 +57,7 @@ let ledUnlit = RGB(hex: 0x383244)
 let ledLitFrom = RGB(hex: 0xE6E8EB)
 let ledLitTo = RGB(hex: 0x898E93)
 let ledLightDirection = (x: 0.630, y: 0.777)
-/// chimeraVFX purple, and the two ends of the play triangle's shading.
+/// chimeraEDIT purple, and the two ends of the play triangle's shading.
 let ledNode = RGB(hex: 0xC9A6FF)
 let ledPlayFrom = RGB(hex: 0xCDB0FF)
 let ledPlayTo = RGB(hex: 0x8455DC)
@@ -265,7 +265,7 @@ func writePNG(_ img: CGImage, _ url: URL) {
 // MARK: - Output
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-guard FileManager.default.fileExists(atPath: root.appendingPathComponent("Package.swift").path) else { fail("run this from the chimeraVFX folder") }
+guard FileManager.default.fileExists(atPath: root.appendingPathComponent("Package.swift").path) else { fail("run this from the chimeraEDIT folder") }
 
 let iconset = root.appendingPathComponent(".build/AppIcon.iconset")
 try? FileManager.default.removeItem(at: iconset)

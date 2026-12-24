@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/icon.png" width="110" alt="chimeraVFX: Chimera's dot-matrix mark with a purple play triangle and a lit purple node">
+  <img src="docs/icon.png" width="110" alt="chimeraEDIT: Chimera's dot-matrix mark with a purple play triangle and a lit purple node">
 </p>
 
-<h1 align="center">chimeraVFX 0.1.1</h1>
+<h1 align="center">chimeraEDIT 0.2.0</h1>
 
 <p align="center">
   <b>Keyframes and curves, on a timeline that stays out of your way.</b><br>
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/app.jpg" width="960" alt="chimeraVFX with a project open: library on the left, the picture in the middle, the inspector on the right, clips and keyframes on the timeline below">
+  <img src="docs/screenshots/app.jpg" width="960" alt="chimeraEDIT with a project open: library on the left, the picture in the middle, the inspector on the right, clips and keyframes on the timeline below">
 </p>
 
 ## What it is
@@ -44,7 +44,7 @@ Final Cut's timeline with After Effects' animation inside it.
 - **Sound and words.** Find the beats of a song and move your cuts onto them. Cut the pauses out of speech, turn music down under a voice,
   write captions from what is said, and pick from 37 animated titles.
 - **ChimeraFX inside.** Grade clips with ChimeraFX looks, or open ChimeraFX Studio on the frame you're on and bring the grade back.
-- **Built for agents.** Nearly everything a person can do to a video, an agent can do through MCP, the `chimeravfx` command or a local web API.
+- **Built for agents.** Nearly everything a person can do to a video, an agent can do through MCP, the `chimeraedit` command or a local web API.
   With the app open you watch it happen, and one undo takes a whole change back. With it closed, agents edit the project files directly.
 
 It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 54 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
@@ -58,7 +58,7 @@ You need macOS 14 or newer on a Mac with Apple silicon, and the Xcode Command Li
 scripts/build-app.sh
 ```
 
-That makes `dist/chimeraVFX.app` with the `chimeravfx` command inside it. To install it, run `scripts/install.sh`: it copies the app into
+That makes `dist/chimeraEDIT.app` with the `chimeraedit` command inside it. To install it, run `scripts/install.sh`: it copies the app into
 Applications and links the command into `~/.local/bin` (and says so if your shell doesn't look there). An older copy that is open is quit first;
 while it exports, the script stops and changes nothing. Run both again to update.
 
@@ -77,11 +77,11 @@ while it exports, the script stops and changes nothing. Run both again to update
    onto any clip. Its settings are on the right; double-click its name there to call it what you like.
 4. **Make it move.** Click the diamond next to a setting, move the playhead, change the value. F9 (fn F9 on a MacBook) gives the keyframe
    you're on, or those you selected, an easy ease. G shows the curves.
-5. **Export** with ⌘E. The video goes to `Movies/chimeraVFX` unless you choose another place.
+5. **Export** with ⌘E. The video goes to your Movies folder unless you choose another place.
 
-Projects save themselves as you work, one JSON file each, in `~/Library/Application Support/chimeraVFX/Projects/`. Your videos, pictures and
+Projects save themselves as you work, one JSON file each, in `~/Library/Application Support/chimeraEDIT/Projects/`. Your videos, pictures and
 sound stay where they are; only what comes from a folder for temporary things is copied beside the project. Scripts and tests can work
-elsewhere: `CHIMERAVFX_HOME=~/Trial chimeravfx …`. An app opened from the Finder or the Dock doesn't see that setting.
+elsewhere: `CHIMERAEDIT_HOME=~/Trial chimeraedit …`. An app opened from the Finder or the Dock doesn't see that setting.
 
 ## Effects
 
@@ -110,13 +110,13 @@ adjustment clips. New ones are a few lines of Metal: [docs/EFFECTS.md](docs/EFFE
 | Way | Best for | How |
 |---|---|---|
 | Chimera | the local models in your Chimera chats | **Add to Chimera** in the Agents panel. Then just ask: "make this a vertical clip with a VHS look" |
-| MCP server | Claude Code and other MCP clients | `claude mcp add chimeravfx -- /Applications/chimeraVFX.app/Contents/Helpers/chimeravfx mcp` |
-| `chimeravfx` command | agents that run shell commands | `chimeravfx help` |
+| MCP server | Claude Code and other MCP clients | `claude mcp add chimeraedit -- /Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit mcp` |
+| `chimeraedit` command | agents that run shell commands | `chimeraedit help` |
 | Web API | scripts and agent frameworks | `POST http://127.0.0.1:47830/v1/command` with the token from `agent.json` |
 
 They all run the same commands as the app. **[AGENTS.md](AGENTS.md)** has them all, with examples. The web API is there while the app is open (or
-`chimeravfx serve` runs). It only listens on this Mac, needs a token only you can read, and refuses requests from web pages. The token, and the port
-in case that one was taken, are in `~/Library/Application Support/chimeraVFX/agent.json`.
+`chimeraedit serve` runs). It only listens on this Mac, needs a token only you can read, and refuses requests from web pages. The token, and the port
+in case that one was taken, are in `~/Library/Application Support/chimeraEDIT/agent.json`.
 
 How tool calls of small local models are understood here, and a harness that tests them with a model of yours: [docs/TOOL-CALLS.md](docs/TOOL-CALLS.md).
 
@@ -133,6 +133,10 @@ It looks for clips and songs in your Movies, Music and Pictures folders; **Media
 runs in Chimera's sandbox, without internet, never changes your files, and nobody else in your network can use it until you allow that in Chimera
 under Settings → Heads.
 A video from a chat opens in the editor, too: the Agents panel has the last ones.
+
+Chimera also finds chimeraEDIT by itself (tried with Chimera 1.3.3), by a card that the app carries. Switch it on once in Chimera under Settings →
+Apps your models may use. A chat's model can then list and read your projects, make a new one from clips and a song, look at it and export it.
+Chimera asks you before it does.
 
 ## Keyboard
 
@@ -162,39 +166,42 @@ A video from a chat opens in the editor, too: the Agents panel has the last ones
 
 ## Good to know
 
+- Until version 0.2 this app was called chimeraVFX. Projects, settings and looks from then come along by themselves when chimeraEDIT is first
+  used, and a link stays in the old folder's place. The `chimeravfx` command and settings named `CHIMERAVFX_…` go on working where they were in use.
 - Captions from speech use the Mac's own speech recognition. macOS asks for your permission the first time.
 - What sticks to something in a video holds best to things with clear edges. When it loses one (it turned round, left the picture or was covered
   for long), the app says where, and you can go on from there.
 - HDR video from phones comes in with the right colors and goes out as normal (SDR) video.
 - Files macOS can't open, like MKV and WebM, can be converted if you have ffmpeg: the app asks first and keeps the copy with the project.
 - Hide Faces finds the faces in a clip by itself and stays on them, but it can miss one for a moment. Watch the clip once before you publish it.
-- Your own looks, effects and stacks are kept in `~/Library/Application Support/chimeraVFX/`, next to the projects.
+- Your own effects and stacks are kept in `~/Library/Application Support/chimeraEDIT/`, next to the projects, and your looks where ChimeraFX
+  keeps those of all apps: `~/Library/Application Support/ChimeraFX/`.
 
 ## How it's built
 
 ```
 Sources/
-  VFXCore/         the project model, keyframes, timeline edits, expressions (Foundation and JavaScriptCore only)
-  VFXEffects/      the library: effects, transitions, motions, titles, as data and Metal shader text
-  VFXRender/       decoding, compositing, text, sound, analysis, export, ChimeraFX looks
-  VFXAgent/        the commands, project files and the local web API
-  ChimeraVFXApp/   the app
-  VFXCLI/          chimeravfx: the command line and the MCP server
-  FXLab/           fxlab: draws and measures effects while they are being written
-Tests/             the test suites, and ChimeraFX's own renderer (C++) that our looks are checked against
-Resources/         Info.plist, the icon, Archivo (SIL OFL 1.1), notices for code by others (THIRD-PARTY.txt), ChimeraFX's
-                   engine and Studio, the Head for Chimera
-scripts/           build, install, test, let local models try the tools, draw the icon
-docs/              EFFECTS.md, UI.md, TOOL-CALLS.md, and the tools' definitions as JSON
+  EditCore/         the project model, keyframes, timeline edits, expressions (Foundation and JavaScriptCore only)
+  EditEffects/      the library: effects, transitions, motions, titles, as data and Metal shader text
+  EditRender/       decoding, compositing, text, sound, analysis, export, ChimeraFX looks
+  EditAgent/        the commands, project files and the local web API
+  ChimeraEditApp/   the app
+  EditCLI/          chimeraedit: the command line and the MCP server
+  FXLab/            fxlab: draws and measures effects while they are being written
+Tests/              the test suites, and ChimeraFX's own renderer (C++) that our looks are checked against
+Resources/          Info.plist, the icon, Archivo (SIL OFL 1.1), notices for code by others (THIRD-PARTY.txt), ChimeraFX's
+                    engine and Studio, the Head and the card for Chimera
+scripts/            build, install, test, let local models try the tools, draw the icon
+docs/               EFFECTS.md, UI.md, TOOL-CALLS.md, and the tools' definitions as JSON
 ```
 
 The look is Chimera's: machined graphite, the Archivo typeface and the LED dot-matrix mark, with purple for this one.
 
 ## License
 
-chimeraVFX is under the [MIT license](LICENSE), and so are the parts of ChimeraFX in here.
+chimeraEDIT is under the [MIT license](LICENSE), and so are the parts of ChimeraFX in here.
 
-The MIT license covers chimeraVFX's code and documentation. It grants no rights to the Chimera, chimeraVFX and ChimeraFX names, the mark, the
+The MIT license covers chimeraEDIT's code and documentation. It grants no rights to the Chimera, chimeraEDIT and ChimeraFX names, the mark, the
 icons or other branding, and a fork uses its own name and icon.
 
 A few pieces of code, two Lucide icons and the Archivo typeface come from others and keep their own licenses:

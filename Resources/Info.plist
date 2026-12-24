@@ -6,13 +6,13 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleIdentifier</key>
-	<string>engineering.chimera.vfx</string>
+	<string>engineering.chimera.edit</string>
 	<key>CFBundleName</key>
-	<string>chimeraVFX</string>
+	<string>chimeraEDIT</string>
 	<key>CFBundleDisplayName</key>
-	<string>chimeraVFX</string>
+	<string>chimeraEDIT</string>
 	<key>CFBundleExecutable</key>
-	<string>chimeraVFX</string>
+	<string>chimeraEDIT</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleInfoDictionaryVersion</key>

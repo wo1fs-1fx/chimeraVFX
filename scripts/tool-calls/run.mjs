@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// Lets a local model work with the tools of an MCP server, and checks what came of it: chimeraVFX's tools with eight editing jobs, or another
+// Lets a local model work with the tools of an MCP server, and checks what came of it: chimeraEDIT's tools with eight editing jobs, or another
 // server with tasks of its own. docs/TOOL-CALLS.md tells more.
 //
 //   node scripts/tool-calls/run.mjs --model qwen3.5:2b
 //   node scripts/tool-calls/run.mjs --model qwen3.5:2b --server "node my-server.mjs" --tasks my-tasks.mjs
 //
 // It needs Node 18 or newer, and a server that speaks OpenAI's chat API with tools and gives the model 32,768 tokens of context: Ollama
-// (OLLAMA_CONTEXT_LENGTH=32768), llama.cpp (llama-server --jinja -c 32768), LM Studio, vLLM. Without --server it also needs a chimeravfx: built
-// here with "swift build --product chimeravfx", on a Mac only, or installed.
+// (OLLAMA_CONTEXT_LENGTH=32768), llama.cpp (llama-server --jinja -c 32768), LM Studio, vLLM. Without --server it also needs a chimeraedit: built
+// here with "swift build --product chimeraedit", on a Mac only, or installed.
 //
 //   --url http://127.0.0.1:11434/v1   where the model is served; this is Ollama's address
 //   --only looks,grade                some of the tasks; --list shows all of them
 //   --repeat 3                        each task that often: one run says little about a small model
-//   --tools basic                     the tools of chimeravfx it is shown: basic, full (as usual), all, or names with commas
-//   --tool path/to/chimeravfx         another build of it; without this the newest one that was built here
+//   --tools basic                     the tools of chimeraedit it is shown: basic, full (as usual), all, or names with commas
+//   --tool path/to/chimeraedit         another build of it; without this the newest one that was built here
 //   --tasks my-tasks.mjs              other tasks: scripts/tool-calls/choices.mjs has 27 single choices, two or three minutes a round
 //   --server "node my-server.mjs"     another MCP server on standard input and output
 //   --offline                         on a Mac: that server reaches neither the network nor other apps
@@ -24,7 +24,7 @@
 //
 // A model may name any path it likes. So “~” is a temporary folder for the server, and on a Mac it runs in a sandbox that can't write anywhere else in
 // /Users, /Applications and /opt or on other disks. That is all: it can still read every file, use the network and open apps, and on other systems
-// there is no sandbox. Whatever a tool sends, buys or deletes elsewhere really happens. chimeravfx never talks to one that is open.
+// there is no sandbox. Whatever a tool sends, buys or deletes elsewhere really happens. chimeraedit never talks to one that is open.
 //
 // It ends with 0 when every task was tried, whether the model did it or not, with 1 when some have no result, and with 2 when it couldn't begin.
 
@@ -49,7 +49,7 @@ for (let i = 2; i < process.argv.length; i++) {
 for (const k of ['steps', 'repeat', 'temperature']) if (!(Number(options[k]) >= (k === 'temperature' ? 0 : 1))) stop(`--${k} needs a number, not “${options[k]}”.`)
 if (options.read) { read(options.read); process.exit() }
 
-if (options.server && !options.tasks) stop('--server needs --tasks, too: the usual ones are for chimeravfx.')
+if (options.server && !options.tasks) stop('--server needs --tasks, too: the usual ones are for chimeraedit.')
 const work = join(realpathSync(tmpdir()), 'tool-calls'), clips = join(work, 'clips'), file = options.tasks ? resolve(options.tasks) : join(here, 'tasks.mjs')
 const { default: tasksWith, system } = await import(pathToFileURL(file).href).catch(e => stop(`${file} can't be used: ${e.message}`))
 if (typeof tasksWith !== 'function') stop(`${file} has to export a function that returns the tasks: export default () => [{ name, prompt, check }]`)
@@ -63,9 +63,9 @@ const tasks = all.filter(t => !only.length || only.includes(t.name))
 function findTool() {
   if (options.tool) return existsSync(options.tool) ? resolve(options.tool) : stop(`There is no tool at ${options.tool}.`)
   // The newest of those built here: an old release build beside a new debug build would be measured without a word.
-  const built = ['.build/release/chimeravfx', '.build/debug/chimeravfx', 'dist/chimeraVFX.app/Contents/Helpers/chimeravfx'].map(p => join(repo, p)).filter(p => existsSync(p))
-  const newest = built.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0], own = '/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx'
-  return newest || (existsSync(own) ? own : stop(`There is no chimeravfx yet. ${process.platform === 'darwin' ? 'Build it: swift build --product chimeravfx' : 'It can only be built on a Mac. With --server and --tasks this works with any other MCP server.'}`))
+  const built = ['.build/release/chimeraedit', '.build/debug/chimeraedit', 'dist/chimeraEDIT.app/Contents/Helpers/chimeraedit'].map(p => join(repo, p)).filter(p => existsSync(p))
+  const newest = built.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0], own = '/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit'
+  return newest || (existsSync(own) ? own : stop(`There is no chimeraedit yet. ${process.platform === 'darwin' ? 'Build it: swift build --product chimeraedit' : 'It can only be built on a Mac. With --server and --tasks this works with any other MCP server.'}`))
 }
 
 const running = new Set()
@@ -82,10 +82,10 @@ class Server {
       const list = folders => folders.map(f => ` (subpath ${JSON.stringify(f)})`).join(''), shut = options.offline ? '(deny network*)(deny appleevent-send)(deny lsopen)' : ''
       command = ['/usr/bin/sandbox-exec', '-p', `(version 1)(allow default)(deny file-write*${list(['/Users', '/Volumes', '/Applications', '/opt', work])})(allow file-write*${list([home, ...more])})${shut}`, ...command]
     }
-    const env = { ...process.env, HOME: user, CFFIXED_USER_HOME: user, CHIMERAVFX_HOME: home }
+    const env = { ...process.env, HOME: user, CFFIXED_USER_HOME: user, CHIMERAEDIT_HOME: home }
     for (const k in env) if (/^XDG_/.test(k)) delete env[k]
     // (Inside the app the tool has its own.)
-    if (tool && !tool.includes('.app/')) env.CHIMERAVFX_RESOURCES ??= join(repo, 'Resources')
+    if (tool && !tool.includes('.app/')) env.CHIMERAEDIT_RESOURCES ??= join(repo, 'Resources')
     this.process = spawn(command[0], command.slice(1), { env, stdio: ['pipe', 'pipe', 'pipe'] })
     this.next = 1; this.waiting = new Map(); this.errors = ''; this.ended = null
     running.add(this.process)
@@ -263,7 +263,7 @@ async function run(task, turn) {
   await server?.end()
   const passed = checks.filter(c => c.ok).length, whole = !broken && !trouble && passed > 0 && passed === checks.length
   const row = { task: task.name, turn, whole, passed, of: checks.length, calls, errors, seconds: Math.round((Date.now() - began) / 1000), context, written, reminded, silent: !trouble && !task.steps && !final.trim(), trouble, broken }
-  writeFileSync(join(out, `${name}.json`), JSON.stringify({ model: options.model, server: options.server || `chimeravfx, tools ${options.tools}`, ...row, prompt: filled(task.prompt), checks, final, log, stderr: server?.errors }, null, 1))
+  writeFileSync(join(out, `${name}.json`), JSON.stringify({ model: options.model, server: options.server || `chimeraedit, tools ${options.tools}`, ...row, prompt: filled(task.prompt), checks, final, log, stderr: server?.errors }, null, 1))
   const title = `${task.name}${options.repeat > 1 ? ` ${turn}` : ''}`
   console.log(broken ? `----  ${title}: ${trouble}` : `${whole ? 'PASS' : 'FAIL'}  ${title}: ${passed} of ${checks.length} checks, ${calls} calls (${errors} errors), ${row.seconds} s, context ${context}${reminded ? ', one empty reply' : ''}${row.silent ? ', ended without a word' : ''}${trouble ? `, ${trouble}` : ''}`)
   for (const c of checks) if (!c.ok) console.log(`      ✗ ${c.what}`)

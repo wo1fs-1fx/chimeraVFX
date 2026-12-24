@@ -1,6 +1,6 @@
 {
 "about": {
-  "what": "Broken tool calls, and what each one means. Many were really sent by small local models that worked with chimeraVFX, a video editor with tools; the others use the names that other programs have for things. To test another app, take the calls that fit its tools and put their names in.",
+  "what": "Broken tool calls, and what each one means. Many were really sent by small local models that worked with chimeraEDIT, a video editor with tools; the others use the names that other programs have for things. To test another app, take the calls that fit its tools and put their names in.",
   "projects": "What the calls work on: in words, and as the calls that make it. A line without “on” is about “colors”. Every line gets a new one, and a connection of its own: a connection remembers what was called before.",
   "files": "The folder /clips has beach.mov (6 seconds, with sound), street.mov (3 seconds), song.wav, sunset.jpg and tower.png, and nothing else.",
   "kinds": "What can be wrong with a call. The first call of each kind is its plainest example.",

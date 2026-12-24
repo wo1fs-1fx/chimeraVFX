@@ -1,24 +1,32 @@
 # Tool calls: how they are read here, and how they are tested
 
-For whoever works on tool calls, here or in another app of the Chimera family. chimeraVFX is a video editor that local models of two to four billion
+For whoever works on tool calls, here or in another app of the Chimera family. chimeraEDIT is a video editor that local models of two to four billion
 parameters are to work with. This page says what such models send, what helped, and how to measure it.
 
 Most of it doesn't need the app. The definitions, the broken calls, the scripted model and the harness are plain files that need nothing but Node 18, on
-any system. Only chimeraVFX itself and its Swift tests need a Mac (macOS 14 or newer, Apple silicon). On a Mac the harness puts every server into a
+any system. Only chimeraEDIT itself and its Swift tests need a Mac (macOS 14 or newer, Apple silicon). On a Mac the harness puts every server into a
 sandbox, so it has to be started from a shell that isn't in one itself, as those of some agents are.
 
 | You want | Look at |
 |---|---|
-| broken calls and what each one means: data for tests in any language | [tools/calls.json](tools/calls.json): 299 calls, 32 forms that a call arrives in, 24 talks of several calls, 45 names that other programs have for tools. [CallTableTests](../Tests/VFXAgentTests/CallTableTests.swift) plays every line of it |
+| broken calls and what each one means: data for tests in any language | [tools/calls.json](tools/calls.json): 299 calls, 32 forms that a call arrives in, 24 talks of several calls, 45 names that other programs have for tools. [CallTableTests](../Tests/EditAgentTests/CallTableTests.swift) plays every line of it |
 | to see what a chat app does with broken calls, empty replies and errors, without a model | [fake-model.mjs](../scripts/tool-calls/fake-model.mjs), a model server that says what a file tells it to. [run.test.mjs](../scripts/tool-calls/run.test.mjs) tests our own chat loop with it |
 | to see whether a model takes the right tool, with the right arguments | [choices.mjs](../scripts/tool-calls/choices.mjs): 27 single requests |
 | to see whether a model gets a whole job done | [tasks.mjs](../scripts/tool-calls/tasks.mjs): eight editing jobs, and the checks for them |
 | the harness for both, which also takes other MCP servers | [run.mjs](../scripts/tool-calls/run.mjs), and a small [example](../scripts/tool-calls/example) to begin with |
 | the tools exactly as a model is shown them | [tools/basic.json](tools/basic.json) (32 tools), [tools/full.json](tools/full.json) (48): the server's `instructions`, and `tools` as MCP lists them. For OpenAI's chat API and Ollama each one becomes `{"type": "function", "function": {"name", "description", "parameters": its inputSchema}}`, and the instructions go into the system message |
-| how calls are read, in Swift | [Call.swift](../Sources/VFXAgent/Call.swift), [Spoken.swift](../Sources/VFXAgent/Spoken.swift), [Habits.swift](../Sources/VFXAgent/Habits.swift), and their tests: [ForgivingTests](../Tests/VFXAgentTests/ForgivingTests.swift), [WrongTurnTests](../Tests/VFXAgentTests/WrongTurnTests.swift), [SloppyTests](../Tests/VFXAgentTests/SloppyTests.swift), [SpokenTests](../Tests/VFXAgentTests/SpokenTests.swift), [NameTests](../Tests/VFXAgentTests/NameTests.swift), [MeantTests](../Tests/VFXAgentTests/MeantTests.swift), [BatchTests](../Tests/VFXAgentTests/BatchTests.swift), and random calls: [OfferTests](../Tests/VFXAgentTests/OfferTests.swift) |
-| the table that tools, help and docs are made from | [Ops.swift](../Sources/VFXAgent/Ops.swift), and the files named `…Ops.swift` beside it |
-| how a Head for Chimera turns a chat message into calls | [Resources/chimera-head](../Resources/chimera-head), [HeadTests](../Tests/VFXAgentTests/HeadTests.swift) |
+| how calls are read, in Swift | [Call.swift](../Sources/EditAgent/Call.swift), [Spoken.swift](../Sources/EditAgent/Spoken.swift), [Habits.swift](../Sources/EditAgent/Habits.swift), and their tests: [ForgivingTests](../Tests/EditAgentTests/ForgivingTests.swift), [WrongTurnTests](../Tests/EditAgentTests/WrongTurnTests.swift), [SloppyTests](../Tests/EditAgentTests/SloppyTests.swift), [SpokenTests](../Tests/EditAgentTests/SpokenTests.swift), [NameTests](../Tests/EditAgentTests/NameTests.swift), [MeantTests](../Tests/EditAgentTests/MeantTests.swift), [BatchTests](../Tests/EditAgentTests/BatchTests.swift), and random calls: [OfferTests](../Tests/EditAgentTests/OfferTests.swift) |
+| the table that tools, help and docs are made from | [Ops.swift](../Sources/EditAgent/Ops.swift), and the files named `…Ops.swift` beside it |
+| how a Head for Chimera turns a chat message into calls | [Resources/chimera-head](../Resources/chimera-head), [HeadTests](../Tests/EditAgentTests/HeadTests.swift) |
+| what a chat's model in Chimera may do with the app itself, as four small actions | the card [chimera-card.json](../Resources/chimera-card.json). [card.test.mjs](../scripts/tool-calls/card.test.mjs) fills it in as Chimera does and runs it in the fence that it names |
 | all commands, for using them | [AGENTS.md](../AGENTS.md) |
+
+**The new name, for work on Chimera.** Until version 0.2 this editor was called chimeraVFX, with the command `chimeravfx`. Chimera 1.3.3 has a card of
+its own for that name: it looks for `chimeraVFX.app`, and doesn't find chimeraEDIT with it. It does find the card that chimeraEDIT carries in
+`Contents/Resources/chimera-card.json`, and offers it as an app that it doesn't know, which has to be switched on under Settings → Apps your models may
+use. For Chimera to know it from the start, its own card has to become this one. New are the `id`, the name, the bundle id, the path, the program and the
+folders in the `fence`; the actions are the old ones. The old folders have to stay in the fence next to the new ones: the first start under the new name
+moves the projects over, wherever it happens.
 
 ## What a model is shown
 
@@ -134,7 +142,7 @@ checked against a real server; the rest are written from memory.
   and nothing has changed in between, the answer says so, says when the job is finished, names other moments to look at, and ends with "The picture is the
   one you have already". The third time it is short: "Your call was right, and nothing was changed since, so 3 s looks the same. Don't look again. Say now
   in one sentence what you made". For a change that was sent again and changed nothing it is another answer: what the video doesn't have yet, with the calls
-  for it. Which words help was tried out, not thought up (see [below](#trying-out-an-answer)): [Echo.swift](../Sources/VFXAgent/Echo.swift).
+  for it. Which words help was tried out, not thought up (see [below](#trying-out-an-answer)): [Echo.swift](../Sources/EditAgent/Echo.swift).
 - **Whether something has changed is asked of the project**, not of the words of the answers, and of each project by itself. And a call that fails only
   because it did its work just before (the clip is gone, nothing is left after that time) is no failure: “That is done: the same call did it before.”
 - **“You are finished” is wrong for a job that has just begun.** One model imported the same file nine times in a row, because the answer praised it and the
@@ -292,7 +300,7 @@ app has to get through:
 - several calls in one line, a call without an `id`, a call that is given up while it is at work, a ping while a long one runs;
 - two calls at the same moment that change the same thing, and one that takes minutes.
 
-[MCPTests](../Tests/VFXAgentTests/MCPTests.swift) does the first two here (`badInputDoesNoHarm`, `callsAreAnsweredInOrder`). For the last there are
+[MCPTests](../Tests/EditAgentTests/MCPTests.swift) does the first two here (`badInputDoesNoHarm`, `callsAreAnsweredInOrder`). For the last there are
 `manyAtOnceLoseNothing` (many programs, one project), `parallelWritersLoseNothing` and `aLongCommandDoesntHoldUpOthers`.
 
 ## Testing with a model
@@ -310,10 +318,10 @@ Then the smallest test there is, with a weather server that knows one city:
 node scripts/tool-calls/run.mjs --model qwen3.5:2b --server "node scripts/tool-calls/example/server.mjs" --tasks scripts/tool-calls/example/tasks.mjs
 ```
 
-For chimeraVFX's own tools, on a Mac:
+For chimeraEDIT's own tools, on a Mac:
 
 ```bash
-swift build --product chimeravfx
+swift build --product chimeraedit
 ```
 
 ```bash
@@ -342,7 +350,7 @@ and still plays the same is no change, and the way there is the model's to choos
 
 The checks of both have tests of their own, without a model, in about two minutes. [choices.test.mjs](../scripts/tool-calls/choices.test.mjs) sends 114
 right and 142 wrong answers through the harness. [tasks.test.mjs](../scripts/tool-calls/tasks.test.mjs) makes 186 edits with real calls, 64 right and 122
-wrong, and expects the verdict on each; `ONLY=trailer` in front of it takes only the edits with that in their name. Without a chimeravfx both are skipped.
+wrong, and expects the verdict on each; `ONLY=trailer` in front of it takes only the edits with that in their name. Without a chimeraedit both are skipped.
 
 ```bash
 node --test scripts/tool-calls/*.test.mjs

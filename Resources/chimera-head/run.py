@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""The chimeraVFX Head for Chimera: videos from what somebody says in a chat.
+"""The chimeraEDIT Head for Chimera: videos from what somebody says in a chat.
 
 One run is one message: its words, options a small model has filled in from them, perhaps a picture. The words count. An
 option counts only when the words say it, too, because small models fill in things nobody asked for.
 
 The words become a plan, a small dictionary: which pictures, clips and song, which looks and movements, which title. The plan
-becomes one list of commands for chimeravfx, which makes and exports the video. Plans are kept in the cache, so "now in black
+becomes one list of commands for chimeraedit, which makes and exports the video. Plans are kept in the cache, so "now in black
 and white" changes the plan of the message before and makes the video again.
 
-chimeravfx works with a home folder of its own in the cache: the person's own projects are read when one is asked for by name,
+chimeraedit works with a home folder of its own in the cache: the person's own projects are read when one is asked for by name,
 and never written. Nothing but Python's standard library (3.9 and newer).
 """
 import base64
@@ -31,7 +31,8 @@ import unicodedata
 
 HOME = os.path.expanduser("~")
 HEAD = os.path.dirname(os.path.abspath(__file__))
-PROJECTS = os.path.join(os.environ.get("CHIMERAVFX_HOME") or os.path.join(HOME, "Library/Application Support/chimeraVFX"), "Projects")
+PROJECTS = os.path.join(os.environ.get("CHIMERAEDIT_HOME") or os.path.join(HOME, "Library/Application Support/chimeraEDIT"), "Projects")
+OURS = {"chimeraedit", "chimeravfx"}       # The folders in Movies that finished videos go to, now and until version 0.2 of the app.
 FILE_MB, JOB_MB = 31, 62       # Chimera carries files up to 32 MB, and 64 MB in one answer
 LONGEST = 180.0                # seconds; more than that looks bad in 31 MB
 KEPT_PLANS, KEPT_BYTES = 20, 1000000000
@@ -856,7 +857,7 @@ def read_media(req, wish, library, follow, picture, clips=True):
     m = None if picture else re.search(r"\b(?:my\s+|the\s+)?(?:(?:last|latest|newest|(?:most\s+)?recent)\s+(%s)\s+|(%s)\s+(?:last|latest|newest|(?:most\s+)?recent)\s+)(%s)\b(?!\s+(?:of|from|in)\b)" % (NUM, NUM, PLURAL), req.left, re.I)
     if m:
         still = re.match(r"(?i)ph|pi|im|sn", m.group(3)) is not None
-        hits = library.newest(i for i in library.items if i.kind == ("image" if still else "video") and "chimeravfx" not in i.folders)[:int(max(1, number(m.group(1) or m.group(2))))]
+        hits = library.newest(i for i in library.items if i.kind == ("image" if still else "video") and not OURS & set(i.folders))[:int(max(1, number(m.group(1) or m.group(2))))]
         if hits:
             found += [(m.start(), [h]) for h in hits[::-1]]
             spans.append(m.span())
@@ -902,7 +903,7 @@ def read_media(req, wish, library, follow, picture, clips=True):
         lost = [x for x in lost if x[0] != "clip" or not any(set(words_of(x[1])) & {*h[0].words, *h[0].folders} for h in found)]
     elif not picture and not [x for x in lost if x[0] == "clip"] and (many or req.has(r"(?<!for )\b(?:my|the)\s+(?:(?:latest|newest|last|recent|own|new|best|favou?rite|\w+)\s+){0,2}" + NOUN)) and not (follow and not many):
         # “a montage of my latest clips”
-        hits = library.newest(i for i in library.items if i.kind in kinds and "chimeravfx" not in i.folders)
+        hits = library.newest(i for i in library.items if i.kind in kinds and not OURS & set(i.folders))
         hits = [i for i in hits if moving and i.kind == "video"] or hits
         if hits:
             found.append(hits)
@@ -975,7 +976,7 @@ def read_order(req, wish, clips):
 
 
 def read_project(req, wish):
-    m = req.take(r"\b(?:my\s+|the\s+)?(?:chimera\s?vfx\s+)?projects?\b\s*(?:called\s+|named\s+)?[\"“']?") if req.has(r"\bprojects?\b") else None
+    m = req.take(r"\b(?:my\s+|the\s+)?(?:chimera\s?(?:edit|vfx)\s+)?projects?\b\s*(?:called\s+|named\s+)?[\"“']?") if req.has(r"\bprojects?\b") else None
     if not m:
         return
     text, end = phrase(req.left[m.start() + 3:])
@@ -1058,7 +1059,7 @@ def save_picture(att, cache):
         raise JobError("The attached file didn't arrive in one piece. Attach it again.", 2)
     kind, w, h = size_of(data)
     if not kind or w < 1 or h < 1:
-        raise JobError("The attached file is no picture chimeraVFX can open: attach a PNG, JPEG or WebP.", 2)
+        raise JobError("The attached file is no picture chimeraEDIT can open: attach a PNG, JPEG or WebP.", 2)
     if w * h > 130000000 or max(w, h) > 24000:
         raise JobError("The attached picture is %d × %d pixels, which is too large. Attach one of at most 12000 pixels a side." % (w, h), 2)
     digest = hashlib.sha256(data).hexdigest()
@@ -1076,19 +1077,19 @@ def save_picture(att, cache):
     return {"path": path, "name": name, "kind": "video" if kind == "mp4" else "image", "attached": True, "digest": digest}
 
 
-# ------------------------------------------------------------------------------------------------------- chimeravfx
+# ------------------------------------------------------------------------------------------------------- chimeraedit
 
 def tool_path():
     """The command inside the app, or the one tests name."""
-    own = os.environ.get("CHIMERAVFX_TOOL")
-    for p in [own] if own else ["/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", os.path.join(HOME, "Applications/chimeraVFX.app/Contents/Helpers/chimeravfx")]:
+    own = os.environ.get("CHIMERAEDIT_TOOL")
+    for p in [own] if own else ["/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit", os.path.join(HOME, "Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit")]:
         if p and os.path.isfile(p) and os.access(p, os.X_OK):
             return p
     return None
 
 
 class Tool:
-    """chimeravfx with a home folder of its own."""
+    """chimeraedit with a home folder of its own."""
 
     # What it says when another program stopped the graphics processor or the encoder. That passes.
     GAVE_UP = re.compile(r"graphics processor|video memory|encoder gave up|couldn't be (?:written|encoded|finished|started)")
@@ -1148,7 +1149,7 @@ class Tool:
                 j = json.load(g)
         except ValueError:
             note("no answer: " + " ".join(errors)[-1500:])
-            raise JobError("chimeraVFX gave up in the middle of it. Try again; if it happens again, last-job.log in this Head's cache says more.", retryable=True)
+            raise JobError("chimeraEDIT gave up in the middle of it. Try again; if it happens again, last-job.log in this Head's cache says more.", retryable=True)
         note("answer " + str(j.get("message"))[:3000] + " " + " / ".join(j.get("warnings") or [])[:2000])
         return j
 
@@ -1168,7 +1169,7 @@ def plain_error(text, attached=None):
     if attached and "“%s” can't be read" % attached in text:
         return "The attached picture can't be read: it is damaged or incomplete. Attach it again, or another one."
     text = re.sub(r"^.*Export \w+ \(“[^”]*”\) failed: ", "", text.strip(), flags=re.S)
-    return "chimeraVFX couldn't do it: " + re.sub(r"^Step \d+ \(\w+\) failed: ", "", text).split("\n")[0][:400]
+    return "chimeraEDIT couldn't do it: " + re.sub(r"^Step \d+ \(\w+\) failed: ", "", text).split("\n")[0][:400]
 
 
 # ------------------------------------------------------------------------------------------------------- plans
@@ -1202,7 +1203,7 @@ class History:
 
 
 def read_wish(req, library, picture=None, last=None):
-    """What the words ask for, before chimeravfx has been asked what the looks are. `last`: the plan of the video they are about."""
+    """What the words ask for, before chimeraedit has been asked what the looks are. `last`: the plan of the video they are about."""
     wish, follow = {}, last is not None
     for pattern, answer in CANNOT:
         if req.take(pattern):
@@ -1255,7 +1256,7 @@ def read_wish(req, library, picture=None, last=None):
 
 
 def look_ups(wish):
-    """The questions for chimeravfx about the words of a wish."""
+    """The questions for chimeraedit about the words of a wish."""
     ops = [{"op": "style", "style": wish["words"].strip() or "as it is", "exact": True}] + [{"op": "style", "style": t} for t in wish["ask"]]
     if wish.get("design"):
         ops.append({"op": "list_titles", "query": wish["design"]})
@@ -1304,7 +1305,7 @@ def same(p, q):
 
 
 def understand(wish, steps):
-    """Puts what chimeravfx has answered into the wish: parts of a look, the title's design, the background."""
+    """Puts what chimeraedit has answered into the wish: parts of a look, the title's design, the background."""
     steps = list(steps)
     found = steps.pop(0)
     parts, without = found.get("parts", []), found.get("without", [])
@@ -1622,7 +1623,7 @@ class Maker:
         if turn:
             ops.append({"op": "set", "clip": "$main.clip", "set": {"rotation": turn}})
         if turn and turn % 180:
-            # chimeravfx sizes it for the frame as it was before it was turned.
+            # chimeraedit sizes it for the frame as it was before it was turned.
             choose = min if plan.get("whole") else max
             now = choose(self.width / wide, self.height / high)
             ops[-1]["set"]["scale"] = round(100 * choose(self.width / high / now, self.height / wide / now), 2)
@@ -1826,10 +1827,10 @@ def find_project(name):
         fit = 3 if key == want else 2 if want and want in key else difflib.SequenceMatcher(None, want, key).ratio() if want else 0
         found.append((fit, os.path.getmtime(path), path, j))
     if not found:
-        raise JobError("There are no chimeraVFX projects on this Mac yet.", 2)
+        raise JobError("There are no chimeraEDIT projects on this Mac yet.", 2)
     best = max(found, key=lambda x: x[:2])
     if best[0] < 0.75:
-        raise JobError("There is no chimeraVFX project called “%s”. Write its name as it stands in chimeraVFX's list of projects." % name[:60], 2)
+        raise JobError("There is no chimeraEDIT project called “%s”. Write its name as it stands in chimeraEDIT's list of projects." % name[:60], 2)
     return best[2], best[3]
 
 
@@ -1880,11 +1881,11 @@ def lost_text(lost, folders=None):
 
 # Wishes that would otherwise be passed over in silence.
 CANNOT = [
-    (r"\b(?:sub\s?titles\b(?!\s*(?::|\"|“|that\b|saying\b))|(?:auto\w*\s+|with\s+|add\s+|and\s+)captions\b(?!\s*(?::|\"|“|that\b|saying\b))|transcri\w+)", "I can't write down what is said in it; chimeraVFX does, with Captions."),
+    (r"\b(?:sub\s?titles\b(?!\s*(?::|\"|“|that\b|saying\b))|(?:auto\w*\s+|with\s+|add\s+|and\s+)captions\b(?!\s*(?::|\"|“|that\b|saying\b))|transcri\w+)", "I can't write down what is said in it; chimeraEDIT does, with Captions."),
     (r"\b(?:voice\s?-?overs?|narrat\w+|(?:ai|robot|deep|female|male)\s+voice|read\s+(?:it\s+)?(?:out\s+loud|aloud))\b", "I have no voice for a narration."),
-    (r"\b(?:my|our|a|the|your)\s+(?:\w+\s+)?(?:logo|watermark)\b(?!\s+(?:that\s+says|saying|animation|intro|reveal))", "I can't put a logo or a second picture on it; in chimeraVFX you can."),
-    (r"\b(?:split\s?-?\s?screen|side\s+by\s+side|picture[\s-]in[\s-]picture|collage|before\s+and\s+after|before/after)\b", "I can only show clips one after the other, not side by side; in chimeraVFX you can."),
-    (r"\b(?:extract|export|rip|save|get|give\s+me)\s+(?:only\s+|just\s+)?(?:the\s+|its\s+)?(?:audio|sound|music|mp3)\b(?=\s+(?:from|of|out|as)\b|\s*$)", "I make videos and pictures, no sound files; chimeraVFX exports the sound alone."),
+    (r"\b(?:my|our|a|the|your)\s+(?:\w+\s+)?(?:logo|watermark)\b(?!\s+(?:that\s+says|saying|animation|intro|reveal))", "I can't put a logo or a second picture on it; in chimeraEDIT you can."),
+    (r"\b(?:split\s?-?\s?screen|side\s+by\s+side|picture[\s-]in[\s-]picture|collage|before\s+and\s+after|before/after)\b", "I can only show clips one after the other, not side by side; in chimeraEDIT you can."),
+    (r"\b(?:extract|export|rip|save|get|give\s+me)\s+(?:only\s+|just\s+)?(?:the\s+|its\s+)?(?:audio|sound|music|mp3)\b(?=\s+(?:from|of|out|as)\b|\s*$)", "I make videos and pictures, no sound files; chimeraEDIT exports the sound alone."),
     (r"\bmake\s+(?!(?:[\w'-]+\s+){1,3}(?:clips?|videos?|text|titles?|words?|letters)\b)(?:[\w'-]+\s+){1,4}?(?:talk|speak|sing|dance|smile|laugh|wink|blink|wave|walk|bark)\b", "I can't make someone in a picture move by themselves; I move the whole picture, and put looks, effects and titles on it."),
     (r"\b(?:stabili[sz]\w*|steady|less\s+shaky|(?:remove|fix)\s+(?:the\s+)?shak\w+)\b", "I can't steady a shaky clip."),
     (r"\b(?:remove|erase|replace|swap|blur|hide|change)\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?(?:\w+(?:'s)?\s+)?(?:faces?|person|people|man|woman|guys?|girl|boy|car|sky|clothes|shirt|hair|number\s+plates?|licen[cs]e\s+plates?)\b", "I can't change single people or things in it."),
@@ -1894,7 +1895,7 @@ HELP = "Attach a picture and say what should happen with it (“make this a 6 se
 
 
 def make_plan(req, picture, library, history, ask):
-    """The plan for a message, and the entry it changes. `ask` sends questions to chimeravfx."""
+    """The plan for a message, and the entry it changes. `ask` sends questions to chimeraedit."""
     base = history.of_file(picture["digest"]) if picture else history.newest()
     same = not base and picture and req.has(r"\b(?:the\s+)?same\b|\blikewise\b|\bthis\s+one\s+too\b") and history.newest()
     text = req.left
@@ -2131,7 +2132,7 @@ def summary_of(plan, maker, wish):
 def run(message, out):
     request = Request(mended(message.get("request")), mended(message.get("options")))
     if not tool_path():
-        raise JobError("chimeraVFX isn't on this computer: put chimeraVFX.app into Applications.", 3)
+        raise JobError("chimeraEDIT isn't on this computer: put chimeraEDIT.app into Applications.", 3)
     cache = os.environ.get("CHIMERA_CACHE") or os.path.join(out, ".cache")
     work = os.path.join(out, ".work")
     os.makedirs(cache, exist_ok=True)
@@ -2255,7 +2256,7 @@ def finish(maker, answer, out):
     files = []
     for path in maker.files:
         if not os.path.isfile(path):
-            raise JobError("chimeraVFX made no file. " + plain_error(str(answer.get("message", "")).splitlines()[-1]), 1)
+            raise JobError("chimeraEDIT made no file. " + plain_error(str(answer.get("message", "")).splitlines()[-1]), 1)
         files.append(path)
     if any("bars above and below" in w or "isn't readable" in w for w in answer.get("warnings") or []):
         note("warnings that may matter: %s" % answer["warnings"])
@@ -2279,17 +2280,17 @@ def probe():
     computer in the network, so there is no home folder's name in it."""
     missing, tool = [], tool_path()
     if not tool:
-        missing.append("chimeraVFX isn't here: put chimeraVFX.app into Applications")
+        missing.append("chimeraEDIT isn't here: put chimeraEDIT.app into Applications")
     else:
         try:
             r = subprocess.run([tool, "help", "style"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=40)
             if r.returncode or b"exact" not in r.stdout:
-                missing.append("this chimeraVFX is too old for the Head: install the newest version")
+                missing.append("this chimeraEDIT is too old for the Head: install the newest version")
         except (OSError, subprocess.TimeoutExpired):
-            missing.append("chimeraVFX doesn't start")
+            missing.append("chimeraEDIT doesn't start")
     app = tool.split("/Contents/")[0] if tool and "/Contents/" in tool else tool and os.path.dirname(tool)
     read = []
-    for p in [app, os.environ.get("CHIMERAVFX_RESOURCES"), PROJECTS] + media_folders():
+    for p in [app, os.environ.get("CHIMERAEDIT_RESOURCES"), PROJECTS] + media_folders():
         if p and os.path.isdir(p):
             read += [os.path.abspath(p), os.path.realpath(p)]
     return {"have": not missing, "caps": [] if missing else ["video-editing", "image-to-video", "montage", "titles", "picture-effects"], "missing": missing, "sandbox": {"read": list(dict.fromkeys(read))}}

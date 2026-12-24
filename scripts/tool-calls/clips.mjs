@@ -1,4 +1,4 @@
-// Four short videos, made by chimeraVFX itself, and a song and some wind, written here, so that nobody has to bring any. Their lengths and frame
+// Four short videos, made by chimeraEDIT itself, and a song and some wind, written here, so that nobody has to bring any. Their lengths and frame
 // rates matter: the tasks count on them.
 
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ const videos = [
   { file: 'parrot2398.mov', generator: 'confetti', seconds: 4, fps: 23.976, sound: false },
 ]
 
-/// Puts what is missing into `folder`. `call` calls a tool of chimeravfx.
+/// Puts what is missing into `folder`. `call` calls a tool of chimeraedit.
 export async function makeClips(folder, call) {
   mkdirSync(folder, { recursive: true })
   // Each gets its name when it is whole: somebody else can be at it at the same time.

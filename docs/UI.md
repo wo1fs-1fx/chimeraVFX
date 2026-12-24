@@ -1,13 +1,13 @@
 # The app's interface
 
-chimeraVFX is a native Mac app: AppKit for the canvases (timeline, curve editor, viewer), SwiftUI for the panels, Metal for the
+chimeraEDIT is a native Mac app: AppKit for the canvases (timeline, curve editor, viewer), SwiftUI for the panels, Metal for the
 picture. It should feel like Final Cut Pro's timeline with After Effects' animation tools: simple to start with, deep when wanted.
 Everything a person can do here, an agent can do through commands (`AGENTS.md`), on the same project, at the same time.
 
 ## How it hangs together
 
 ```
-Sources/ChimeraVFXApp/
+Sources/ChimeraEditApp/
   Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), PartStrip
               (a part of something with two ends to pull), Finder (choosing, saving and showing files), Dragging
   Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
@@ -45,8 +45,8 @@ Sources/ChimeraVFXApp/
 - A setting is named by a `PropRef(clip, id, owner)`; its `ParamSpec` (name, kind, range, slider range, unit, help, options, group,
   `when`) says how to show it. `model.value(ref)` is its value at the playhead, with keyframes and expressions worked out. Keyframes
   are `KeyRef(prop, t)`, `t` in seconds of the clip.
-- Keyframes that are added, moved, copied or separated keep the movement around them: `VFXCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
-  `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `VFXCore/Rove.swift` spreads those of a path so that the
+- Keyframes that are added, moved, copied or separated keep the movement around them: `EditCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
+  `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `EditCore/Rove.swift` spreads those of a path so that the
   movement runs through them evenly. `timeline.curves` holds the properties the curve editor
   shows; empty, it shows what moves in the clip that is worked on. `HeardPart` tells VoiceOver about things that are only drawn.
 - Where an edge of a clip is dragged (`Timeline.trim`, `roll`, `slide`), what the clip does as it arrives keeps to its start and what it does as it
@@ -63,7 +63,7 @@ Sources/ChimeraVFXApp/
   are the clips whose keyframe rows are open (`shown` limits them to some properties), `timeline.renaming = clip` starts typing a name there, and
   `timeline.guide` draws a labelled line over all lanes. Clips that are new and selected come into view by themselves.
 - `model.giveUp` is what Escape does before anything else. A view sets it while something is held in the hand, and clears it at mouse-up.
-- `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
+- `Stage` (EditRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
 - Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
   listen to their `changed` notifications. `CustomEffects.isMine` and `CustomStacks.isMine` tell one's own from the built-in ones.
@@ -79,7 +79,7 @@ draws such a view again whenever something it read is set, so they read the copi
 
 The lanes draw only what changed: `LaneScene.altered` says which clips a change was about, and `LanesView.redraw(_:)` clears where they were and
 where they are now. So a clip looks the same whichever part of it is drawn (`dirty` is only for leaving things out), and what its look depends on
-has to redraw it when it changes. With `CHIMERAVFX_SEAMS=<folder>` in front of a script every drawing is compared with one of everything: what
+has to redraw it when it changes. With `CHIMERAEDIT_SEAMS=<folder>` in front of a script every drawing is compared with one of everything: what
 should have been drawn again and wasn't is printed as "seam", and both pictures go into the folder.
 
 What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
@@ -104,7 +104,7 @@ Where an outline is worked on, the clip itself can't be dragged by accident.
 
 ### Following something in a video
 
-`Tracking.follow` (VFXRender/Analysis) goes after what is in a box, on and back from one moment, and says where it is in every frame of the composition,
+`Tracking.follow` (EditRender/Analysis) goes after what is in a box, on and back from one moment, and says where it is in every frame of the composition,
 how large and how turned, where it was lost and why. Each picture is compared with the first one, so nothing drifts; a newer likeness counts only when
 the thing itself has changed. `Found.write` makes keyframes of it, as few as stay within half a pixel. People and agents use the same command, `track`
 (`TrackOps.swift`): the movement lies on a null, and what goes along hangs on that. A place in the video's own picture, the center of an effect or a mask
@@ -172,7 +172,7 @@ blue, default push buttons, default sliders, default pop-up buttons, group boxes
 The app can be worked from a script while its window stays out of sight. Nothing appears on the person's screen, and nobody's focus is taken:
 
 ```
-CHIMERAVFX_HOME=/tmp/vfx-try .build/debug/ChimeraVFXApp --drive script.json        # see Debug/Driver.swift for the steps
+CHIMERAEDIT_HOME=/tmp/edit-try .build/debug/ChimeraEditApp --drive script.json        # see Debug/Driver.swift for the steps
 ```
 
 Only debug builds have the driver. To measure a Release build, make it with `swift build -c release -Xswiftc -DDEBUG` in a build folder of its
@@ -189,5 +189,5 @@ library 250), an empty project, a vertical one, 300 clips. `state` writes the pr
 `stallMs`, the longest the main thread was stuck since the last `state`. `Meter.measure("name") { … }` around drawing code puts how often it
 ran and how long it took under `draws`. `{"spoken": "/…/heard.txt", "press": "Ferry"}` writes what VoiceOver finds, and presses something there.
 
-Never start the app without `--drive`, never open windows on the display, never write to `~/Library/Application Support/chimeraVFX`
-(`CHIMERAVFX_HOME` keeps it elsewhere). For copying use `AppModel.clipboard`: in tests it isn't the person's.
+Never start the app without `--drive`, never open windows on the display, never write to `~/Library/Application Support/chimeraEDIT`
+(`CHIMERAEDIT_HOME` keeps it elsewhere). For copying use `AppModel.clipboard`: in tests it isn't the person's.

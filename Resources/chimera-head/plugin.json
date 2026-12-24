@@ -1,12 +1,12 @@
 {
   "chimera_plugin": 1,
-  "id": "chimeravfx",
-  "name": "chimeraVFX",
-  "version": "1.0.0",
-  "summary": "Makes and edits videos with chimeraVFX, on this Mac: brings an attached picture to life as a video clip, cuts a montage of the person's own clips and photos to a song of theirs, makes animated titles and intros, changes a clip of theirs (trim, vertical, slow motion, faster, backwards, music, a title), puts looks and effects on pictures and videos (VHS, CRT, oil painting, dither, glitch, film, black and white, snow), and changes the video it made last.",
+  "id": "chimeraedit",
+  "name": "chimeraEDIT",
+  "version": "1.1.0",
+  "summary": "Makes and edits videos with chimeraEDIT, on this Mac: brings an attached picture to life as a video clip, cuts a montage of the person's own clips and photos to a song of theirs, makes animated titles and intros, changes a clip of theirs (trim, vertical, slow motion, faster, backwards, music, a title), puts looks and effects on pictures and videos (VHS, CRT, oil painting, dither, glitch, film, black and white, snow), and changes the video it made last.",
   "when_to_use": "Someone orders a video, clip, GIF, montage, slideshow, animation, moving background, intro, credits or animated title, wants a picture animated or given an effect or look (VHS, CRT, dithered, oil painting), wants a project exported, or orders a change to the last video in a few words: make it vertical, square or black and white; make it faster, slower, longer or 4 seconds; add snow, confetti or music; take the music or the snow out; change the text; put the title at the bottom; letters in gold.",
   "when_not_to_use": "Making a new picture from words alone; making music; questions about videos, editing or effects; writing or changing a text, a script, a story or code.",
-  "tags": ["chimeravfx", "vfx", "video", "videos", "clip", "clips", "montage", "slideshow", "reel", "mp4", "gif", "animate", "animated", "animation", "motion", "intro", "title", "titles", "vhs", "crt", "dither", "dithered", "glitch", "oil painting", "effect", "effects", "look", "vertical", "square", "instagram", "countdown", "faster", "slower", "slow", "black and white", "footage", "trim", "zoom", "tiktok", "reels", "snow", "rain", "confetti", "hearts", "dreamy", "cinematic", "retro", "neon", "cartoon", "comic", "mirror", "rotate", "letters", "credits", "lower third", "transitions", "seconds", "export"],
+  "tags": ["chimeraedit", "chimeravfx", "vfx", "video", "videos", "clip", "clips", "montage", "slideshow", "reel", "mp4", "gif", "animate", "animated", "animation", "motion", "intro", "title", "titles", "vhs", "crt", "dither", "dithered", "glitch", "oil painting", "effect", "effects", "look", "vertical", "square", "instagram", "countdown", "faster", "slower", "slow", "black and white", "footage", "trim", "zoom", "tiktok", "reels", "snow", "rain", "confetti", "hearts", "dreamy", "cinematic", "retro", "neon", "cartoon", "comic", "mirror", "rotate", "letters", "credits", "lower third", "transitions", "seconds", "export"],
   "task_kinds": ["video-editing", "image-to-video", "montage", "effects"],
   "accepts": ["image/png", "image/jpeg", "image/webp"],
   "optional_input": true,
@@ -30,6 +30,6 @@
   "interpreter": "python3",
   "network": "",
   "lend": false,
-  "env": ["CHIMERAVFX_TOOL", "CHIMERAVFX_HOME", "CHIMERAVFX_RESOURCES"],
+  "env": ["CHIMERAEDIT_TOOL", "CHIMERAEDIT_HOME", "CHIMERAEDIT_RESOURCES"],
   "timeout_s": 1800
 }

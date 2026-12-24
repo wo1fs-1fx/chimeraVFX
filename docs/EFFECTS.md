@@ -1,10 +1,10 @@
 # Writing effects
 
-Every effect, generator and transition in chimeraVFX is a piece of data: an `EffectDef` with its settings and a few lines of
+Every effect, generator and transition in chimeraEDIT is a piece of data: an `EffectDef` with its settings and a few lines of
 Metal. The app makes the controls, the thumbnails, the keyframes, the agent tools and the docs from it. Nothing else has to be
 written to add one.
 
-Files live in `Sources/VFXEffects/Library/`, one per category (`RetroEffects.swift`, `ColorEffects.swift`…). Big ones can get a
+Files live in `Sources/EditEffects/Library/`, one per category (`RetroEffects.swift`, `ColorEffects.swift`…). Big ones can get a
 file of their own next to it; the category's `all` list decides what is in the library and in which order.
 
 ```swift
@@ -97,7 +97,7 @@ Write `float4 effect(FX fx, P p)`. Return the color of the pixel at `fx.uv`: **m
 | `part` | what the clip's crop leaves of the picture: left, top, right, bottom (uv). The rest of it is clear |
 
 `plain(c)` gives the color without its alpha multiplied in, `premul(rgb, a)` puts it back. The prelude
-(`Sources/VFXRender/Engine/Prelude.swift`) has color spaces (`rgb2hsv`, `rgb2hsl`, `rgb2oklab`, `rgb2yiq`, `toLinear`, `hueShift`, `mixColor`,
+(`Sources/EditRender/Engine/Prelude.swift`) has color spaces (`rgb2hsv`, `rgb2hsl`, `rgb2oklab`, `rgb2yiq`, `toLinear`, `hueShift`, `mixColor`,
 `rainbow`), noise (`hash…`, `vnoise`, `fbm`, `noise2`, `cells`, `bayer8`), shapes (`sdBox`, `sdSegment`, `sdStar`, `sdHeart`, `edge`), `turn`, `rot`,
 `remap`, `easeInOut` and blends (`blendScreen`, `blendOverlay`…). Look there before writing your own. A helper of yours with the name of one of these, or of
 something in Metal (`level`), is taken for the other one when the arguments fit.
@@ -213,7 +213,7 @@ inside its outline (rain over a video, a gradient in letters). On an adjustment 
 ## Sound effects
 
 `kind: .audio` in `SoundEffects.swift`: settings and presets as above, but no shader. The id picks a class that works on the samples, a `SoundUnit` in
-`Sources/VFXRender/Audio/SoundUnits*.swift`; the top of `SoundUnits.swift` lists them and says what a unit has to keep to. The short version: it gets 256 samples at a
+`Sources/EditRender/Audio/SoundUnits*.swift`; the top of `SoundUnits.swift` lists them and says what a unit has to keep to. The short version: it gets 256 samples at a
 time and changes them in place, glides from the settings at the first sample to those after the last, says how long it needs to settle (`memory`) and rings on (`tail`),
 and takes anything random from the position, so that a clip sounds the same wherever playing starts. A new one needs its definition, its class and a line in `SoundUnits.make`.
 

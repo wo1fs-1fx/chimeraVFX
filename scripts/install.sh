@@ -1,31 +1,43 @@
 #!/usr/bin/env bash
 #
-# install.sh — puts dist/chimeraVFX.app in /Applications (replacing an older copy, after quitting it) and links the chimeravfx
+# install.sh — puts dist/chimeraEDIT.app in /Applications (replacing an older copy, after quitting it) and links the chimeraedit
 # command into ~/.local/bin. Builds first if needed.
 #
 #   scripts/build-app.sh && scripts/install.sh
+#
+# The app was called chimeraVFX until version 0.2. A copy under that name is replaced, too: projects and settings come along when the app
+# is opened, and the chimeravfx command goes on working where it was in use.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ -d dist/chimeraVFX.app ] || scripts/build-app.sh
+[ -d dist/chimeraEDIT.app ] || scripts/build-app.sh
 
-if pgrep -xq chimeraVFX; then
+quit() {    # name, identifier
+	pgrep -xq "$1" || return 0
 	# During an export it asks before it quits (-128: it is still there and has a question). The export is not to be lost.
-	said="$(osascript -e 'tell application id "engineering.chimera.vfx" to quit' 2>&1)" || case "$said" in *-128*) ;; *) pkill -x chimeraVFX || true ;; esac
-	for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq chimeraVFX || break; sleep 0.5; done
-	if pgrep -xq chimeraVFX; then echo "chimeraVFX is still open, with an export or a question. Quit it, then run this again: nothing has changed." >&2; exit 1; fi
-fi
+	local said
+	said="$(osascript -e "tell application id \"$2\" to quit" 2>&1)" || case "$said" in *-128*) ;; *) pkill -x "$1" || true ;; esac
+	for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq "$1" || return 0; sleep 0.5; done
+	echo "$1 is still open, with an export or a question. Quit it, then run this again: nothing has changed." >&2
+	exit 1
+}
+quit chimeraEDIT engineering.chimera.edit
+quit chimeraVFX engineering.chimera.vfx
 
 # Copied next to the older one first: when that fails, with a full disk, the older one is still there.
-NEW=/Applications/.chimeraVFX.new
+NEW=/Applications/.chimeraEDIT.new
 rm -rf "$NEW"
-ditto dist/chimeraVFX.app "$NEW" && codesign --verify --strict "$NEW" || { rm -rf "$NEW"; echo "The app couldn't be copied to /Applications. Nothing has changed." >&2; exit 1; }
-rm -rf /Applications/chimeraVFX.app
-mv "$NEW" /Applications/chimeraVFX.app
+ditto dist/chimeraEDIT.app "$NEW" && codesign --verify --strict "$NEW" || { rm -rf "$NEW"; echo "The app couldn't be copied to /Applications. Nothing has changed." >&2; exit 1; }
+rm -rf /Applications/chimeraEDIT.app
+mv "$NEW" /Applications/chimeraEDIT.app
+OLD=/Applications/chimeraVFX.app
+if [ "$(defaults read "$OLD/Contents/Info" CFBundleIdentifier 2>/dev/null)" = engineering.chimera.vfx ]; then rm -rf "$OLD"; echo "removed $OLD, which this replaces"; fi
 
+TOOL=/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit
 mkdir -p "$HOME/.local/bin"
-ln -sf /Applications/chimeraVFX.app/Contents/Helpers/chimeravfx "$HOME/.local/bin/chimeravfx"
+ln -sf "$TOOL" "$HOME/.local/bin/chimeraedit"
+[ -L "$HOME/.local/bin/chimeravfx" ] && ln -sf "$TOOL" "$HOME/.local/bin/chimeravfx"
 
-[ "${1:-}" = "--quiet" ] || open /Applications/chimeraVFX.app
-echo "installed /Applications/chimeraVFX.app and ~/.local/bin/chimeravfx"
-case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "To run chimeravfx by its name, add this line to ~/.zshrc and open a new Terminal window: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;; esac
+[ "${1:-}" = "--quiet" ] || open /Applications/chimeraEDIT.app
+echo "installed /Applications/chimeraEDIT.app and ~/.local/bin/chimeraedit"
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "To run chimeraedit by its name, add this line to ~/.zshrc and open a new Terminal window: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;; esac

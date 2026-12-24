@@ -17,7 +17,7 @@ import { basename, join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { changes, main, projects } from './changes.mjs'
 
-export const system = 'You are a video editing agent. You edit with the chimeravfx tools. Work until the job is finished, check your work, then say briefly what you did.'
+export const system = 'You are a video editing agent. You edit with the chimeraedit tools. Work until the job is finished, check your work, then say briefly what you did.'
 
 // MARK: Reading projects
 

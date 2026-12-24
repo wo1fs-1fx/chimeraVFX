@@ -1,4 +1,4 @@
-# Where the chimeraVFX Head looks for clips, photos and songs that are named in a chat, like "my beach clips".
+# Where the chimeraEDIT Head looks for clips, photos and songs that are named in a chat, like "my beach clips".
 # One folder per line, with everything in it. Lines that begin with # don't count.
 #
 # macOS asks before a program may read Desktop, Documents, Downloads or another disk. Add those only if you want

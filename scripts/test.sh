@@ -36,17 +36,17 @@ BIN="$(swift build ${FLAGS[@]+"${FLAGS[@]}"} --show-bin-path)"
 
 # "swift test" runs one at a time per build folder, so with the command line tools the runner is started directly.
 HELPER="$(xcode-select -p)/usr/libexec/swift/pm/swiftpm-testing-helper"
-BUNDLE="$BIN/chimeraVFXPackageTests.xctest/Contents/MacOS/chimeraVFXPackageTests"
+BUNDLE="$BIN/chimeraEDITPackageTests.xctest/Contents/MacOS/chimeraEDITPackageTests"
 LOGS="$(mktemp -d)"
 trap 'rm -rf "$LOGS"' EXIT
 
 run() {     # suite, log
 	local start=$SECONDS pid
-	# A suite's name is the end of a word: RenderTests is not VFXRenderTests.
+	# A suite's name is the end of a word: RenderTests is not EditRenderTests.
 	local want="\\.$1(\$|/)"
-	case "$1" in */*) want="\\.${1%%/*}/${1#*/}" ;; VFX*Tests|ChimeraVFXAppTests) want="^$1\\." ;; esac
+	case "$1" in */*) want="\\.${1%%/*}/${1#*/}" ;; EditCoreTests|EditRenderTests|EditAgentTests|ChimeraEditAppTests) want="^$1\\." ;; esac
 	# (No test touches what belongs to the person who runs it.)
-	export CHIMERAVFX_HOME="$LOGS/home-$(basename "$2")"
+	export CHIMERAEDIT_HOME="$LOGS/home-$(basename "$2")"
 	if [ -x "$HELPER" ]; then "$HELPER" --test-bundle-path "$BUNDLE" --testing-library swift-testing --no-parallel --filter "$want" > "$2" 2>&1 &
 	else swift test ${FLAGS[@]+"${FLAGS[@]}"} --skip-build --no-parallel --filter "$want" > "$2" 2>&1 & fi
 	pid=$!
@@ -54,7 +54,7 @@ run() {     # suite, log
 		sleep 0.2
 		if [ $((SECONDS - start)) -gt "$LIMIT" ]; then
 			# What it was doing: the lines of our own code in every thread.
-			sample $pid 1 -mayDie 2>/dev/null | sed '/^Total number in stack/,$d' | grep -E "Thread_|chimeraVFXPackageTests\)" | sed -E 's/^[ +!:|]*//; s/\(in chimeraVFXPackageTests\) *//' |
+			sample $pid 1 -mayDie 2>/dev/null | sed '/^Total number in stack/,$d' | grep -E "Thread_|chimeraEDITPackageTests\)" | sed -E 's/^[ +!:|]*//; s/\(in chimeraEDITPackageTests\) *//' |
 				awk '/Thread_/ { t = $0; next } { if (t != "") { print "  " t; t = "" } print "      " $0 }' | cut -c1-220 > "$2.sample"
 			kill $pid 2>/dev/null; wait $pid 2>/dev/null
 			{ echo "✘ stopped after $LIMIT seconds"; cat "$2.sample"; } >> "$2"

@@ -1,0 +1,1200 @@
+import AVFoundation
+@testable import EditCore
+@testable import EditEffects
+@testable import EditRender
+import Foundation
+import ImageIO
+import os
+import Testing
+import UniformTypeIdentifiers
+import VideoToolbox
+
+/// A folder for the files of one test, which goes away with it.
+private final class Stage {
+    static let width = 320, height = 180
+    /// For colors that have to come back as they went in.
+    static let rec709: [String: Any] = [AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
+    let folder: URL
+
+    /// Removes what earlier runs left behind when they were stopped.
+    private static let cleaned: Void = {
+        let fm = FileManager.default, temp = fm.temporaryDirectory
+        for name in (try? fm.contentsOfDirectory(atPath: temp.path)) ?? [] where name.hasPrefix("chimeraedit-media-") {
+            let old = temp.appendingPathComponent(name), date = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let date, date.timeIntervalSinceNow < -3600 { try? fm.removeItem(at: old) }
+        }
+    }()
+
+    init() throws {
+        _ = Stage.cleaned
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("chimeraedit-media-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
+
+    /// Writes a video. Its pictures carry their number as 16 black and white blocks along the top, unless `paint` draws something else.
+    @discardableResult
+    func film(_ name: String, _ codec: AVVideoCodecType = .h264, times: [CMTime], group: Int = 60, format: OSType = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              turn: CGAffineTransform = .identity, more: [String: Any] = [:], compression: [String: Any] = [:], sound: Bool = false, first: Int = 0, streams: Bool = false, paint: ((CVPixelBuffer, Int) -> Void)? = nil) async throws -> MediaItem {
+        let url = file(name), w = try AVAssetWriter(outputURL: url, fileType: name.hasSuffix(".mov") ? .mov : .mp4)
+        w.shouldOptimizeForNetworkUse = streams
+        var settings: [String: Any] = [AVVideoCodecKey: codec, AVVideoWidthKey: Stage.width, AVVideoHeightKey: Stage.height]
+        if codec == .h264 || codec == .hevc {
+            let usual: [String: Any] = [AVVideoAverageBitRateKey: 3_000_000, AVVideoMaxKeyFrameIntervalKey: group, AVVideoAllowFrameReorderingKey: true]
+            settings[AVVideoCompressionPropertiesKey] = usual.merging(compression) { $1 }
+        }
+        // The video hardware is one for all programs: with it, films this small take ten times as long, and now and then it breaks down.
+        if codec == .h264 { settings[AVVideoEncoderSpecificationKey] = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false] }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings.merging(more) { $1 })
+        input.transform = turn
+        input.mediaTimeScale = times[0].timescale
+        let pixels = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferWidthKey as String: Stage.width, kCVPixelBufferHeightKey as String: Stage.height, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]])
+        w.add(input)
+        let voice = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000])
+        if sound { w.add(voice) }
+        #expect(w.startWriting())
+        w.startSession(atSourceTime: .zero)
+        let last = times[times.count - 1], length = times.count > 1 ? last - times[times.count - 2] : CMTime(value: 1, timescale: 30)
+        if sound {
+            #expect(voice.append(try hum(seconds: (last + length).seconds)))
+            voice.markAsFinished()
+        }
+        for (i, t) in times.enumerated() {
+            while !input.isReadyForMoreMediaData, w.status == .writing { try await Task.sleep(nanoseconds: 500_000) }
+            var b: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, try #require(pixels.pixelBufferPool), &b)
+            let buffer = try #require(b)
+            CVPixelBufferLockBaseAddress(buffer, [])
+            if let paint { paint(buffer, i) } else { Stage.draw(first + i, buffer) }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            #expect(pixels.append(buffer, withPresentationTime: t))
+        }
+        input.markAsFinished()
+        w.endSession(atSourceTime: last + length)
+        await w.finishWriting()
+        #expect(w.status == .completed, "\(String(describing: w.error))")
+        return try item(url)
+    }
+
+    func item(_ url: URL) throws -> MediaItem {
+        var m = try MediaProbe.inspect(url)
+        m.id = "m"
+        return m
+    }
+
+    /// A deep tone.
+    private func hum(seconds: Double) throws -> CMSampleBuffer {
+        let n = Int(seconds * 48000), samples = (0..<n).map { Int16(8000 * sin(Double($0) * 0.02)) }
+        var d = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        var format: CMAudioFormatDescription?, block: CMBlockBuffer?, out: CMSampleBuffer?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &d, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+        CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: n * 2, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: n * 2, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+        CMBlockBufferReplaceDataBytes(with: samples, blockBuffer: try #require(block), offsetIntoDestination: 0, dataLength: n * 2)
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: try #require(block), formatDescription: try #require(format), sampleCount: n, presentationTimeStamp: .zero, packetDescriptions: nil, sampleBufferOut: &out)
+        return try #require(out)
+    }
+
+    // MARK: Numbers in pictures
+
+    /// Something that changes with every picture, and its number on top.
+    static func draw(_ number: Int, _ b: CVPixelBuffer) {
+        let format = CVPixelBufferGetPixelFormatType(b), planar = CVPixelBufferIsPlanar(b)
+        guard let base = planar ? CVPixelBufferGetBaseAddressOfPlane(b, 0) : CVPixelBufferGetBaseAddress(b) else { return }
+        let row = planar ? CVPixelBufferGetBytesPerRowOfPlane(b, 0) : CVPixelBufferGetBytesPerRow(b)
+        func fill(_ y: Int, _ from: Int, _ count: Int, _ v: Int) {
+            switch format {
+            case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: memset(base + y * row + from, Int32(v), count)
+            case kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange: var p = UInt32(v) * 0x01000100; memset_pattern4(base + y * row + from * 2, &p, count * 2)
+            default: var p = UInt32(v) * 0x010101 | 0xFF000000; memset_pattern4(base + y * row + from * 4, &p, count * 4)
+            }
+        }
+        for y in 0..<20 { for bit in 0..<16 { fill(y, bit * 20, 20, number >> bit & 1 == 1 ? 235 : 16) } }
+        for y in 20..<height { fill(y, 0, width, 40 + (y + number * 5) % 150) }
+        if planar, let chroma = CVPixelBufferGetBaseAddressOfPlane(b, 1) { memset(chroma, 0x80, CVPixelBufferGetBytesPerRowOfPlane(b, 1) * CVPixelBufferGetHeightOfPlane(b, 1)) }
+    }
+
+    /// The number in a picture, or -1 when there is none.
+    static func number(_ f: SourceFrame?) -> Int { number(f?.pixels) }
+    static func number(_ b: CVPixelBuffer?) -> Int {
+        guard let b, CVPixelBufferLockBaseAddress(b, .readOnly) == kCVReturnSuccess else { return -1 }
+        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        let format = CVPixelBufferGetPixelFormatType(b), planar = CVPixelBufferIsPlanar(b), block = CVPixelBufferGetWidth(b) / 16
+        guard let base = planar ? CVPixelBufferGetBaseAddressOfPlane(b, 0) : CVPixelBufferGetBaseAddress(b) else { return -1 }
+        let row = (planar ? CVPixelBufferGetBytesPerRowOfPlane(b, 0) : CVPixelBufferGetBytesPerRow(b)) * (block / 2)
+        return (0..<16).reduce(0) { n, bit in
+            let x = bit * block + block / 2, isBright: Bool
+            switch format {
+            case kCVPixelFormatType_32BGRA: isBright = base.load(fromByteOffset: row + x * 4 + 1, as: UInt8.self) > 127
+            case kCVPixelFormatType_64RGBAHalf: isBright = base.load(fromByteOffset: row + x * 8 + 2, as: Float16.self) > 0.5
+            default: isBright = DecodedFrame.layout(format)?.tenBit == true ? base.load(fromByteOffset: row + x * 2, as: UInt16.self) > 32767 : base.load(fromByteOffset: row + x, as: UInt8.self) > 127
+            }
+            return isBright ? n | 1 << bit : n
+        }
+    }
+
+    /// Red, green, blue and alpha (0…1) of a pixel.
+    static func color(_ b: CVPixelBuffer, _ x: Int, _ y: Int) -> [Double] {
+        guard CVPixelBufferLockBaseAddress(b, .readOnly) == kCVReturnSuccess else { return [] }
+        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        guard let row = CVPixelBufferGetBaseAddress(b).map({ $0 + y * CVPixelBufferGetBytesPerRow(b) }) else { return [] }
+        if CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_64RGBAHalf {
+            return (0..<4).map { Double(row.load(fromByteOffset: x * 8 + $0 * 2, as: Float16.self)) }
+        }
+        return [2, 1, 0, 3].map { Double(row.load(fromByteOffset: x * 4 + $0, as: UInt8.self)) / 255 }
+    }
+
+    // MARK: Images
+
+    /// A picture with a color in each corner: red, green, below blue, white.
+    static func corners(_ w: Int, _ h: Int, space: CGColorSpace = RenderEngine.colorSpace) throws -> CGImage {
+        let c = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for (i, color) in [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]].enumerated() {
+            c.setFillColor(CGColor(colorSpace: space, components: color.map { CGFloat($0) } + [1])!)
+            c.fill(CGRect(x: i % 2 * w / 2, y: i < 2 ? h / 2 : 0, width: w / 2, height: h / 2))
+        }
+        return try #require(c.makeImage())
+    }
+
+    /// Red, green and blue near the corners of an image: upper left, upper right, lower left, lower right.
+    static func corners(of i: CGImage) -> [[Int]] {
+        let w = i.width, h = i.height
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return [] }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let d = c.data else { return [] }
+        return [(3, 3), (w - 4, 3), (3, h - 4), (w - 4, h - 4)].map { x, y in (0..<3).map { Int(d.load(fromByteOffset: (y * w + x) * 4 + $0, as: UInt8.self)) } }
+    }
+
+    static func write(_ images: [CGImage], _ type: UTType, to url: URL, _ about: [[CFString: Any]] = [], all: [CFString: Any] = [:]) throws {
+        // (HEIC needs the video hardware, which can be too busy.)
+        for _ in 0..<5 {
+            let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, images.count, nil))
+            CGImageDestinationSetProperties(d, all as CFDictionary)
+            for (i, image) in images.enumerated() { CGImageDestinationAddImage(d, image, (about.isEmpty ? [:] : about[i % about.count]) as CFDictionary) }
+            if CGImageDestinationFinalize(d) { return }
+            usleep(300_000)
+        }
+        Issue.record("\(url.lastPathComponent) couldn't be written")
+    }
+}
+
+private func seconds(_ work: () throws -> Void) rethrows -> Double { let t = CACurrentMediaTime(); try work(); return CACurrentMediaTime() - t }
+
+/// Waits for something that happens in the background.
+private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool {
+    let end = CACurrentMediaTime() + limit
+    while !test() { if CACurrentMediaTime() > end { return false }; try await Task.sleep(nanoseconds: 5_000_000) }
+    return true
+}
+
+@Suite(.serialized) struct MediaTests {
+    private let stage: Stage
+    private let pool = MediaPool()
+    init() throws { EffectLibrary.install(); stage = try Stage() }
+
+    /// Evenly spaced times.
+    private func beat(_ n: Int, _ fps: Double = 30, from: Double = 0) -> [CMTime] {
+        let r = FrameRate(fps), first = Int((from * r.value).rounded())
+        return (0..<n).map { CMTime(value: Int64(($0 + first) * r.den), timescale: Int32(r.num)) }
+    }
+    /// The numbers in the pictures shown at these times.
+    private func numbers(_ m: MediaItem, _ times: [Double], _ viewer: ID = "v") -> [Int] {
+        times.map { Stage.number(pool.frame(m, project: "p", at: $0, viewer: viewer, longSide: 0)) }
+    }
+    private func forgetPictures() { FrameStore.shared.tidy(decoders: -1, pictures: -1) }
+    private func footage(_ m: MediaItem) -> Footage? { if case .footage(let f)? = OpenFiles.shared.open(m, project: "p") { f } else { nil } }
+
+    // MARK: Exact pictures
+
+    @Test(arguments: [24, 23.976, 25, 29.97, 30, 50, 59.94, 60])
+    func everyPictureInAnyOrder(_ fps: Double) async throws {
+        let n = 100, rate = FrameRate(fps), all = Array(0..<n)
+        let m = try await stage.film("a.mp4", times: beat(n, fps))
+        #expect(m.fps == fps && abs(m.duration - Double(n) / rate.value) < 1e-3 && m.width == 320 && m.height == 180 && m.codec == "H.264" && !m.hasAudio && !m.hdr)
+        // Otherwise this wouldn't test much: pictures made from later ones.
+        let stamps = try #require(footage(m)?.table.stamps)
+        #expect(stamps != stamps.sorted())
+
+        #expect(numbers(m, all.map { rate.time(ofFrame: $0) }) == all)
+        #expect(numbers(m, all.map { (Double($0) + 0.5) / rate.value }) == all)
+        // Times that were rounded a little down still mean the same picture.
+        #expect(numbers(m, all.map { rate.time(ofFrame: $0) - 1e-6 }) == all)
+        #expect(numbers(m, all.map { rate.time(ofFrame: $0) - 0.1 / fps }) == all.map { max(0, $0 - 1) })
+        #expect(numbers(m, [-5, 1e6]) == [0, n - 1])
+        // How the decoder goes back and jumps has to do with the pictures, not with their times: two rates are enough for that.
+        guard fps == 29.97 || fps == 60 else { return }
+        forgetPictures()
+        #expect(numbers(m, all.reversed().map { rate.time(ofFrame: $0) }, "back") == all.reversed())
+        forgetPictures()
+        let jumps = all.map { $0 * 37 % n }
+        #expect(numbers(m, jumps.map { rate.time(ofFrame: $0) }, "jumps") == jumps)
+        for i in [77, 3, 58, 99, 0] { forgetPictures(); #expect(numbers(m, [rate.time(ofFrame: i)]) == [i]) }
+    }
+
+    @Test func otherCodecs() async throws {
+        for (name, codec, words) in [("h.mov", AVVideoCodecType.hevc, "HEVC"), ("p.mov", .proRes422, "ProRes 422"), ("j.mov", .jpeg, "Motion JPEG")] {
+            let m = try await stage.film(name, codec, times: beat(80)), all = Array(0..<80), jumps = all.map { $0 * 27 % 80 }
+            #expect(m.codec == words)
+            #expect(numbers(m, all.map { Double($0) / 30 }) == all, "\(words)")
+            forgetPictures()
+            #expect(numbers(m, all.reversed().map { Double($0) / 30 }) == all.reversed(), "\(words)")
+            forgetPictures()
+            #expect(numbers(m, jumps.map { Double($0) / 30 }) == jumps, "\(words)")
+        }
+    }
+
+    @Test func unevenTimes() async throws {
+        // Phones and screen recordings: pictures come when there is something new.
+        let gaps = [33, 33, 34, 100, 16, 17, 250, 33, 8, 9, 500, 33]
+        var ms = [0]
+        for i in 0..<90 { ms.append(ms[i] + gaps[i % gaps.count]) }
+        let m = try await stage.film("v.mov", times: ms.map { CMTime(value: Int64($0), timescale: 1000) })
+        let end = try #require(ms.last)
+        let asked = Array(stride(from: 0, to: end, by: 41)) + Array(stride(from: end, to: 0, by: -173))
+        #expect(numbers(m, asked.map { (Double($0) + 0.5) / 1000 }) == asked.map { t in (ms.lastIndex { $0 <= t }) ?? 0 })
+        #expect(numbers(m, ms.map { Double($0) / 1000 }) == Array(ms.indices))
+    }
+
+    @Test func pictureThatComesLate() async throws {
+        let m = try await stage.film("late.mov", times: beat(30, from: 0.5))
+        #expect(numbers(m, [0, 0.4, 0.5, 0.55, 1]) == [0, 0, 0, 1, 15])
+        #expect(abs(m.duration - 1.5) < 0.01)
+    }
+
+    @Test func framesOfAProject() async throws {
+        // A clip on a timeline of another rate, trimmed, slowed down, and cut in two.
+        let m = try await stage.film("c.mp4", times: beat(150, 23.976)), rate = FrameRate(23.976), out = FrameRate(29.97)
+        var a = Clip(id: "a", kind: .video, name: "a", start: 0.5, duration: 1), b = a
+        a.sourceIn = 1; a.speed = 0.5
+        b.id = "b"; b.start = 1.5; b.sourceIn = 1.5; b.speed = 1
+        for k in 15..<75 {
+            let t = out.time(ofFrame: k), c = t < b.start - 1e-9 ? a : b, s = c.sourceTime(at: t - c.start)
+            #expect(numbers(m, [s], c.id) == [Int((s * rate.value + 1e-3).rounded(.down))], "frame \(k)")
+        }
+    }
+
+    @Test func samePictureSameIdentity() async throws {
+        let m = try await stage.film("i.mp4", times: beat(40)), other = MediaPool()
+        let ids = (0..<40).compactMap { pool.frame(m, project: "p", at: Double($0) / 30, viewer: "v", longSide: 0)?.identity }
+        #expect(Set(ids).count == 40)
+        #expect((0..<40).compactMap { other.frame(m, project: "p", at: (Double($0) + 0.6) / 30, viewer: "w", longSide: 5)?.identity } == ids)
+    }
+
+    /// The rules for times, without files.
+    @Test func timesInFiles() {
+        // QuickTime likes 1/600 s, other programs 1/1000: pictures land beside the beat, and still belong to it.
+        for (fps, scale) in [(29.97, 600.0), (59.94, 1000), (60, 1000), (23.976, 1000), (24, 600), (25, 90000)] {
+            let r = FrameRate(fps), t = FrameTable(stamps: (0..<500).map { Int64((r.time(ofFrame: $0) * scale).rounded()) }, scale: scale, starts: [0])
+            #expect(t.steady && t.rate == r.value, "\(fps)")
+            #expect((0..<500).allSatisfy { t.picture(at: r.time(ofFrame: $0)) == $0 && t.picture(at: r.time(ofFrame: $0) - 0.02 / fps) == max(0, $0 - 1) }, "\(fps)")
+        }
+        // Stored 0 3 1 2 6 4 5: shown in order of time.
+        let b = FrameTable(stamps: [0, 3, 1, 2, 6, 4, 5], scale: 30, starts: [0, 4])
+        #expect(b.samples == [0, 2, 3, 1, 5, 6, 4] && b.pictures == [0, 3, 1, 2, 6, 4, 5])
+        // 4 and 5 are shown before the start they are stored after, so they need the one before that.
+        #expect(b.start(for: 4) == 4 && b.start(for: 5) == 0 && b.start(for: 3) == 0 && b.start(for: 4, except: [4]) == 0)
+        // Trimmed without encoding again: what comes before the cut is stored, but not shown.
+        let cut = FrameTable(stamps: (0..<90).map { Int64($0) }, scale: 30, starts: [0, 30, 60], edits: [.init(source: 1.5, length: 1, start: 0)])
+        #expect(cut.count == 30 && cut.samples.first == 45 && cut.picture(at: 0.5) == 15 && abs(cut.end - 1) < 1e-9)
+        // Half speed, and a pause before it.
+        let slow = FrameTable(stamps: (0..<30).map { Int64($0) }, scale: 30, starts: [0], edits: [.init(source: 0, length: 1, start: 0.5, speed: 0.5)])
+        #expect(slow.count == 30 && slow.picture(at: 0) == 0 && slow.picture(at: 0.5 + 10.0 / 15) == 10 && abs(slow.end - 2.5) < 1e-9)
+        #expect(FrameTable(stamps: [], scale: 1, starts: []).count == 0 && FrameTable(stamps: [7], scale: 30, starts: [0]).picture(at: 100) == 0)
+    }
+
+    // MARK: How pictures are meant
+
+    @Test func turnedAndMirrored() async throws {
+        let w = CGFloat(Stage.width), h = CGFloat(Stage.height), engine = RenderEngine(media: pool), strips = Filmstrips(folder: stage.file("thumbs"))
+        let red = [255, 0, 0, 255], green = [0, 255, 0, 255], blue = [0, 0, 255, 255], white = [255, 255, 255, 255]
+        // What is upper left, upper right, lower left, lower right after each transform.
+        let cases: [(CGAffineTransform, Int, Bool, [[Int]])] = [
+            (.identity, 0, false, [red, green, blue, white]),
+            (CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: h, ty: 0), 1, false, [blue, red, white, green]),
+            (CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: w, ty: h), 2, false, [white, blue, green, red]),
+            (CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: w), 3, false, [green, white, red, blue]),
+            (CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: w, ty: 0), 0, true, [green, red, white, blue]),
+            (CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0), 1, true, [red, blue, green, white]),
+        ]
+        let picture = try Stage.corners(Stage.width, Stage.height)
+        for (i, (turn, turns, mirrored, corners)) in cases.enumerated() {
+            let m = try await stage.film("t\(i).mov", times: beat(2, from: 1), format: kCVPixelFormatType_32BGRA, turn: turn, more: Stage.rec709) { b, _ in
+                let c = CGContext(data: CVPixelBufferGetBaseAddress(b), width: Stage.width, height: Stage.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+                c?.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            let f = try #require(pool.frame(m, project: "p", at: 0, viewer: "v", longSide: 0))
+            #expect(f.turns == turns && f.mirrored == mirrored && f.uprightWidth == m.width && m.width == (turns % 2 == 0 ? 320 : 180), "\(i)")
+            let s = try shot(m, engine)
+            #expect([(4, 4), (s.w - 5, 4), (4, s.h - 5), (s.w - 5, s.h - 5)].enumerated().allSatisfy { s.near($1.0, $1.1, corners[$0], 12) }, "\(i)")
+            // Thumbnails too. macOS makes the one at 1 s, but none before the first picture: that one comes from our decoder.
+            for t in [0.0, 1] {
+                strips.request(m, project: "p", at: t, height: 96) {}
+                #expect(try await soon { strips.cached(m, project: "p", at: t, height: 96) != nil }, "\(i)")
+                let small = try #require(strips.cached(m, project: "p", at: t, height: 96)), got = Stage.corners(of: small)
+                #expect(small.height == 96 && zip(got, corners).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 30 } }, "\(i) at \(t): \(got)")
+            }
+        }
+        #expect(try await soon { strips.isIdle })
+    }
+
+    /// What the renderer makes of a file that fills the picture.
+    private func shot(_ m: MediaItem, _ engine: RenderEngine, at t: Double = 0) throws -> Shot {
+        var p = Project(id: "p", name: "P", width: m.width, height: m.height, fps: 30)
+        var c = Clip(id: "c", kind: m.kind == .image ? .image : .video, name: "c", duration: 100)
+        c.media = m.id
+        p.media = [m]
+        p.edit("main") { $0.clips = [c] }
+        let o = try engine.render(p, at: t)
+        #expect(o.problems.isEmpty, "\(o.problems)")
+        return Shot(o.texture)
+    }
+
+    @Test func transparentVideo() async throws {
+        // Left opaque, right half see-through, with colors that aren't multiplied: as other programs export it.
+        let m = try await stage.film("alpha.mov", .proRes4444, times: beat(12), format: kCVPixelFormatType_32BGRA, more: Stage.rec709) { b, i in
+            Stage.draw(i, b)
+            CVBufferSetAttachment(b, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_StraightAlpha, .shouldPropagate)
+            guard let base = CVPixelBufferGetBaseAddress(b) else { return }
+            for y in 30..<Stage.height { for x in 0..<Stage.width { base.storeBytes(of: x < 160 ? 0xFFC86432 : 0x80C86432, toByteOffset: y * CVPixelBufferGetBytesPerRow(b) + x * 4, as: UInt32.self) } }
+        }
+        #expect(m.codec == "ProRes 4444" && numbers(m, (0..<12).map { Double($0) / 30 }) == Array(0..<12))
+        let f = try #require(pool.frame(m, project: "p", at: 0, viewer: "v", longSide: 0)), b = try #require(f.pixels)
+        #expect(f.hasAlpha && CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_64RGBAHalf)
+        let left = Stage.color(b, 80, 100).map { $0 * 255 }, right = Stage.color(b, 240, 100).map { $0 * 255 }
+        #expect(zip(left, [200, 100, 50, 255]).allSatisfy { abs($0 - $1) < 4 }, "\(left)")
+        #expect(zip(right, [100.4, 50.2, 25.1, 128]).allSatisfy { abs($0 - $1) < 3 }, "\(right)")
+    }
+
+    @Test func highDynamicRange() async throws {
+        let colors: [String: Any] = [AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020]]
+        let m = try await stage.film("hlg.mov", .hevc, times: beat(60), format: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, more: colors, compression: [AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String])
+        #expect(m.hdr && m.codec == "HEVC")
+        let order = (0..<60).map { $0 * 23 % 60 }
+        #expect(numbers(m, order.map { Double($0) / 30 }) == order)
+        let f = try #require(pool.frame(m, project: "p", at: 0, viewer: "v", longSide: 0))
+        #expect(f.transfer == .hlg && f.primaries == .bt2020 && f.matrix == .bt2020 && f.tenBit && !f.fullRange && !f.hasAlpha)
+    }
+
+    @Test func colorTags() {
+        func info(_ m: CFString?, _ p: CFString?, _ t: CFString?) -> ColorInfo? {
+            var d: [String: Any] = [:]
+            d[kCVImageBufferYCbCrMatrixKey as String] = m; d[kCVImageBufferColorPrimariesKey as String] = p; d[kCVImageBufferTransferFunctionKey as String] = t
+            return ColorInfo(d)
+        }
+        #expect(info(nil, nil, nil) == nil && ColorInfo.usual(width: 720, height: 576).matrix == .bt601 && ColorInfo.usual(width: 1280, height: 720).matrix == .bt709 && ColorInfo.usual(width: 1080, height: 1920).matrix == .bt709)
+        let pq = info(nil, nil, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ)
+        #expect(pq?.transfer == .pq && pq?.primaries == .bt2020 && pq?.matrix == .bt2020)
+        let phone = info(kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferColorPrimaries_P3_D65, kCVImageBufferTransferFunction_ITU_R_709_2)
+        #expect(phone?.primaries == .p3 && phone?.matrix == .bt709 && phone?.transfer == .sdr)
+        #expect(info(nil, kCVImageBufferColorPrimaries_SMPTE_C, nil)?.matrix == .bt601)
+        let screen = info(kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_sRGB)
+        #expect(screen?.transfer == .srgb && screen?.primaries == .bt709 && screen?.matrix == .bt709 && screen?.transfer.isHDR == false)
+    }
+
+    // MARK: Many at once, and little memory
+
+    @Test func sixLayers() async throws {
+        let codecs: [AVVideoCodecType] = [.h264, .hevc, .proRes422, .h264, .hevc, .jpeg]
+        var items: [MediaItem] = []
+        for (i, c) in codecs.enumerated() {
+            var m = try await stage.film("s\(i).mov", c, times: beat(90), first: i * 1000)
+            m.id = "m\(i)"
+            items.append(m)
+        }
+        // Everybody reads their own file, some forward and some backward, and all the first one too.
+        let pool = pool, files = items
+        nonisolated(unsafe) var wrong = [Int](repeating: 0, count: 6)
+        DispatchQueue.concurrentPerform(iterations: 6) { i in
+            for k in 0..<90 {
+                let n = i % 2 == 0 ? k : 89 - k
+                if Stage.number(pool.frame(files[i], project: "p", at: Double(n) / 30, viewer: "a\(i)", longSide: 0)) != i * 1000 + n { wrong[i] += 1 }
+                if Stage.number(pool.frame(files[0], project: "p", at: Double((k + i * 15) % 90) / 30, viewer: "b\(i)", longSide: 0)) != (k + i * 15) % 90 { wrong[i] += 1 }
+            }
+        }
+        #expect(wrong == [0, 0, 0, 0, 0, 0])
+
+        // The same through the renderer: three by two.
+        var p = Project(id: "p", name: "P", width: 960, height: 360, fps: 30)
+        p.media = items
+        p.edit("main") { comp in
+            comp.clips = items.indices.map { i in
+                var c = Clip(id: "c\(i)", kind: .video, name: "c", lane: i, duration: 3)
+                c.media = "m\(i)"
+                c.props["scale"] = 50
+                c.props["position"] = Prop(.point(Vec2(Double(i % 3 - 1) * 320, i < 3 ? -90 : 90)))
+                return c
+            }
+        }
+        let engine = RenderEngine(media: pool)
+        for k in [0, 1, 2, 40, 41, 12, 11, 89] {
+            let o = try engine.render(p, at: Double(k) / 30), s = Shot(o.texture)
+            #expect(o.problems.isEmpty, "\(o.problems)")
+            for i in 0..<6 {
+                let n = (0..<16).reduce(0) { s.at(i % 3 * 320 + $1 * 20 + 10, i / 3 * 180 + 10)[1] > 127 ? $0 | 1 << $1 : $0 }
+                #expect(n == i * 1000 + k, "layer \(i)")
+            }
+        }
+    }
+
+    @Test func littleMemory() async throws {
+        let m = try await stage.film("big.mov", .proRes422, times: beat(100)), h = try await stage.film("long.mp4", times: beat(100), group: 100), store = FrameStore.shared, usual = store.most
+        // Memory stays short for half a minute unless told otherwise.
+        defer { store.most = usual; store.relieve(1) }
+        forgetPictures()
+        store.most = 2 << 20
+        let all = Array(0..<100), jumps = all.map { $0 * 37 % 100 }
+        for f in [m, h] {
+            #expect(numbers(f, all.map { Double($0) / 30 }) == all)
+            #expect(numbers(f, all.reversed().map { Double($0) / 30 }) == all.reversed())
+            #expect(numbers(f, jumps.map { Double($0) / 30 }) == jumps)
+        }
+        #expect(store.bytes < 4 << 20)
+        // The Mac needs its memory for something else.
+        store.most = usual
+        #expect(numbers(m, all.map { Double($0) / 30 }) == all)
+        store.relieve(0)
+        #expect(store.bytes < 2 << 20)
+        #expect(numbers(m, [2]) == [60])
+        // After a fault of the graphics processor all of them are decoded anew. (What is being decoded just then still arrives.)
+        store.renew()
+        #expect(store.bytes < 1 << 20)
+        #expect(numbers(m, [2, 1]) == [60, 30])
+    }
+
+    /// A decoder that doesn't answer with the video hardware until `works` says so, and always answers without it.
+    private final class Deaf: Decoder, @unchecked Sendable {
+        /// Says that it is out of order, or that this is no picture, instead of nothing.
+        var complains = false, refuses = false
+        var works: () -> Bool = { false }
+        override func feed(_ job: Job) {
+            guard isSafe || works() else { if refuses { arrived(job, nil) } else if complains { failed(job) }; return }
+            var b: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &b)
+            arrived(job, b)
+        }
+    }
+
+    @Test func stuckDecoder() {
+        let t = FrameTable(stamps: (0..<60).map { Int64($0) }, scale: 30, starts: [0, 30]), store = FrameStore.shared
+        defer { store.lock.withLock { store.hardwareRests = 0 } }
+        let f = Footage(table: t, colors: .ours, hasAlpha: false, seed: 1) { Deaf($0, viewer: $1, isSafe: $2) }
+        f.silence = 0.1
+        // Several at once: each gets another decoder, and together they aren't taken for a hopeless case.
+        nonisolated(unsafe) var got = [Bool](repeating: false, count: 5)
+        DispatchQueue.concurrentPerform(iterations: 5) { i in got[i] = f.frame(at: Double(i % 3) / 2, viewer: "v\(i)") != nil }
+        #expect(got == [true, true, true, true, true] && !f.isHopeless)
+        // The next one doesn't try the hardware first.
+        f.silence = 30
+        var took = seconds { #expect(f.frame(at: 0.2, viewer: "w") != nil) }
+        #expect(took < 10)
+        // One that says that it is out of order is replaced too.
+        store.lock.withLock { store.hardwareRests = 0 }
+        let h = Footage(table: t, colors: .ours, hasAlpha: false, seed: 3) { let d = Deaf($0, viewer: $1, isSafe: $2); d.complains = true; return d }
+        h.silence = 30
+        took = seconds { #expect(h.frame(at: 1, viewer: "v") != nil) }
+        #expect(took < 15)
+        // When nothing helps, nobody waits for ever.
+        let g = Footage(table: t, colors: .ours, hasAlpha: false, seed: 2) { f, v, _ in Deaf(f, viewer: v) }
+        g.silence = 0.02
+        took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
+        #expect(took < 5 && !g.isHopeless)
+        took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
+        #expect(took < 0.1)
+    }
+
+    /// On a Mac that is short of memory a decoder can fail at good pictures. It takes two that say so before a film counts as one that macOS can't decode.
+    @Test func secondOpinion() async throws {
+        let t = FrameTable(stamps: (0..<60).map { Int64($0) }, scale: 30, starts: [0, 30])
+        func footage(_ seed: Int, all: Bool) -> Footage { Footage(table: t, colors: .ours, hasAlpha: false, seed: seed) { let d = Deaf($0, viewer: $1, isSafe: $2 && !all); d.refuses = true; return d } }
+        let good = footage(6, all: false), bad = footage(7, all: true)
+        #expect(good.frame(at: 1, viewer: "v", patience: 10) != nil && !good.isHopeless)
+        let took = seconds { #expect(bad.frame(at: 1, viewer: "v", patience: 10) == nil) }
+        #expect(took > 0.4 && took < 5 && bad.isHopeless, "\(took) s")
+        // Of a kind that nobody knows.
+        try await stage.film("odd.mp4", times: beat(20))
+        var d = try Data(contentsOf: stage.file("odd.mp4"))
+        d.replaceSubrange(try #require(d.range(of: Data("avc1".utf8), options: .backwards)), with: Data("DX50".utf8))
+        try d.write(to: stage.file("odd.mp4"))
+        #expect(MediaProbe.needsConversion(stage.file("odd.mp4")))
+    }
+
+    /// After the video hardware was stuck, playback goes back to it as soon as it answers again, and until then nobody notices the attempts.
+    @Test func hardwareComesBack() async throws {
+        let count = 30000, t = FrameTable(stamps: (0..<count).map { Int64($0) }, scale: 30, starts: (0..<count / 30).map { numericCast($0 * 30) }), store = FrameStore.shared
+        defer { store.lock.withLock { store.hardwareRests = 0; store.nextTrial = 0 } }
+        for complains in [false, true] {
+            nonisolated(unsafe) var works = false, made = 0
+            let f = Footage(table: t, colors: .ours, hasAlpha: false, seed: complains ? 5 : 4) {
+                let d = Deaf($0, viewer: $1, isSafe: $2)
+                d.complains = complains
+                d.works = { store.lock.withLock { works } }
+                if !$2 { made += 1 }
+                return d
+            }
+            f.silence = 0.1
+            store.lock.withLock { store.hardwareRests = 0 }
+            /// Plays on until something is the case. Every picture has to come, and the right one.
+            var at = 0, slowest = 0.0
+            func play(until done: () -> Bool) -> Bool {
+                let end = Date(timeIntervalSinceNow: 20)
+                while !store.lock.withLock(done) {
+                    guard at < count - 1, Date() < end else { return false }
+                    var right = false
+                    slowest = max(slowest, seconds { right = f.frame(at: Double(at) / 30, viewer: "v")?.identity == f.identity(at) })
+                    guard right else { Issue.record("picture \(at)"); return false }
+                    at += 1
+                    usleep(1000)
+                }
+                return true
+            }
+            func isSafe() -> Bool? { f.decoders.first?.isSafe }
+            func trySoon() { store.nextTrial = min(store.nextTrial, CACurrentMediaTime() + 0.02) }
+            var went = play { at >= 5 && isSafe() == true }
+            #expect(went)
+            // It is tried, in vain, and playing doesn't wait for that.
+            slowest = 0
+            let before = made
+            went = play { trySoon(); return made >= before + 2 && f.decoders.first?.rival == nil }
+            #expect(went && slowest < 5)
+            #expect(store.lock.withLock { isSafe() } == true)
+            store.lock.withLock { works = true }
+            went = play { trySoon(); return isSafe() == false }
+            #expect(went)
+            #expect(store.lock.withLock { f.decoders.count == 1 && store.hardwareRests == 0 })
+            let there = at
+            went = play { at >= there + 100 }
+            #expect(went)
+        }
+    }
+
+    /// The same with a real file: no picture is lost or mixed up when decoders change.
+    @Test func decodersTakeTurns() async throws {
+        let store = FrameStore.shared, m = try await stage.film("turns.mp4", times: beat(600), group: 100), f = try #require(footage(m))
+        defer { store.lock.withLock { store.hardwareRests = 0; store.nextTrial = 0 } }
+        forgetPictures()
+        store.lock.withLock { store.hardwareRests = .infinity; store.nextTrial = .infinity }
+        #expect(numbers(m, (0..<40).map { Double($0) / 30 }) == Array(0..<40))
+        #expect(store.lock.withLock { f.decoders.map(\.isSafe) } == [true])
+        // It takes over after a few pictures, unless other programs keep the hardware busy: then an attempt lasts seconds instead of
+        // hundredths, and it is right to stay without it.
+        var at = 40, effort = 0.0
+        while at < 600, store.lock.withLock({ store.nextTrial = 0; effort = max(effort, f.decoders.first?.rival?.effort ?? 0); return f.decoders.first?.isSafe }) == true {
+            #expect(numbers(m, [Double(at) / 30]) == [at])
+            at += 1
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(at < 600 || effort > 1, "\(effort) s")
+        #expect(numbers(m, (at..<600).map { Double($0) / 30 }) == Array(at..<600))
+        #expect(numbers(m, (0..<600).reversed().map { Double($0) / 30 }) == Array(0..<600).reversed())
+    }
+
+    @Test func scrubbing() async throws {
+        let m = try await stage.film("scrub.mp4", times: beat(240), group: 240)
+        nonisolated(unsafe) var calls = 0
+        let lock = NSLock()
+        pool.scrubbing = true
+        // As long as nobody listens, nobody would draw the right one later.
+        #expect(numbers(m, [7, 1, 4]) == [210, 30, 120])
+        forgetPictures()
+        #expect(numbers(m, [1]) == [30])
+        pool.arrived = { lock.withLock { calls += 1 } }
+        // Far away in one long group: something is shown at once, and the right one soon.
+        let n = numbers(m, [7.5])[0]
+        #expect(n >= 0)
+        #expect(try await soon { n == 225 || lock.withLock { calls } > 0 })
+        #expect(numbers(m, [7.5]) == [225])
+        for k in 0..<40 { #expect(numbers(m, [Double(k * 67 % 240) / 30])[0] >= 0) }
+        pool.scrubbing = false
+        #expect(numbers(m, [2.5]) == [75])
+    }
+
+    @Test func readyBeforeTheCut() async throws {
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30)
+        for id in ["one", "two", "three"] {
+            var m = try await stage.film("\(id).mp4", times: beat(90))
+            m.id = id
+            p.media.append(m)
+        }
+        var a = Clip(id: "a", kind: .video, name: "a", duration: 1), b = Clip(id: "b", kind: .video, name: "b", start: 1, duration: 1), c = Clip(id: "c", kind: .comp, name: "c", start: 2, duration: 1)
+        a.media = "one"; b.media = "two"; b.sourceIn = 1.5
+        // Its composition is entered in the middle of a clip, which runs backwards.
+        c.comp = p.newID("comp"); c.sourceIn = 0.5
+        var inner = Comp(id: c.comp ?? "", name: "Inner", width: 320, height: 180, fps: 30), d = Clip(id: "d", kind: .video, name: "d", duration: 2)
+        d.media = "three"; d.reversed = true
+        inner.clips = [d]
+        p.comps.append(inner)
+        p.edit("main") { $0.clips = [a, b, c] }
+
+        let store = FrameStore.shared, files = try p.media.map { try #require(footage($0)) }
+        func here(_ file: Int, _ picture: Int) -> Bool { store.lock.withLock { files[file].isHere(picture) } }
+        forgetPictures()
+        pool.prepare(p, comp: "main", at: 0, ahead: 0.5)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(!here(1, 45))
+        pool.prepare(p, comp: "main", at: 0.4)
+        #expect(try await soon { here(1, 45) && here(1, 48) } && !here(2, 44))
+        // What comes before is ready too when it goes backwards. At 1.5 s the picture that ends there shows.
+        pool.prepare(p, comp: "main", at: 1.4)
+        #expect(try await soon { here(2, 44) && here(2, 40) })
+
+        // Backwards, clips are entered at their end.
+        forgetPictures()
+        MediaPool().prepare(p, comp: "main", at: 1.3, ahead: -1)
+        #expect(try await soon { here(0, 29) && here(0, 24) })
+
+        // A transition shows the next clip earlier, from before its own start.
+        p.edit("main") { $0.clips[1].transitionIn = Transition(type: "crossfade", duration: 0.4) }
+        forgetPictures()
+        MediaPool().prepare(p, comp: "main", at: 0.5, ahead: 0.35)
+        #expect(try await soon { here(1, 39) && here(1, 42) })
+
+        // Images are read as large as they will be drawn. This one is cut to fill a square, which is shown at half its size: 750 pixels wide.
+        try Stage.write([try Stage.corners(3000, 2000)], .jpeg, to: stage.file("photo.jpg"))
+        var photo = try stage.item(stage.file("photo.jpg")), e = Clip(id: "e", kind: .image, name: "e", start: 1, duration: 1), f = Clip(id: "f", kind: .comp, name: "f", duration: 2)
+        photo.id = "photo"
+        var q = Project(id: "q", name: "Q", width: 500, height: 500, fps: 30), square = Comp(id: "square", name: "Square", width: 1000, height: 1000, fps: 30)
+        q.media = [photo]
+        e.media = "photo"; e.fit = .fill
+        square.clips = [e]
+        f.comp = "square"
+        q.comps.append(square)
+        q.edit("main") { $0.clips = [f] }
+        forgetPictures()
+        MediaPool().prepare(q, comp: "main", at: 0.5)
+        #expect(try await soon { store.lock.withLock { store.bytes } > 0 })
+        #expect(abs(store.lock.withLock { store.bytes } - 1024 * 683 * 4) < 100_000)
+    }
+
+    // MARK: Files that come and go
+
+    @Test func missingMovedAndReplaced() async throws {
+        var m = try await stage.film("x.mp4", times: beat(20))
+        let url = stage.file("x.mp4"), moved = stage.file("somewhere else.mp4")
+        var gone = m
+        gone.path = stage.file("gone.mp4").path
+        gone.bookmark = nil
+        let took = seconds { for _ in 0..<300 { #expect(pool.frame(gone, project: "p", at: 0, viewer: "v", longSide: 0) == nil) } }
+        #expect(took < 3)
+
+        #expect(numbers(m, [0.5]) == [15])
+        let before = pool.frame(m, project: "p", at: 0.5, viewer: "v", longSide: 0)?.identity
+        // Exported again under the same name, while it is in use.
+        try await stage.film("y.mp4", times: beat(20), first: 500)
+        _ = try FileManager.default.replaceItemAt(url, withItemAt: stage.file("y.mp4"))
+        #expect(try await soon { numbers(m, [0.5]) == [515] })
+        #expect(pool.frame(m, project: "p", at: 0.5, viewer: "v", longSide: 0)?.identity != before)
+
+        // Moved: the bookmark finds it.
+        m = try stage.item(url)
+        try FileManager.default.moveItem(at: url, to: moved)
+        OpenFiles.shared.tidy(-1)
+        #expect(numbers(m, [0.5]) == [515])
+        try FileManager.default.removeItem(at: moved)
+        #expect(try await soon { pool.frame(m, project: "p", at: 0.5, viewer: "v", longSide: 0) == nil })
+    }
+
+    /// Everybody who shows a file hears that it was changed, is gone or is back, also when nobody asks for a picture of it meanwhile.
+    @Test func newsOfFiles() async throws {
+        let m = try await stage.film("n.mp4", times: beat(20)), url = stage.file("n.mp4"), aside = stage.file("aside.mp4"), heard = OSAllocatedUnfairLock(initialState: 0)
+        let ear = NotificationCenter.default.addObserver(forName: MediaPool.changed, object: nil, queue: nil) { _ in heard.withLock { $0 += 1 } }
+        defer { NotificationCenter.default.removeObserver(ear) }
+        func news(_ i: MediaItem, _ change: () throws -> Void) async throws {
+            let before = heard.withLock { $0 }
+            try change()
+            MediaPool.lookAgain([i], project: "p")
+            #expect(try await soon { heard.withLock { $0 } > before })
+        }
+        #expect(numbers(m, [0.5]) == [15])
+        try await stage.film("n2.mp4", times: beat(20), first: 500)
+        try await news(m) { _ = try FileManager.default.replaceItemAt(url, withItemAt: stage.file("n2.mp4")) }
+        #expect(numbers(m, [0.5]) == [515])
+        // (Without the bookmark it would be found where it was moved to.)
+        var plain = m
+        plain.bookmark = nil
+        try await news(plain) { try FileManager.default.moveItem(at: url, to: aside) }
+        #expect(pool.frame(plain, project: "p", at: 0.5, viewer: "v", longSide: 0) == nil)
+        try FileManager.default.moveItem(at: aside, to: url)
+        try await news(m) {}
+        #expect(numbers(m, [0.5]) == [515])
+    }
+
+    @Test func damagedVideo() async throws {
+        let m = try await stage.film("d.mov", .proRes422, times: beat(30)), table = try #require(footage(m)?.file).track
+        // Wipes out the data of three pictures.
+        let c = try #require(table.makeSampleCursorAtFirstSampleInDecodeOrder())
+        var ranges: [AVSampleCursorStorageRange] = []
+        repeat { ranges.append(c.currentSampleStorageRange) } while c.stepInDecodeOrder(byCount: 1) == 1
+        let f = try FileHandle(forUpdating: stage.file("d.mov"))
+        for i in [0, 10, 11] { try f.seek(toOffset: UInt64(ranges[i].offset)); f.write(Data(count: Int(ranges[i].length))) }
+        // Of a fourth one only the middle: there the decoder says that it broke down itself.
+        try f.seek(toOffset: UInt64(ranges[20].offset + ranges[20].length / 2)); f.write(Data(count: Int(ranges[20].length / 4)))
+        try f.close()
+        let d = try stage.item(stage.file("d.mov")), began = CACurrentMediaTime()
+        #expect(numbers(d, [0, 0.3, 10.0 / 30, 11.0 / 30, 0.4, 20.0 / 30, 0.7, 0]) == [1, 9, 9, 9, 12, 19, 21, 1])
+        // Looking through it doesn't end there either.
+        var shown = Array(0..<30)
+        shown[0] = 1; shown[10] = 9; shown[11] = 9; shown[20] = 19
+        #expect(try read(d) == shown)
+        #expect(CACurrentMediaTime() - began < 20)
+    }
+
+    /// The numbers of the pictures that somebody gets who looks through a film.
+    private func read(_ m: MediaItem, from: Double = 0, to: Double = .infinity) throws -> [Int] {
+        var all: [Int] = []
+        try MediaReading.pictures(m, project: "p", width: Stage.width, height: Stage.height, from: from, to: to) { b, _ in all.append(Stage.number(b)); return true }
+        return all
+    }
+
+    /// macOS' reader breaks down now and then, for a moment or for a while. Whoever looks through a film doesn't notice.
+    @Test(arguments: [AVVideoCodecType.h264, .hevc]) func readingGoesOn(_ codec: AVVideoCodecType) async throws {
+        let m = try await stage.film("r.mov", codec, times: beat(50)), url = stage.file("r.mov"), left = OSAllocatedUnfairLock(initialState: 0)
+        #expect(try read(m) == Array(0..<50) && read(m, from: 0.4, to: 1) == Array(12..<30))
+        MediaReading.breaks = { a, t in (a as? AVURLAsset)?.url == url && t > 0.5 && left.withLock { $0 -= 1; return $0 >= 0 } }
+        defer { MediaReading.breaks = nil }
+        for times in [1, 3, 100] {
+            left.withLock { $0 = times }
+            #expect(try read(m) == Array(0..<50), "\(times)")
+            left.withLock { $0 = times }
+            #expect(try read(m, from: 0.4, to: 1) == Array(12..<30), "\(times)")
+        }
+        // One that begins later than its file, and at once.
+        let late = try await stage.film("late.mov", codec, times: (15..<40).map { CMTime(value: $0, timescale: 30) }, first: 100), other = stage.file("late.mov")
+        MediaReading.breaks = { a, t in (a as? AVURLAsset)?.url == other && t > 0.4 && left.withLock { $0 -= 1; return $0 >= 0 } }
+        for times in [0, 1, 100] {
+            left.withLock { $0 = times }
+            // (The black before it may come too.)
+            #expect(try read(late).filter { $0 > 0 } == Array(100..<125), "\(times)")
+        }
+        MediaReading.breaks = { a, t in (a as? AVURLAsset)?.url == url && t > 0.5 && left.withLock { $0 -= 1; return $0 >= 0 } }
+        // Who has seen enough stops it.
+        var n = 0
+        left.withLock { $0 = 100 }
+        try MediaReading.pictures(m, project: "p", width: 64, height: 36) { b, _ in n += 1; return CVPixelBufferGetWidth(b) == 64 && n < 20 }
+        #expect(n == 20)
+    }
+
+    /// While a large model holds the Mac's memory, its readers can wait without end. Nobody waits with them, and nobody takes a slow one for that.
+    @Test func readersThatNeverAnswer() async throws {
+        let m = try await stage.film("s.mov", times: beat(50)), url = stage.file("s.mov"), usual = (MediaReading.silence, MediaReading.trial), asked = OSAllocatedUnfairLock(initialState: 0)
+        @Sendable func isMine(_ a: AVAsset) -> Bool { (a as? AVURLAsset)?.url == url }
+        defer { MediaReading.stalls = nil; (MediaReading.silence, MediaReading.trial) = usual; MediaReading.isStuck = false }
+        MediaReading.isStuck = false
+        (MediaReading.silence, MediaReading.trial) = (0.4, 3)
+        // It takes long, but others come at once: then this one is only far away.
+        let late = CACurrentMediaTime() + 1.5
+        MediaReading.stalls = { a, isTrial in isMine(a) && !isTrial && CACurrentMediaTime() < late }
+        #expect(try read(m) == Array(0..<50))
+        #expect(CACurrentMediaTime() >= late && !MediaReading.isStuck)
+        // Nothing comes at all.
+        MediaReading.stalls = { a, _ in guard isMine(a) else { return false }; asked.withLock { $0 += 1 }; return true }
+        var got: [Int] = [], took = try seconds { got = try read(m) }
+        #expect(got == Array(0..<50) && took < 15 && MediaReading.isStuck && asked.withLock { $0 } > 0)
+        // The next ones know.
+        asked.withLock { $0 = 0 }
+        took = try seconds { got = try read(m, from: 0.4, to: 1) }
+        #expect(got == Array(12..<30) && took < 10 && asked.withLock { $0 } == 0)
+        // So do single pictures.
+        for known in [false, true] {
+            MediaReading.isStuck = known
+            let stills = MediaReading.Stills(try MediaReading.open(m, project: "p"), m, project: "p", size: 160)
+            took = seconds { #expect(stills.at(0.5)?.width == 160) }
+            #expect(took < 15 && MediaReading.isStuck)
+        }
+        // When there is no way at all, it is said what may help.
+        MediaReading.isStuck = false
+        let a = try MediaReading.open(m, project: "p"), t = try #require(MediaReading.tracks(a, .video).first)
+        #expect { try MediaReading.frames(a, t, nil, from: 0, to: .infinity, film: { nil }, broken: { MediaReading.broken(m, $0) }) { _, _ in true } } throws: {
+            let said = ($0 as? CommandError)?.message ?? ""
+            return said.contains("macOS gives no pictures at the moment") && said.contains("memory")
+        }
+    }
+
+    /// Following and steadying ask for pictures by their number, from anywhere on. (Before a new group in HEVC some are made from the group before; macOS'
+    /// reader leaves those out when it begins with them.)
+    @Test func picturesByNumber() async throws {
+        let half = (15..<55).map { CMTime(value: $0, timescale: 30) }, slow = (0..<40).map { CMTime(value: $0, timescale: 5) }
+        for (name, codec, times) in [("a.mov", AVVideoCodecType.hevc, beat(40)), ("b.mov", .h264, beat(40)), ("c.mov", .h264, half), ("d.mov", .hevc, slow), ("e.mov", .proRes422, slow)] {
+            let m = try await stage.film(name, codec, times: times, group: 10, first: 100), film = try #require(footage(m)), file = try #require(film.file)
+            for a in 0..<40 {
+                let wanted = a..<min(40, a + 4)
+                var got: [Int] = [], seen: [Int] = []
+                try MediaReading.pictures(of: film, file, wanted, broken: { CommandError("\(String(describing: $0))") }) { b, n in got.append(n); seen.append(Stage.number(b) - 100); return true }
+                #expect(got == Array(wanted) && seen == got, "\(name) from \(a): \(got), \(seen)")
+            }
+        }
+    }
+
+    // MARK: Images
+
+    @Test func orientations() throws {
+        let engine = RenderEngine(media: pool), r = [255, 0, 0, 255], g = [0, 255, 0, 255], b = [0, 0, 255, 255], w = [255, 255, 255, 255]
+        let upright: [[[Int]]] = [[r, g, b, w], [g, r, w, b], [w, b, g, r], [b, w, r, g], [r, b, g, w], [b, r, w, g], [w, g, b, r], [g, w, r, b]]
+        let picture = try Stage.corners(96, 64)
+        for type in [UTType.jpeg, .heic, .tiff] {
+            for (i, corners) in upright.enumerated() {
+                let url = stage.file("\(i).\(type.preferredFilenameExtension ?? "x")")
+                try Stage.write([picture], type, to: url, [[kCGImagePropertyOrientation: i + 1, kCGImageDestinationLossyCompressionQuality: 1]])
+                let m = try stage.item(url), s = try shot(m, engine)
+                #expect(m.kind == .image && m.width == (i < 4 ? 96 : 64) && m.height == (i < 4 ? 64 : 96), "\(type) \(i + 1)")
+                #expect([(6, 6), (s.w - 7, 6), (6, s.h - 7), (s.w - 7, s.h - 7)].enumerated().allSatisfy { s.near($1.0, $1.1, corners[$0], 14) }, "\(type) \(i + 1)")
+            }
+        }
+    }
+
+    @Test func colorsOfImages() throws {
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB)), p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+        for (space, bits) in [(sRGB, 8), (p3, 8), (sRGB, 16), (RenderEngine.colorSpace, 8)] {
+            let info = CGImageAlphaInfo.premultipliedLast.rawValue | (bits == 16 ? CGBitmapInfo.byteOrder16Little.rawValue : 0)
+            let c = try #require(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: bits, bytesPerRow: 0, space: space, bitmapInfo: info))
+            let solid = try #require(CGColor(colorSpace: space, components: [0.8, 0.4, 0.2, 1])), clear = try #require(CGColor(colorSpace: space, components: [0.8, 0.4, 0.2, 0.5]))
+            c.setFillColor(solid); c.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
+            c.setFillColor(clear); c.fill(CGRect(x: 20, y: 0, width: 20, height: 20))
+            let url = stage.file("c.png")
+            try Stage.write([try #require(c.makeImage())], .png, to: url)
+            OpenFiles.shared.tidy(-1)
+            let f = try #require(pool.frame(try stage.item(url), project: "p", at: 0, viewer: "v", longSide: 40)), b = try #require(f.pixels)
+            #expect(f.hasAlpha && f.width == 40 && f.height == 20)
+            let want = try #require(solid.converted(to: RenderEngine.colorSpace, intent: .relativeColorimetric, options: nil)?.components).map { Double($0) }
+            #expect(CVPixelBufferGetPixelFormatType(b) == (bits == 16 ? kCVPixelFormatType_64RGBAHalf : kCVPixelFormatType_32BGRA))
+            for (x, a) in [(10, 1.0), (30, 0.5)] {
+                let got = Stage.color(b, x, 10), right: [Double] = want.prefix(3).map { $0 * a } + [a]
+                #expect(got.count == 4 && zip(got, right).allSatisfy { abs($0 - $1) < 0.012 }, "\(space) \(bits) \(got) \(right)")
+            }
+        }
+    }
+
+    @Test func sizesOfImages() throws {
+        let url = stage.file("large.jpg")
+        try Stage.write([try Stage.corners(3000, 1500)], .jpeg, to: url)
+        let m = try stage.item(url)
+        func size(_ want: Int) -> Int { pool.frame(m, project: "p", at: 0, viewer: "v", longSide: want)?.width ?? 0 }
+        // About as large as needed, in steps; a larger one replaces a smaller one and does for all.
+        #expect(size(300) == 512)
+        #expect(size(600) == 1024)
+        let id = pool.frame(m, project: "p", at: 0, viewer: "v", longSide: 1000)?.identity
+        #expect(size(300) == 1024 && pool.frame(m, project: "p", at: 7, viewer: "w", longSide: 20)?.identity == id)
+        #expect(size(2049) == 3000 && size(9000) == 3000)
+        #expect(m.width == 3000 && m.height == 1500 && m.duration == 0 && m.codec == "JPEG")
+        // Very small ones, and gray.
+        let gray = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage())
+        try Stage.write([gray], .png, to: stage.file("dot.png"))
+        #expect(pool.frame(try stage.item(stage.file("dot.png")), project: "p", at: 0, viewer: "v", longSide: 500)?.width == 1)
+    }
+
+    @Test func animatedImages() throws {
+        let images = try (0..<40).map { i -> CGImage in
+            var b: CVPixelBuffer?
+            CVPixelBufferCreate(nil, Stage.width, Stage.height, kCVPixelFormatType_32BGRA, nil, &b)
+            let buffer = try #require(b)
+            CVPixelBufferLockBaseAddress(buffer, [])
+            defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+            Stage.draw(i, buffer)
+            let c = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: Stage.width, height: Stage.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            return try #require(c?.makeImage())
+        }
+        // 0.05 and 0.1 seconds by turns.
+        try Stage.write(images, .gif, to: stage.file("a.gif"), [0.05, 0.1].map { [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: $0]] })
+        try Stage.write(images, .png, to: stage.file("a.png"), [[kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: 0.05]]])
+        let gif = try stage.item(stage.file("a.gif")), png = try stage.item(stage.file("a.png"))
+        #expect(gif.kind == .video && abs(gif.duration - 3) < 1e-6 && gif.codec == "GIF" && png.kind == .video && abs(png.duration - 2) < 1e-6 && png.fps == 20)
+        let starts = (0..<40).map { Double($0 / 2) * 0.15 + Double($0 % 2) * 0.05 }
+        #expect(numbers(gif, starts) == Array(0..<40))
+        forgetPictures()
+        #expect(numbers(gif, starts.reversed().map { $0 + 0.04 }) == (0..<40).reversed())
+        #expect(numbers(png, (0..<40).map { Double($0 * 17 % 40) / 20 }) == (0..<40).map { $0 * 17 % 40 })
+        #expect(numbers(gif, [99]) == [39])
+    }
+
+    // MARK: Finding out what a file is
+
+    /// Settings from real files: two camcorder-like ones, one with its own tables, and three that aren't interlaced.
+    @Test func h264SaysWhetherItIsInterlaced() {
+        func says(_ hex: String) -> Bool { Interlaced.h264(stride(from: 0, to: hex.count, by: 2).map { i in UInt8(hex.dropFirst(i).prefix(2), radix: 16)! }) }
+        #expect(says("67640029acd94078044fde0220000003002000000643e2c5b2c0"))
+        #expect(says("67640028ace8078044fde02dc0808190000003001000000303c1f162ea"))
+        for progressive in ["67640028acb403c0113f2e02dc0808190000030001000003003c0f1832a0", "6742c028d900780227e5c05b81010320000003002000000781e30649",
+                            "677a0028b6cd940780227e27016e04040c80000003008000001e078c18cb", "67", ""] { #expect(!says(progressive), "\(progressive)") }
+    }
+
+    @Test func whatAFileIs() async throws {
+        let m = try await stage.film("My clip.v2.mp4", times: beat(45, 29.97), sound: true)
+        #expect(m.name == "My clip.v2" && m.path == stage.file("My clip.v2.mp4").path && m.kind == .video && m.hasAudio && m.fps == 29.97 && abs(m.duration - 1.5015) < 0.03 && m.bookmark != nil && m.bytes ?? 0 > 1000)
+        let sound = stage.file("s.wav")
+        try autoreleasepool {
+            let f = try AVAudioFile(forWriting: sound, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16]), b = try #require(AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 44100))
+            b.frameLength = 44100
+            try f.write(from: b)
+        }
+        let s = try stage.item(sound)
+        #expect(s.kind == .audio && s.hasAudio && abs(s.duration - 1) < 1e-3 && s.width == 0 && s.codec == "uncompressed sound")
+        #expect(pool.frame(s, project: "p", at: 0, viewer: "v", longSide: 0) == nil)
+
+        // A copy is known without being opened: that could take seconds. If it is of another size after all, it is looked at.
+        try FileManager.default.createDirectory(at: stage.file("copies"), withIntermediateDirectories: true)
+        for (old, other, u) in [(m, s, stage.file("copies/Copy.v3.mp4")), (s, m, stage.file("copies/sound 2.wav"))] {
+            try FileManager.default.copyItem(atPath: old.path, toPath: u.path)
+            var seen = try MediaProbe.inspect(u), told = try MediaProbe.copy(u, of: old), odd = old
+            #expect(seen.bookmark != nil && told.bookmark != nil)
+            (seen.bookmark, told.bookmark, odd.duration) = (nil, nil, 99)
+            #expect(told == seen && told.id.isEmpty && told.name == u.deletingPathExtension().lastPathComponent)
+            #expect(try MediaProbe.copy(u, of: odd).duration == 99)
+            #expect(try MediaProbe.copy(u, of: other).kind == old.kind)
+        }
+
+        func problem(_ url: URL) -> String { do { _ = try MediaProbe.inspect(url); return "" } catch { return "\(error)" } }
+        #expect(problem(stage.file("nothing.mp4")).contains("There is no file at"))
+        #expect(problem(stage.folder).contains("is a folder"))
+        try Data().write(to: stage.file("empty.mov"))
+        #expect(problem(stage.file("empty.mov")).contains("is empty"))
+        try Data("Dear diary".utf8).write(to: stage.file("diary.txt"))
+        #expect(problem(stage.file("diary.txt")).contains("is not a video, picture or sound"))
+        try Data("Dear diary".utf8).write(to: stage.file("diary.mp4"))
+        #expect(problem(stage.file("diary.mp4")).contains("is a text file, although its name ends in .mp4"))
+        try Data("<!DOCTYPE html>\n<html><body>Not found</body></html>".utf8).write(to: stage.file("page.mov"))
+        #expect(problem(stage.file("page.mov")).contains("is a web page"))
+        try Data([0, 1, 2, 3] + [UInt8](repeating: 9, count: 400)).write(to: stage.file("noise.mp4"))
+        #expect(problem(stage.file("noise.mp4")).contains("damaged, incomplete, or not really a .mp4"))
+        // The start of an MKV file.
+        try Data([0x1A, 0x45, 0xDF, 0xA3] + [UInt8](repeating: 0, count: 60)).write(to: stage.file("it's.mkv"))
+        let mkv = problem(stage.file("it's.mkv"))
+        #expect(mkv.contains("an MKV (Matroska) file, which macOS can't open. Convert it first, for example: ffmpeg -i '") && mkv.contains("it'\\''s.mp4'"))
+        #expect(MediaProbe.needsConversion(stage.file("it's.mkv")) && !MediaProbe.needsConversion(stage.file("diary.mp4")) && !MediaProbe.needsConversion(sound))
+        // The pictures for a podcast's chapters are in a track that is switched off: it is sound. Without sound, they are what there is.
+        try await stage.film("silent.mp4", times: beat(30))
+        for (name, kind) in [("My clip.v2", MediaKind.audio), ("silent", .video)] {
+            var d = try Data(contentsOf: stage.file("\(name).mp4"))
+            let video = try #require(d.range(of: Data("vide".utf8), options: .backwards))
+            let track = try #require(d.range(of: Data("tkhd".utf8), options: .backwards, in: 0..<video.lowerBound))
+            d[track.upperBound + 3] &= 0xFE
+            try d.write(to: stage.file("off.mp4"))
+            #expect(try stage.item(stage.file("off.mp4")).kind == kind)
+        }
+        chmod(sound.path, 0)
+        if getuid() != 0 { #expect(problem(sound).contains("may not read “s.wav”")) }
+        #expect(MediaProbe.extensions.isSuperset(of: ["mov", "mp4", "m4v", "jpg", "png", "heic", "gif", "wav", "mp3"]) && !MediaProbe.extensions.contains("mkv"))
+    }
+
+    /// Names end wrongly, films carry a mark macOS doesn't know, downloads break off.
+    @Test func filesForWhatTheyAre() async throws {
+        let film = try await stage.film("film.mp4", times: beat(60), sound: true), data = try Data(contentsOf: stage.file("film.mp4"))
+        for name in ["noending", "film.avi", "film.mp3", "film.jpg", "film.mpg"] {
+            try data.write(to: stage.file(name))
+            let m = try stage.item(stage.file(name))
+            #expect(m.kind == .video && m.hasAudio && m.duration == film.duration && numbers(m, [0, 1, 59 / 30.0]) == [0, 30, 59], "\(name)")
+            #expect(MediaProbe.flaw(m, project: "p") == nil)
+        }
+        // HEVC as ffmpeg and many sites write it: 'hev1'.
+        try await stage.film("hevc.mp4", .hevc, times: beat(60))
+        var d = try Data(contentsOf: stage.file("hevc.mp4"))
+        let mark = try #require(d.range(of: Data("hvc1".utf8), options: .backwards))
+        d.replaceSubrange(mark, with: Data("hev1".utf8))
+        try d.write(to: stage.file("hev1.mp4"))
+        let odd = try stage.item(stage.file("hev1.mp4"))
+        #expect(odd.width == Stage.width && odd.fps == 30 && numbers(odd, (0..<60).map { Double($0) / 30 }) == Array(0..<60))
+        // Half a download: what is there can be used.
+        try await stage.film("whole.mp4", times: beat(60), group: 10, streams: true)
+        let whole = try Data(contentsOf: stage.file("whole.mp4"))
+        try whole.prefix(whole.count * 7 / 10).write(to: stage.file("half.mp4"))
+        let half = try stage.item(stage.file("half.mp4")), last = Int((half.duration * 30).rounded()) - 1
+        #expect((10..<55).contains(last) && numbers(half, [0, Double(last) / 30]) == [0, last], "\(half.duration)")
+        #expect(MediaProbe.flaw(half, project: "p")?.contains("is cut off: only its first") ?? false)
+    }
+
+    @Test func halfPicturesAndDrawings() throws {
+        let picture = try Stage.corners(600, 400)
+        for (name, type) in [("a.jpg", UTType.jpeg), ("b.png", .png), ("c.heic", .heic)] {
+            try Stage.write([picture], type, to: stage.file(name))
+            #expect(MediaProbe.flaw(try stage.item(stage.file(name)), project: "p") == nil)
+            try Data(contentsOf: stage.file(name)).dropLast(40).write(to: stage.file("half " + name))
+            guard let m = try? stage.item(stage.file("half " + name)) else { continue }
+            #expect(MediaProbe.flaw(m, project: "p")?.contains("a part of the picture is missing") ?? false, "\(name)")
+        }
+        // Drawings are as sharp as a large screen shows them, whatever size they say they have. What isn't drawn is transparent.
+        try Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"#00f\"/></svg>".utf8).write(to: stage.file("logo.svg"))
+        var box = CGRect(x: 0, y: 0, width: 100, height: 200)
+        let pdf = try #require(CGContext(stage.file("page.pdf") as CFURL, mediaBox: &box, nil))
+        pdf.beginPDFPage(nil); pdf.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); pdf.fill(CGRect(x: 0, y: 100, width: 100, height: 100)); pdf.endPDFPage(); pdf.closePDF()
+        for (name, w, h, codec, at) in [("logo.svg", 3840, 1920, "SVG", (100, 960)), ("page.pdf", 1920, 3840, "PDF", (960, 100))] {
+            let m = try stage.item(stage.file(name)), f = try #require(pool.frame(m, project: "p", at: 0, viewer: "v", longSide: 3840))
+            #expect(m.kind == .image && m.width == w && m.height == h && m.codec == codec && f.width == w && f.height == h, "\(name)")
+            let b = try #require(f.pixels), there = Stage.color(b, at.0, at.1), not = Stage.color(b, w - 100, h - 100)
+            #expect(there[3] > 0.99 && not[3] < 0.01, "\(name) \(there) \(not)")
+        }
+    }
+
+    @Test func filesInFolders() throws {
+        let fm = FileManager.default
+        // (A camera's small pictures and copies aren't meant.)
+        for d in ["b/deep/er", ".hidden", "Trip.photoslibrary", "M4ROOT/THMBNL", "M4ROOT/SUB"] { try fm.createDirectory(at: stage.file(d), withIntermediateDirectories: true) }
+        for f in ["clip10.mp4", "clip9.MP4", "Clip 1.mov", "notes.txt", ".secret.mp4", "b/z.wav", "b/deep/er/x.heic", ".hidden/x.mp4", "Trip.photoslibrary/x.jpg", "old.mkv", "M4ROOT/THMBNL/C1T01.JPG", "M4ROOT/SUB/C1S03.MP4", "M4ROOT/C1.MP4"] { try Data([1]).write(to: stage.file(f)) }
+        try Data("let a = 1".utf8).write(to: stage.file("code.ts"))
+        try Data([0x47, 0x40]).write(to: stage.file("real.ts"))
+        let names = { (urls: [URL]) in urls.map { $0.path.replacingOccurrences(of: stage.folder.path + "/", with: "") } }
+        #expect(names(MediaProbe.expand([stage.folder])) == ["b/deep/er/x.heic", "b/z.wav", "Clip 1.mov", "clip9.MP4", "clip10.mp4", "M4ROOT/C1.MP4", "old.mkv", "real.ts"])
+        // Files are taken as they are, and nothing comes twice.
+        #expect(names(MediaProbe.expand([stage.file("notes.txt"), stage.file("clip10.mp4"), stage.folder], depth: 0)) == ["notes.txt", "clip10.mp4", "Clip 1.mov", "clip9.MP4", "old.mkv", "real.ts"])
+    }
+
+    /// The film "in.mp4" as a file that macOS can't open.
+    private func foreign() throws -> URL {
+        let mkv = stage.file("in.mkv"), p = Process()
+        p.executableURL = MediaProbe.converter
+        p.arguments = ["-v", "error", "-nostdin", "-i", stage.file("in.mp4").path, "-c:v", "mpeg4", "-q:v", "2", "-c:a", "copy", mkv.path]
+        try p.run()
+        p.waitUntilExit()
+        #expect(MediaProbe.needsConversion(mkv))
+        return mkv
+    }
+
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversion() async throws {
+        try await stage.film("in.mp4", times: beat(60), sound: true)
+        let mkv = try foreign()
+        try FileManager.default.createDirectory(at: stage.file("out"), withIntermediateDirectories: true)
+        var steps: [Double] = []
+        let out = try MediaProbe.convert(mkv, to: stage.file("out")) { steps.append($0); return true }
+        #expect(out == stage.file("out/in.mp4") && steps.first == 0 && steps.last == 1 && steps == steps.sorted())
+        let m = try stage.item(out)
+        #expect(m.hasAudio && numbers(m, (0..<60).map { Double($0) / 30 }) == Array(0..<60))
+        #expect(throws: CommandError.self) { try MediaProbe.convert(mkv, to: out) }
+        #expect(throws: CommandError.self) { try MediaProbe.convert(mkv, to: stage.file("no.mp4")) { _ in false } }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: stage.folder.path).sorted() == ["in.mkv", "in.mp4", "out"])
+    }
+
+    /// The video hardware takes only so many at a time. When ffmpeg may choose, some copies get the head of one kind of encoder and the pictures of another.
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversionsAtOnce() async throws {
+        try await stage.film("in.mp4", times: beat(20))
+        let mkv = try foreign(), copies = (0..<12).map { stage.file("\($0).mp4") }, problems = OSAllocatedUnfairLock(initialState: [String]())
+        DispatchQueue.concurrentPerform(iterations: copies.count) { i in
+            do { _ = try MediaProbe.inspect(try MediaProbe.convert(mkv, to: copies[i])) } catch { problems.withLock { $0.append("\(i): \(error)") } }
+        }
+        #expect(problems.withLock { $0 } == [])
+    }
+
+    // MARK: Thumbnails
+
+    /// The number in a small picture.
+    private func number(_ i: CGImage?) -> Int {
+        guard let i, let c = CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8, bytesPerRow: 320, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return -1 }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: 320, height: 180))
+        guard let d = c.data else { return -1 }
+        return (0..<16).reduce(0) { d.load(fromByteOffset: 10 * 320 + $1 * 20 + 10, as: UInt8.self) > 127 ? $0 | 1 << $1 : $0 }
+    }
+
+    @MainActor private final class Counter { var calls = 0; var turns: Set<Int> = []; func hit() { calls += 1; turns.insert(Int(CACurrentMediaTime() * 1000)) } }
+
+    @Test func thumbnails() async throws {
+        let m = try await stage.film("t.mp4", times: beat(300), group: 30), folder = stage.file("thumbs"), strips = Filmstrips(folder: folder), seen = await Counter()
+        #expect(strips.cached(m, project: "p", at: 1, height: 60) == nil)
+        let times = (0..<40).map { Double($0) * 0.25 }, start = CACurrentMediaTime()
+        // Everything twice, as two parts of the window can want the same.
+        for t in times + times { strips.request(m, project: "p", at: t, height: 90) { seen.hit() } }
+        #expect(CACurrentMediaTime() - start < 0.25)
+        let isThere = { (k: Int) -> Bool in
+            guard let i = strips.cached(m, project: "p", at: times[k], height: 90), i.height == 96 else { return false }
+            return abs(number(i) - k * 30 / 4) <= 5
+        }
+        #expect(try await soon { (0..<40).allSatisfy(isThere) })
+        try await Task.sleep(nanoseconds: 120_000_000)
+        let took = CACurrentMediaTime() - start, turns = await seen.turns.count, calls = await seen.calls
+        let most = took * 20 + 2
+        #expect(calls >= 40 && Double(turns) <= most, "\(calls) calls in \(turns) turns, \(took) s")
+        // What is close does while the right one isn't there, and for other heights too.
+        #expect(strips.cached(m, project: "p", at: 3.05, height: 90) != nil && strips.cached(m, project: "p", at: 3, height: 300)?.height == 96)
+        // Asking for what is there does nothing.
+        await MainActor.run { seen.calls = 0 }
+        for t in times { strips.request(m, project: "p", at: t, height: 90) { seen.hit() } }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        #expect(await seen.calls == 0)
+
+        // On disk they stay for the next time.
+        func files() -> [URL] { (FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []).filter { $0.pathExtension == "jpg" } }
+        #expect(files().count == 40)
+        try Stage.write([try Stage.corners(64, 36)], .jpeg, to: files()[0])
+        let again = Filmstrips(folder: folder)
+        for t in times { again.request(m, project: "p", at: t, height: 90) {} }
+        #expect(try await soon { times.contains { again.cached(m, project: "p", at: $0, height: 90)?.height == 36 } })
+        #expect(files().count == 40)
+        // There is a limit, and the oldest go.
+        let small = Filmstrips(folder: folder, memoryLimit: 200_000, diskLimit: 60_000)
+        for t in times { small.request(m, project: "p", at: t, height: 160) {} }
+        let total = { () -> Int in
+            let sizes = files().map { u -> Int in ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int) ?? 0 }
+            return sizes.reduce(0, +)
+        }
+        #expect(try await soon { [strips, again, small].allSatisfy(\.isIdle) })
+        #expect(number(small.cached(m, project: "p", at: 0, height: 160)) < 8 && total() <= 60_000)
+    }
+
+    @Test func hundredsOfThumbnails() async throws {
+        // Long, with few pictures: many places to ask for. The newest come first, and the oldest of hundreds are dropped.
+        let m = try await stage.film("long.mp4", times: (0..<200).map { CMTime(value: Int64($0) * 2, timescale: 1) }, group: 10), strips = Filmstrips(folder: stage.file("thumbs"))
+        let photos = try (0..<20).map { i -> MediaItem in
+            try Stage.write([try Stage.corners(64, 36)], .png, to: stage.file("\(i).png"))
+            return try stage.item(stage.file("\(i).png"))
+        }
+        let whole = await Counter(), moments = await Counter()
+        for p in photos { strips.request(p, project: "p", at: 0, height: 90) { whole.hit() } }
+        strips.request(m, project: "p", at: Filmstrips.poster, height: 90) { whole.hit() }
+        for i in 0..<900 { strips.request(m, project: "p", at: Double(i % 400), height: [40, 90, 150][i / 400]) { moments.hit() } }
+        // But whoever asked for the one picture of a file gets it.
+        #expect(try await soon { photos.allSatisfy { strips.cached($0, project: "p", at: 0, height: 90) != nil } && strips.cached(m, project: "p", at: Filmstrips.poster, height: 90) != nil })
+        // Until nothing more comes for a second: a busy computer pauses in between.
+        var (one, many, quiet) = (0, 0, 0)
+        while quiet < 5 {
+            let before = many
+            try await Task.sleep(nanoseconds: 200_000_000)
+            (one, many) = await (whole.calls, moments.calls)
+            quiet = many == before ? quiet + 1 : 0
+        }
+        #expect(one == 21 && many >= 300 && many < 600, "\(one) \(many)")
+        #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))
+        #expect(try await soon { strips.isIdle })
+    }
+
+    @Test func filesThatDontAnswer() async throws {
+        // Opening a pipe waits until somebody writes to it: like files on a server that is gone. Only those who want such a file wait.
+        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov", "d.mov"].map { stage.file($0) }
+        strips.patience = 0.1
+        for (i, p) in pipes.enumerated() {
+            #expect(mkfifo(p.path, 0o600) == 0)
+            let gone = MediaItem(id: "x", name: "x", kind: .video, path: p.path)
+            if i > 0 { strips.request(gone, project: "p", at: 0, height: 90) {} } else { DispatchQueue.global().async { _ = MediaPool().frame(gone, project: "p", at: 0, viewer: "v", longSide: 0) } }
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        strips.request(m, project: "p", at: 0, height: 90) {}
+        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil } && numbers(m, [0.5]) == [15])
+        for p in pipes {
+            var came = false
+            #expect(try await soon(10) {
+                // Works while somebody waits at the other end, and lets him go on. Again and again: he misses it when he is only just lying down.
+                let f = open(p.path, O_WRONLY | O_NONBLOCK)
+                if f >= 0 { came = true; close(f) }
+                return f < 0 && came
+            })
+            unlink(p.path)
+        }
+        // Things go on as usual after that, and nobody stays behind.
+        strips.request(m, project: "p", at: 0.75, height: 90) {}
+        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) && strips.isIdle })
+    }
+
+    @Test func posters() async throws {
+        // Black for two seconds, then something to see.
+        let m = try await stage.film("fade.mp4", times: beat(180)) { b, i in
+            Stage.draw(i, b)
+            if i < 60, let y = CVPixelBufferGetBaseAddressOfPlane(b, 0) { memset(y, 16, CVPixelBufferGetBytesPerRowOfPlane(b, 0) * Stage.height) }
+        }
+        let strips = Filmstrips(folder: stage.file("thumbs"))
+        #expect(number(try #require(strips.poster(m, project: "p"))) > 60)
+        #expect(strips.cached(m, project: "p", at: Filmstrips.poster, height: 360) != nil)
+        try Stage.write([try Stage.corners(600, 300)], .png, to: stage.file("p.png"))
+        let i = try #require(strips.poster(try stage.item(stage.file("p.png")), project: "p", height: 100))
+        #expect(i.width == 320 && i.height == 160)
+        var gone = m
+        gone.path = "/nowhere/x.mp4"
+        gone.bookmark = nil
+        #expect(strips.poster(gone, project: "p") == nil)
+    }
+}

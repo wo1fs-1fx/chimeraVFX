@@ -1,49 +1,50 @@
-# chimeraVFX for agents
+# chimeraEDIT for agents
 
-<!-- Made by "chimeravfx docs" from Sources/VFXAgent (Guide.swift and the table of commands). Change it there. -->
+<!-- Made by "chimeraedit docs" from Sources/EditAgent (Guide.swift and the table of commands). Change it there. -->
 
-chimeraVFX is a video editor for the Mac: a magnetic timeline, keyframes with easing, effects, titles, music. Agents
-edit in it with the `chimeravfx` command, over MCP, or over a local HTTP API. All three run the same commands on the
+chimeraEDIT is a video editor for the Mac: a magnetic timeline, keyframes with easing, effects, titles, music. Agents
+edit in it with the `chimeraedit` command, over MCP, or over a local HTTP API. All three run the same commands on the
 same projects. With the app open, every change shows up there at once, and the person can undo it like one of their
-own; without the app the commands work on the project files. Nothing leaves the Mac.
+own; without the app the commands work on the project files. Nothing leaves the Mac. Until version 0.2 it was called
+chimeraVFX: the `chimeravfx` command, `CHIMERAVFX_…` variables and the old folder go on working where they were in use.
 
 Working on tool calls, here or in another app? `docs/TOOL-CALLS.md` in the repository says what small models really send,
 how it is read here, and how to test that, with a model and without one.
 
 ## Connect
 
-**Command line.** The tool is inside the app, and `scripts/install.sh` links it to `~/.local/bin/chimeravfx`:
+**Command line.** The tool is inside the app, and `scripts/install.sh` links it to `~/.local/bin/chimeraedit`:
 
 ```bash
-/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx --help
+/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit --help
 ```
 
 ```bash
-chimeravfx guide                       # how to make good videos: the text below
-chimeravfx ops                         # all commands; "chimeravfx help add_clip" tells all about one
-chimeravfx create_project "Trip to Rome" format=vertical
-chimeravfx add_clip trip-to-rome '<path of a video>' in=2 duration=4
-chimeravfx add_text trip-to-rome "Rome" at=0.5 duration=3 motion="Rise, Fade Out"
-chimeravfx set trip-to-rome c2 scale=110 opacity=80%        # the ids of clips are in the answers and in read_project
-chimeravfx render_frame trip-to-rome at=1 --picture frame.jpg
-chimeravfx apply edit.json trip-to-rome      # a list of commands as one step; "-" reads standard input
-chimeravfx export_video trip-to-rome file=rome.mp4
+chimeraedit guide                       # how to make good videos: the text below
+chimeraedit ops                         # all commands; "chimeraedit help add_clip" tells all about one
+chimeraedit create_project "Trip to Rome" format=vertical
+chimeraedit add_clip trip-to-rome '<path of a video>' in=2 duration=4
+chimeraedit add_text trip-to-rome "Rome" at=0.5 duration=3 motion="Rise, Fade Out"
+chimeraedit set trip-to-rome c2 scale=110 opacity=80%        # the ids of clips are in the answers and in read_project
+chimeraedit render_frame trip-to-rome at=1 --picture frame.jpg
+chimeraedit apply edit.json trip-to-rome      # a list of commands as one step; "-" reads standard input
+chimeraedit export_video trip-to-rome file=rome.mp4
 ```
 
-`--json` prints the whole reply, `--agent <name>` (or `CHIMERAVFX_AGENT`) says who makes the changes, `--offline` works on the
-files even when the app is open, `CHIMERAVFX_PROJECT` names the project for commands without one, and `CHIMERAVFX_HOME` is
+`--json` prints the whole reply, `--agent <name>` (or `CHIMERAEDIT_AGENT`) says who makes the changes, `--offline` works on the
+files even when the app is open, `CHIMERAEDIT_PROJECT` names the project for commands without one, and `CHIMERAEDIT_HOME` is
 another folder for projects. `name=@file` puts in what is in a file.
 
-**MCP.** `chimeravfx mcp` is an MCP server on standard input and output. Claude Code:
+**MCP.** `chimeraedit mcp` is an MCP server on standard input and output. Claude Code:
 
 ```bash
-claude mcp add chimeravfx -- /Applications/chimeraVFX.app/Contents/Helpers/chimeravfx mcp
+claude mcp add chimeraedit -- /Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit mcp
 ```
 
 Other clients (`mcpServers` JSON):
 
 ```json
-{ "mcpServers": { "chimeravfx": { "command": "/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", "args": ["mcp"] } } }
+{ "mcpServers": { "chimeraedit": { "command": "/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit", "args": ["mcp"] } } }
 ```
 
 Tools: `guide`, `help`, `list_projects`, `create_project`, `update_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `track`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `style`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `match_loudness`, `duck_music`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
@@ -52,8 +53,8 @@ Every other command can be called by its name too, or inside `batch`. For small 
 only `guide`, `list_projects`, `create_project`, `update_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_generator`, `set`, `trim`, `split`, `move`, `delete_clips`, `delete_range`, `fit_media`, `animate`, `apply_motion`, `list_effects`, `add_effect`, `style`, `apply_look`, `add_transition`, `render_frame`, `contact_sheet`, `check`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
 name of the client is the author of its changes.
 
-**HTTP.** While the app is open it listens on `127.0.0.1:47830`, or the next free port; `chimeravfx serve` does the same without the
-app. `~/Library/Application Support/chimeraVFX/agent.json` holds the port and a token that only the user can read. Send commands to
+**HTTP.** While the app is open it listens on `127.0.0.1:47830`, or the next free port; `chimeraedit serve` does the same without the
+app. `~/Library/Application Support/chimeraEDIT/agent.json` holds the port and a token that only the user can read. Send commands to
 `POST /v1/command` with `Authorization: Bearer <token>`, and your name in `X-Chimera-Actor`. `GET /v1/ops` describes all commands,
 `GET /v1/projects` lists the projects, `GET /v1/health` needs no token. Requests of web pages (with an `Origin`) are refused.
 Pictures are base64 in `picture`; with `Accept: image/png` or `image/jpeg` the answer is the picture itself. With
@@ -62,17 +63,17 @@ Pictures are base64 in `picture`; with `Accept: image/png` or `image/jpeg` the a
 ```python
 import json, pathlib, urllib.request
 
-info = json.loads((pathlib.Path.home() / "Library/Application Support/chimeraVFX/agent.json").read_text())
+info = json.loads((pathlib.Path.home() / "Library/Application Support/chimeraEDIT/agent.json").read_text())
 
-def vfx(**command):
+def edit(**command):
     request = urllib.request.Request(
         f"http://127.0.0.1:{info['port']}/v1/command",
         data=json.dumps(command).encode(),
         headers={"Authorization": f"Bearer {info['token']}", "Content-Type": "application/json", "X-Chimera-Actor": "my-agent"})
     return json.load(urllib.request.urlopen(request))
 
-project = vfx(op="create_project", name="Trip to Rome", format="vertical")["project"]
-reply = vfx(op="add_clip", project=project, media="<path of a video>", duration=4)
+project = edit(op="create_project", name="Trip to Rome", format="vertical")["project"]
+reply = edit(op="add_clip", project=project, media="<path of a video>", duration=4)
 print(reply["message"], reply["data"]["clip"])
 ```
 
@@ -88,7 +89,7 @@ print(reply["message"], reply["data"]["clip"])
 numbers for programs, and `changed` says whether a project is another way now than before. Over MCP the message and the warnings are
 the text of the result.
 
-## Making videos with chimeraVFX
+## Making videos with chimeraEDIT
 
 A project is one video. Its timeline has lanes:
 - The main lane (0) is the story. Its clips follow each other without gaps; when one goes, the rest closes up.
@@ -189,7 +190,7 @@ Photos, videos or whole folders, cut to a song: short where it is loud, long whe
 ```
 
 ### Vertical short with captions
-Captions come from an SRT file or from a list; their times are those of the video before the pauses are cut out, so add them first. Without "captions" the words are written down from the voice (for that chimeraVFX has to be open, and allowed once to listen).
+Captions come from an SRT file or from a list; their times are those of the video before the pauses are cut out, so add them first. Without "captions" the words are written down from the voice (for that chimeraEDIT has to be open, and allowed once to listen).
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Bread", "format": "vertical"},
@@ -427,7 +428,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `render_frame` | `at?`, `width?`, `file?`, `transparent?` | A picture of the video at a moment, and in words what is on screen. Look at your work with it |
 | `contact_sheet` | `count?`, `from?`, `to?` | The whole video at a glance: one small picture for each shot, with times |
 | `check` | `quick?` | Looks for problems (black gaps, unreadable text, missing files, distorted sound) and says what is in the video. Do this before exporting |
-| `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `clip?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background |
+| `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `clip?` | Writes the video to a file, in ~/Movies/chimeraEDIT without a path. Long ones go on in the background |
 | `export_status` | `export?`, `wait?` | How far exports are |
 | `cancel_export` | `export?` | Stops an export |
 | `create_effect` | `definition` | Makes an effect, generator or transition of your own from a Metal function. It is checked and then works like the built-in ones (guide with topic shaders) |
@@ -462,7 +463,8 @@ The function gives the color of the pixel at fx.uv, multiplied by its alpha.
 
 ## Files
 
-Everything is in `~/Library/Application Support/chimeraVFX`: `Projects/<id>.json` is a project (its media stay where they are),
-`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects, `ChimeraFX`
-saved looks. Finished videos go to `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline
-in order, lock the file against others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
+Everything is in `~/Library/Application Support/chimeraEDIT`: `Projects/<id>.json` is a project (its media stay where they are),
+`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects. Saved
+looks are in `~/Library/Application Support/ChimeraFX`, finished videos go to `~/Movies/chimeraEDIT`. Use the commands rather than
+writing project files: they keep the timeline in order, lock the file against others, and can be undone. A file that was changed by hand
+is read again; what can't be understood in it is told.

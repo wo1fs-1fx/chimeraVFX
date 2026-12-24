@@ -1,8 +1,8 @@
-CODE, ICONS AND FONTS BY OTHERS IN CHIMERAVFX
+CODE, ICONS AND FONTS BY OTHERS IN CHIMERAEDIT
 
-Nearly all of chimeraVFX was written for it. A few pieces come from other people or follow their code
+Nearly all of chimeraEDIT was written for it. A few pieces come from other people or follow their code
 closely. This file names them and carries the licenses they ask for. The app has it, too:
-chimeraVFX.app/Contents/Resources/THIRD-PARTY.txt.
+chimeraEDIT.app/Contents/Resources/THIRD-PARTY.txt.
 
   1. Code under the MIT license
   2. Icons under the ISC license
@@ -17,38 +17,38 @@ chimeraVFX.app/Contents/Resources/THIRD-PARTY.txt.
 Hash without Sine: random numbers for shaders
   Copyright (c) 2014 David Hoskins
   From  https://www.shadertoy.com/view/4djSRW
-  Here  hash11 to hash33 in Sources/VFXRender/Engine/Prelude.swift
+  Here  hash11 to hash33 in Sources/EditRender/Engine/Prelude.swift
 
 Distances to shapes, smooth minimums, borders between cells, a cosine palette
   Copyright (c) Inigo Quilez
   From  https://iquilezles.org/articles/distfunctions2d/
-  Here  sdBox, sdSegment, sdStar and sdHeart in Sources/VFXRender/Engine/Prelude.swift
+  Here  sdBox, sdSegment, sdStar and sdHeart in Sources/EditRender/Engine/Prelude.swift
   From  https://iquilezles.org/articles/palettes/
   Here  rainbow in the same file
   From  https://iquilezles.org/articles/smin/
-  Here  softMin in Sources/VFXEffects/Library/TransitionsPaper.swift and PrintScan.swift
+  Here  softMin in Sources/EditEffects/Library/TransitionsPaper.swift and PrintScan.swift
   From  https://iquilezles.org/articles/voronoilines/
-  Here  plates in Sources/VFXEffects/Library/PrintDecay.swift
+  Here  plates in Sources/EditEffects/Library/PrintDecay.swift
   (The page https://iquilezles.org/articles/ puts the code in these articles under the MIT license.)
 
 SampleTextureCatmullRom, by Matt Pettineo: enlarging a picture without blur
   Copyright (c) 2019 MJP
   From  https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1
-  Here  bicubic in Sources/VFXRender/Engine/CompositeShaders.swift
-        sharp in Sources/VFXRender/Engine/InBetweenShaders.swift
-        crisp in Sources/VFXEffects/Library/TrippyEffects.swift
-        enlarged in Sources/VFXEffects/Library/GlassEffects.swift
+  Here  bicubic in Sources/EditRender/Engine/CompositeShaders.swift
+        sharp in Sources/EditRender/Engine/InBetweenShaders.swift
+        crisp in Sources/EditEffects/Library/TrippyEffects.swift
+        enlarged in Sources/EditEffects/Library/GlassEffects.swift
 
 webgl-noise: simplex noise
   Copyright (C) 2011 by Ashima Arts (Simplex noise)
   Copyright (C) 2011-2016 by Stefan Gustavson (Classic noise and others)
   From  https://github.com/ashima/webgl-noise
-  Here  snoise in Sources/VFXEffects/Library/GenerateEffects.swift
+  Here  snoise in Sources/EditEffects/Library/GenerateEffects.swift
 
 Easing Functions
   Copyright (c) 2001 Robert Penner
   From  http://robertpenner.com/easing/
-  Here  bounce and elastic in Sources/VFXCore/Easing.swift
+  Here  bounce and elastic in Sources/EditCore/Easing.swift
   (He offers them under the MIT license and the 3-clause BSD license.)
 
 Fastest Gaussian Blur: how wide the running averages have to be that make a blur
@@ -56,7 +56,7 @@ Fastest Gaussian Blur: how wide the running averages have to be that make a blur
   From  http://blog.ivank.net/fastest-gaussian-blur.html
   Here  boxesForGauss in ChimeraFX's engine, Resources/chimerafx/chimerafx-engine.js,
         and in its renderer for the tests, Tests/CCFX/cfx_blur.cpp
-        boxes in Sources/VFXRender/ChimeraFX/LookTools.swift
+        boxes in Sources/EditRender/ChimeraFX/LookTools.swift
 
 The MIT License, for all of the above:
 

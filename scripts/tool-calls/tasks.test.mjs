@@ -4,10 +4,10 @@
 //   node --test scripts/tool-calls/tasks.test.mjs                                (Node 18 or newer, one to three minutes)
 //   ONLY=trailer node --test scripts/tool-calls/tasks.test.mjs                   only edits with this in their name
 //   TELL=1 node --test --test-reporter=spec scripts/tool-calls/tasks.test.mjs    with what every check found
-//   CHIMERAVFX_TOOL=/path/to/chimeravfx node --test scripts/tool-calls/tasks.test.mjs
+//   CHIMERAEDIT_TOOL=/path/to/chimeraedit node --test scripts/tool-calls/tasks.test.mjs
 //
-// It needs a chimeravfx: that one, else the newest that was built here, else that of the installed app. Without one it is skipped. Everything
-// happens in a temporary folder that is deleted at the end, and a sandbox keeps chimeravfx out of all others.
+// It needs a chimeraedit: that one, else the newest that was built here, else that of the installed app. Without one it is skipped. Everything
+// happens in a temporary folder that is deleted at the end, and a sandbox keeps chimeraedit out of all others.
 //
 // `fails` lists the checks that have to fail, counted from 1, and all others have to pass. Without it the edit is right.
 
@@ -23,8 +23,8 @@ import makeTasks from './tasks.mjs'
 
 const repo = resolve(fileURLToPath(import.meta.url), '../../..')
 const age = f => existsSync(f) ? statSync(f).mtimeMs : 0
-const tool = process.env.CHIMERAVFX_TOOL || [...['.build/release/chimeravfx', '.build/debug/chimeravfx', 'dist/chimeraVFX.app/Contents/Helpers/chimeravfx'].map(f => join(repo, f)).sort((a, b) => age(b) - age(a)), '/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx'].find(age)
-const skip = !tool || !age(tool) ? `There is no chimeravfx${tool ? ` at ${tool}` : ` yet. ${process.platform === 'darwin' ? 'Build it: swift build --product chimeravfx' : 'It can only be built on a Mac.'}`}` : false
+const tool = process.env.CHIMERAEDIT_TOOL || process.env.CHIMERAVFX_TOOL || [...['.build/release/chimeraedit', '.build/debug/chimeraedit', 'dist/chimeraEDIT.app/Contents/Helpers/chimeraedit'].map(f => join(repo, f)).sort((a, b) => age(b) - age(a)), '/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit'].find(age)
+const skip = !tool || !age(tool) ? `There is no chimeraedit${tool ? ` at ${tool}` : ` yet. ${process.platform === 'darwin' ? 'Build it: swift build --product chimeraedit' : 'It can only be built on a Mac.'}`}` : false
 
 // MARK: The edits
 
@@ -264,13 +264,13 @@ const edits = clips => {
 
 // MARK: Trying them
 
-/// A chimeravfx with a folder of its own that may write nowhere else.
+/// A chimeraedit with a folder of its own that may write nowhere else.
 class Tool {
   static running = new Set()
   constructor(home, ...more) {
-    const user = join(home, 'user'), env = { ...process.env, HOME: user, CFFIXED_USER_HOME: user, CHIMERAVFX_HOME: home }, list = folders => folders.map(f => ` (subpath ${JSON.stringify(f)})`).join('')
+    const user = join(home, 'user'), env = { ...process.env, HOME: user, CFFIXED_USER_HOME: user, CHIMERAEDIT_HOME: home }, list = folders => folders.map(f => ` (subpath ${JSON.stringify(f)})`).join('')
     mkdirSync(join(user, 'Movies'), { recursive: true })
-    if (!tool.includes('.app/')) env.CHIMERAVFX_RESOURCES ??= join(repo, 'Resources')
+    if (!tool.includes('.app/')) env.CHIMERAEDIT_RESOURCES ??= join(repo, 'Resources')
     this.process = spawn('/usr/bin/sandbox-exec', ['-p', `(version 1)(allow default)(deny file-write*${list(['/Users', '/Volumes', '/Applications', '/opt', work])})(allow file-write*${list([home, ...more])})`, tool, '--offline', 'mcp', '--tools', 'full'], { env, stdio: ['pipe', 'pipe', 'pipe'] })
     this.waiting = new Map(); this.errors = ''; this.last = 0
     Tool.running.add(this.process)
@@ -278,9 +278,9 @@ class Tool {
     this.process.stdout.setEncoding('utf8').on('data', d => { rest += d; for (let i; (i = rest.indexOf('\n')) >= 0; rest = rest.slice(i + 1)) { const m = JSON.parse(rest.slice(0, i)); this.waiting.get(m.id)?.(m); this.waiting.delete(m.id) } })
     this.process.stderr.setEncoding('utf8').on('data', d => { this.errors += d })
     this.process.stdin.on('error', () => {})
-    this.over = new Promise(done => this.process.on('error', e => { this.errors += e.message; done() }).on('close', done)).then(() => { Tool.running.delete(this.process); for (const f of this.waiting.values()) f({ error: { message: `chimeravfx ended. ${this.errors}` } }); this.waiting.clear(); this.ended = true })
+    this.over = new Promise(done => this.process.on('error', e => { this.errors += e.message; done() }).on('close', done)).then(() => { Tool.running.delete(this.process); for (const f of this.waiting.values()) f({ error: { message: `chimeraedit ended. ${this.errors}` } }); this.waiting.clear(); this.ended = true })
   }
-  ask(method, params) { return new Promise(done => { if (this.ended) return done({ error: { message: `chimeravfx ended. ${this.errors}` } }); this.waiting.set(++this.last, done); this.process.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: this.last, method, params })}\n`) }) }
+  ask(method, params) { return new Promise(done => { if (this.ended) return done({ error: { message: `chimeraedit ended. ${this.errors}` } }); this.waiting.set(++this.last, done); this.process.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: this.last, method, params })}\n`) }) }
   async start() {
     const { error } = await this.ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'tasks.test', version: '1' } })
     if (error) throw new Error(/sandbox_apply/.test(error.message) ? 'This shell is in a sandbox already, and macOS allows none inside another. Run this from a shell without one.' : error.message)
