@@ -16,9 +16,9 @@ public struct ExportNews: Sendable {
 
 /// Exports run in the background, one after the other, and can be asked about and stopped.
 final class Exports: @unchecked Sendable {
-    enum State: String { case waiting, running, done, failed, cancelled }
+    enum State: String, Codable { case waiting, running, done, failed, cancelled }
 
-    struct Job {
+    struct Job: Codable {
         let id: String
         let project: ID
         let title: String
@@ -112,6 +112,8 @@ final class Exports: @unchecked Sendable {
 
     subscript(_ id: String) -> Job? { lock.lock(); defer { lock.unlock() }; return jobs.first { $0.id == id } }
     var all: [Job] { lock.lock(); defer { lock.unlock() }; return jobs }
+    /// Those that were over before this process began in the place of another.
+    func remember(_ old: [Job]) { lock.lock(); jobs = old + jobs; lock.unlock() }
     var busy: Bool { all.contains { !$0.isOver } }
 
     /// Waits until it is over, or for some seconds, telling how it goes.

@@ -117,6 +117,14 @@ public enum Places {
         return String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) ?? ""
     }
 
+    /// How this program was started: its place, with links as they are.
+    public static let started: String = {
+        var n: UInt32 = 0
+        _NSGetExecutablePath(nil, &n)
+        var path = [CChar](repeating: 0, count: Int(n) + 1)
+        return _NSGetExecutablePath(&path, &n) == 0 ? String(cString: path) : executable.path
+    }()
+
     /// The running program itself, also when it was started through a link.
     public static let executable: URL = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments.first ?? "/")).resolvingSymlinksInPath()
 

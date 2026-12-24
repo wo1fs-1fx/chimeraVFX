@@ -616,6 +616,21 @@ import Testing
         #expect(ask(230).picture != nil)
     }
 
+    /// When a server starts anew it still knows what project it worked on, by which names, and what advice it gave last.
+    @Test func whatGoesAlong() throws {
+        let trim = try #require(Op.find("trim")), cut = try #require(Op.find("delete_range")), now = Date()
+        var echo = Echo()
+        _ = echo.hear(trim, ["project": "My Trip", "from": 1, "to": 2], CommandResult("Kept 1–2 s.", project: "trip", data: ["kept": [1, 2]]), at: now) { _ in CommandResult("one clip") }
+        echo.told = true
+        let old = echo, new = try JSONDecoder().decode(Echo.self, from: JSONEncoder().encode(old))
+        for e in [old, new] {
+            #expect(e.project == "trip" && e.told && e.last(of: ["other", "trip"]) == "trip")
+            #expect(e.forgotUndo(cut, ["project": "My Trip", "from": 1, "to": 2]) { _ in now.timeIntervalSince1970 } == "trip")
+            #expect(e.forgotUndo(cut, ["from": 1, "to": 3]) { _ in now.timeIntervalSince1970 } == nil)
+        }
+        #expect(try JSONDecoder().decode(Echo.self, from: JSONEncoder().encode(Echo())).project == nil)
+    }
+
     @Test func aForgottenProject() throws {
         let b = try Bench.colors(), t = Talk(b)
         try b.store.create(Project(id: "later", name: "Later", width: 100, height: 100, fps: 30))

@@ -3,7 +3,10 @@ import Foundation
 
 /// What one client asked lately. Small models go in circles: they send the same call again and again and don't see that nothing comes of it.
 /// They get another answer then, one that leads on.
-struct Echo {
+struct Echo: Codable {
+    /// What goes along when a server starts anew. (Of what was asked lately only two minutes count, and it rested for as long.)
+    private enum CodingKeys: String, CodingKey { case calls, changes, memory, names, project, told, brought, polls }
+
     /// `project` it was about. `times` it was answered the same, `sent` with nothing changed in between, whatever the answer, and `done` something each time,
     /// the last time during `step`.
     private struct Past { var answer: CommandResult, project: ID?, times: Int, sent: Int, done: Int, at: Int, call: Int, when: Date, step: Step?, undone = false, alone = false }
@@ -16,7 +19,7 @@ struct Echo {
     private var changes = 0
 
     /// When a call changed a project.
-    private struct Step {
+    private struct Step: Codable {
         var from: Double, to: Double
         /// Whether that is still its last change. (The person at the app, or another agent, can have taken it back or made something else of it. In the file
         /// there are whole seconds.)
@@ -24,16 +27,19 @@ struct Echo {
     }
 
     /// What happened in one project. Several can be worked on by turns, and what was done in one says nothing about another.
-    private struct Memory {
+    private struct Memory: Codable {
+        struct Kept: Codable { let from: Double, to: Double, at: Int }
+        struct Next: Codable { let call: String, at: Int }
+        struct Back: Codable { let steps: Int, clips: Bool, when: Double }
         /// The number of the last call that was about it, the changes so far, and the call that made the last one.
         var call = 0, changes = 0, latest: String?, step: Step?
         /// What the last trim kept, as long as nothing else was changed.
-        var kept: (from: Double, to: Double, at: Int)?
+        var kept: Kept?
         /// The call that is to follow after an undo, as long as nothing else was changed. The other way round to the trim: a small model took its fade
         /// back, saw that something was gone, and took back one thing more.
-        var next: (call: String, at: Int)?
+        var next: Next?
         /// How many steps were taken back since something was changed, whether clips went with them, and when. Emptied like that it was “created” six more times.
-        var back: (steps: Int, clips: Bool, when: Double)?
+        var back: Back?
     }
     private var memory: [ID: Memory] = [:]
     /// What projects were called in the calls, with the ids that turned out to be meant.
@@ -52,7 +58,8 @@ struct Echo {
     var told = false
 
     /// The files brought into a project last, as they were written. Whoever begins it anew needs them again.
-    private var brought: (project: ID, files: [String])?
+    private struct Brought: Codable { let project: ID, files: [String] }
+    private var brought: Brought?
 
     /// Commands that make a new clip each time.
     static let making: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator"]
@@ -194,7 +201,7 @@ struct Echo {
                 if !undo { for k in past.keys where past[k]?.project == id { past[k]?.undone = false } }
                 // (Where nothing was on the timeline redo needn't lead to.)
                 let had = r.data["had"]?.double != 0, steps = undo && !had && m.back == nil ? 0 : (m.back?.steps ?? 0) + (undo ? n : -n), clips = m.back?.clips ?? false || undo && had
-                m.back = steps > 0 ? (steps, clips, moment.timeIntervalSince1970) : nil; m.step = nil
+                m.back = steps > 0 ? .init(steps: steps, clips: clips, when: moment.timeIntervalSince1970) : nil; m.step = nil
             }
             m.changes += 1; changes += 1
             memory[id] = m
@@ -204,7 +211,7 @@ struct Echo {
             // (A path with a comma in it is one, as it is for the import.)
             let paths = files.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : files.strings ?? [] } ?? files.strings ?? []
             let had = brought?.project == id ? brought?.files ?? [] : []
-            brought = (id, had + paths.filter { !had.contains($0) })
+            brought = Brought(project: id, files: had + paths.filter { !had.contains($0) })
         }
         // (A batch that makes a project makes another one each time.)
         let key = Echo.key(op, args), makes = op.name == "batch" && isNew, old = past[key].flatMap { r.project == nil || makes || [nil, id].contains($0.project) ? $0 : nil }
@@ -224,8 +231,8 @@ struct Echo {
             if let id, op.name != "delete_project" {
                 var m = memory[id] ?? Memory()
                 m.call = calls; m.changes += 1; m.latest = key; m.step = step; m.back = nil
-                m.next = (r.warnings + [r.message]).lazy.compactMap(Echo.advised).first.map { ($0, m.changes) }
-                if op.name == "trim", let k = r.data["kept"]?.array, let a = k.first?.double, let b = k.last?.double { m.kept = (a, b, m.changes) }
+                m.next = (r.warnings + [r.message]).lazy.compactMap(Echo.advised).first.map { .init(call: $0, at: m.changes) }
+                if op.name == "trim", let k = r.data["kept"]?.array, let a = k.first?.double, let b = k.last?.double { m.kept = .init(from: a, to: b, at: m.changes) }
                 memory[id] = m
                 for p in several where p != id { memory[p, default: Memory()].changes += 1; memory[p]?.latest = nil; memory[p]?.step = step; memory[p]?.back = nil }
             }

@@ -264,6 +264,59 @@ import Testing
         #expect(try tool("mcp", "--tools", "nonsense").code == 1)
     }
 
+    /// Asks a server for something, and gives the text of the answer.
+    private func ask(_ r: Run, _ id: Int, _ name: String, _ args: String = "{}") -> String {
+        r.write("{\"jsonrpc\": \"2.0\", \"id\": \(id), \"method\": \"tools/call\", \"params\": {\"name\": \"\(name)\", \"arguments\": \(args)}}\n")
+        for _ in 0..<3000 {
+            for l in r.said.split(separator: "\n") { if let j = try? JSON.parse(Data(l.utf8)), j["id"]?.int == id { return j["result"]?["content"]?.array?.first?["text"]?.text ?? l.description } }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        return "no answer to \(name)"
+    }
+    private func megabytes(_ r: Run) -> Int {
+        var u = rusage_info_v4()
+        let ok = withUnsafeMutablePointer(to: &u) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(r.p.processIdentifier, RUSAGE_INFO_V4, $0) } } == 0
+        return ok ? Int(u.ri_phys_footprint) >> 20 : -1
+    }
+
+    /// A server that has drawn starts anew in its own place when nobody asks it for anything. Its client doesn't notice: it is the same process, goes on
+    /// with the same project and under the same name, and knows its export. What comes in at that moment isn't lost.
+    @Test func memoryIsGivenBack() throws {
+        let r = try Run(["mcp"], home: home, ["CHIMERAEDIT_REST": "700"]), video = home.appendingPathComponent("x.mp4").path
+        r.write("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {\"protocolVersion\": \"2025-06-18\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"qwen\", \"version\": \"1\"}}}\n")
+        #expect(ask(r, 2, "create_project", "{\"name\": \"Trip\"}").contains("trip") && ask(r, 3, "add_generator", "{\"generator\": \"aurora\", \"duration\": 1}").contains("Aurora"))
+        #expect(ask(r, 4, "render_frame", "{\"at\": 0.5}").contains("0.5 s") && ask(r, 5, "export_video", "{\"file\": \"\(video)\", \"wait\": 60}").contains("Exported"))
+        #expect(megabytes(r) > 40)
+        // Some clients ask all the time whether it is still there. That is no work.
+        var pings = 0
+        while megabytes(r) > 40, pings < 200 {
+            r.write("{\"jsonrpc\": \"2.0\", \"id\": \"p\(pings)\", \"method\": \"ping\"}\n")
+            pings += 1
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        #expect(r.p.isRunning && (0..<40).contains(megabytes(r)), "\(megabytes(r)) MB after \(pings) pings")
+        #expect(ask(r, 6, "add_text", "{\"text\": \"Hello again\"}").contains("Hello again") && ask(r, 7, "export_status").contains(video))
+        let e = r.end(), ids = e.out.split(separator: "\n").compactMap { try? JSON.parse(Data($0.utf8))["id"]?.string() }
+        #expect(e.code == 0 && ids.count == 7 + pings && Set(ids).count == ids.count, "\(ids)")
+        #expect(try project.mainComp.clips.count == 2 && project.log.last?.who == "qwen")
+    }
+
+    /// Once the app was replaced, a server of the old one goes on as it is.
+    @Test func itStaysTheSameVersion() throws {
+        let own = home.appendingPathComponent("chimeraedit"), fm = FileManager.default
+        try fm.copyItem(at: Run.tool, to: own)
+        let r = try Run(["mcp"], home: home, ["CHIMERAEDIT_REST": "300", "CHIMERAEDIT_RESOURCES": Places.resources.path], start: own)
+        #expect(ask(r, 1, "create_project", "{\"name\": \"Trip\"}").contains("trip"))
+        try fm.removeItem(at: own)
+        try Data("#!/bin/sh\necho another one\n".utf8).write(to: own)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: own.path)
+        #expect(ask(r, 2, "add_generator", "{\"generator\": \"aurora\", \"duration\": 1}").contains("Aurora") && ask(r, 3, "render_frame", "{\"at\": 0.5}").contains("0.5 s"))
+        Thread.sleep(forTimeInterval: 1.5)
+        #expect(ask(r, 4, "add_text", "{\"text\": \"Still here\"}").contains("Still here"))
+        let e = r.end()
+        #expect(e.code == 0 && !e.out.contains("another one"))
+    }
+
     // MARK: With the web API
 
     @Test func aRunningServerGetsTheCommands() throws {

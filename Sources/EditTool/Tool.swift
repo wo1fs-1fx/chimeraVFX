@@ -9,14 +9,7 @@ public enum Tool {
     ///
     /// As the app it is started by its own name in Contents/MacOS, with nothing said to it, or only options for the system (-AppleLanguages …). Under any
     /// other name it is the tool. With a command it is, too: whoever follows links before starting something gets what they meant.
-    public static let isMeant: Bool = {
-        var n: UInt32 = 0
-        _NSGetExecutablePath(nil, &n)
-        var path = [CChar](repeating: 0, count: Int(n) + 1)
-        // (As it was called, not where the link leads.)
-        guard _NSGetExecutablePath(&path, &n) == 0 else { return false }
-        return isMeant(path: String(cString: path), words: Array(CommandLine.arguments.dropFirst()))
-    }()
+    public static let isMeant = isMeant(path: Places.started, words: Array(CommandLine.arguments.dropFirst()))
 
     static func isMeant(path: String, words: [String]) -> Bool {
         let file = URL(fileURLWithPath: path).standardized

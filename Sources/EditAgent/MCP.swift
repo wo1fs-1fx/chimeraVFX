@@ -50,6 +50,10 @@ public final class MCPServer: @unchecked Sendable {
     private var stopped: Set<String> = []
     /// Only touched on `work`.
     private var echo = Echo()
+    /// A tool was called since it began or gave its memory back. (Only for the thread that reads.)
+    private var hasWorked = false
+    /// When the last call was answered.
+    private var answered = Date.distantPast
 
     /// `write` gets whole lines, one at a time.
     public init(tools: Choice = .full, agent: String? = nil, write: @escaping @Sendable (Data) -> Void, run: @escaping @Sendable (JSON, String, @escaping CommandEngine.Progress) -> CommandResult) {
@@ -144,10 +148,11 @@ public final class MCPServer: @unchecked Sendable {
             let args = Call.unpacked(params["arguments"] ?? [:])
             guard args.object != nil || args == .null else { return done(fail(id, -32602, "“arguments” is an object.")) }
             let token = params["_meta"]?["progressToken"], key = id.string()
+            hasWorked = true
             lock.withLock { _ = waiting.insert(key) }
             work.async { [self] in
                 let r: JSON? = lock.withLock { stopped.contains(key) } ? .none : .some(call(tool, args.object ?? [:], token))
-                let gone = lock.withLock { waiting.remove(key); return stopped.remove(key) != nil }
+                let gone = lock.withLock { waiting.remove(key); answered = Date(); return stopped.remove(key) != nil }
                 if let r, !gone { ok(r) } else { done(nil as JSON?) }
             }
         case "resources/list": ok(["resources": []])
@@ -261,6 +266,63 @@ public final class MCPServer: @unchecked Sendable {
         return ["content": .array(parts), "isError": .bool(!r.ok)]
     }
 
+    // MARK: Memory is given back
+
+    /// What a server that starts anew takes along.
+    private struct Luggage: Codable { let client: String, echo: Echo, exports: [Exports.Job] }
+    private static let luggage = "CHIMERAEDIT_GO_ON"
+    /// Milliseconds without a call until then. (CHIMERAEDIT_REST is for tests.)
+    private static let pause = Env["REST"].flatMap(Int32.init) ?? 120_000
+
+    /// A server lives as long as its client, and waits most of the time. Once it has drawn something it keeps some hundred megabytes for that, which no
+    /// call gives back: the system's models for looking at pictures, compiled shaders, and what the allocator holds on to. So when nothing was asked for two
+    /// minutes it starts anew in its own place. It stays the same process for its client, knows what it knew, and takes five megabytes.
+    private func rest(_ out: Int32, _ router: Router, _ program: ProjectStore.Stamp?) {
+        guard hasWorked else { return }
+        var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        while true {
+            // (Counted from the last answer: some clients ask every now and then whether it is still there.)
+            let left = lock.withLock { waiting.isEmpty ? Double(MCPServer.pause) - Date().timeIntervalSince(answered) * 1000 : Double(MCPServer.pause) }
+            let n = poll(&input, 1, Int32(left.clamped(0, Double(MCPServer.pause)).rounded(.up)))
+            if n < 0, errno == EINTR { continue }
+            guard n == 0 else { return }
+            guard left <= 0 else { continue }
+            // (An export still runs. Its end isn't heard here, so it is looked at again.)
+            guard !router.isBusy else { lock.withLock { answered = Date() }; continue }
+            hasWorked = false
+            // (When the app was replaced, this one goes on as it is: the new one may be another version, or one that macOS still asks about.)
+            guard MCPServer.footprint > 40 << 20, let program, program == ProjectStore.Stamp(URL(fileURLWithPath: Places.started)) else { return }
+            let bag = Luggage(client: lock.withLock { client }, echo: work.sync { echo }, exports: Array(router.past.suffix(20)))
+            guard let d = try? JSONEncoder().encode(bag) else { return }
+            setenv(MCPServer.luggage, String(decoding: d, as: UTF8.self), 1)
+            // Of what is open only the three go along.
+            for f in 3..<min(10_240, max(4, getdtablesize())) { _ = fcntl(f, F_SETFD, FD_CLOEXEC) }
+            dup2(out, STDOUT_FILENO)
+            var words = CommandLine.arguments.map { strdup($0) } + [nil]
+            execv(Places.started, &words)
+            // (Whoever fenced it in may not allow that. Then it goes on like this.)
+            dup2(STDERR_FILENO, STDOUT_FILENO)
+            words.forEach { free($0) }
+            unsetenv(MCPServer.luggage)
+            return
+        }
+    }
+
+    /// Where the one before it stopped.
+    private func goOn(_ router: Router) {
+        guard let s = getenv(MCPServer.luggage).map({ String(cString: $0) }) else { return }
+        unsetenv(MCPServer.luggage)
+        guard let bag = try? JSONDecoder().decode(Luggage.self, from: Data(s.utf8)) else { return }
+        client = bag.client; echo = bag.echo; router.past = bag.exports
+    }
+
+    /// The memory macOS counts for this process, in bytes.
+    private static var footprint: Int {
+        var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let r = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+        return r == KERN_SUCCESS ? Int(i.phys_footprint) : 0
+    }
+
     // MARK: Standard input and output
 
     /// Serves a client until it hangs up, then finishes exports that still run.
@@ -269,6 +331,7 @@ public final class MCPServer: @unchecked Sendable {
         let out = dup(STDOUT_FILENO)
         dup2(STDERR_FILENO, STDOUT_FILENO)
         signal(SIGPIPE, SIG_IGN)
+        let program = ProjectStore.Stamp(URL(fileURLWithPath: Places.started))
         let server = MCPServer(tools: tools, agent: agent, write: { d in
             d.withUnsafeBytes { b in
                 var at = 0
@@ -280,8 +343,10 @@ public final class MCPServer: @unchecked Sendable {
                 }
             }
         }, run: { router.run($0, who: $1, progress: $2) })
+        server.goOn(router)
         var line = Data(), piece = [UInt8](repeating: 0, count: 1 << 16)
         while true {
+            if line.isEmpty { server.rest(out, router, program) }
             let n = read(STDIN_FILENO, &piece, piece.count)
             if n < 0, errno == EINTR { continue }
             if n <= 0 { break }

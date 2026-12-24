@@ -151,6 +151,12 @@ public final class Router: @unchecked Sendable {
     /// Exports that still run in this process.
     public var isBusy: Bool { lock.lock(); let e = engine; lock.unlock(); return e?.exports.busy ?? false }
 
+    /// The exports that ran here, for a server that starts anew.
+    var past: [Exports.Job] {
+        get { lock.lock(); let e = engine; lock.unlock(); return e?.exports.all ?? [] }
+        set { if !newValue.isEmpty { local.exports.remember(newValue) } }
+    }
+
     /// Waits for them, telling how far they are.
     public func finish(news: @escaping (Double, String) -> Void = { _, _ in }) -> [CommandResult] {
         lock.lock(); let e = engine; lock.unlock()
