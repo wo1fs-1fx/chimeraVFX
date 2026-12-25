@@ -475,15 +475,21 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
             let m = films[0], f = try #require(footage(m)), stats = { FrameStore.shared.lock.withLock { (f.decoders.map(\.arrivals), f.between) } }
             for k in 0..<70 {
                 for (i, v) in ["a", "b", "c"].enumerated() { #expect(numbers(m, [(Double(k * 4 + i * 39) + 0.5) / 30], v) == [k * 4 + i * 39]) }
-                // A transition from one moment of a film to another is no reason to keep all between them.
-                if k == 40 { #expect(stats().1 == 0) }
             }
             let (all, between) = stats()
             #expect(all.count == 3 && all.reduce(0, +) < 560, "\(all)")
             #expect(between > 2 * (39 / 4) * 90_000 && between < 2 * (39 / 4) * 100_000, "\(between)")
-            // One of them is over.
+            // The others are over.
             for k in 70..<78 { #expect(numbers(m, [(Double(k * 4) + 0.5) / 30], "a") == [k * 4]) }
             #expect(stats().1 == 0)
+        }
+        // A transition from one place of a film to another is no reason to keep all that lies between them. Only when it goes on and on.
+        try await thrift(["s2"], 420, room: 60) { films in
+            let f = try #require(footage(films[0])), between = { FrameStore.shared.lock.withLock { f.between } }
+            for k in 0..<40 {
+                for (i, v) in ["a", "b"].enumerated() { #expect(numbers(films[0], [(Double(k + i * 200) + 0.5) / 30], v) == [k + i * 200]) }
+                #expect(k < 30 ? between() == 0 : between() > 200 * 90_000, "\(k): \(between())")
+            }
         }
     }
 

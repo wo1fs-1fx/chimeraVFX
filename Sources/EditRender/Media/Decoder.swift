@@ -28,7 +28,7 @@ class Decoder: @unchecked Sendable {
     var rival: Decoder?
     var viewer: ID
     private(set) var used = 0.0
-    /// Which of all looks was its last (see `FrameStore.looked`), and how many pictures it has shown.
+    /// Which of all looks was its last (see `FrameStore.looked`), and how many pictures it has shown one after the other.
     private var lookNumber = 0, shown = 0
     /// The picture that leads, and which way things go.
     private(set) var front = -1
@@ -100,7 +100,6 @@ class Decoder: @unchecked Sendable {
         store.looked += 1
         lookNumber = store.looked
         guard picture != looks.last else { return wake() }
-        shown += 1
         if isNear(picture), let lo = looks.min(), let hi = looks.max() {
             if picture > hi { move(to: picture, by: picture - hi) } else if picture < lo { move(to: picture, by: picture - lo) }
             // Something between those of late: an echo when it is still here, a step back when it isn't.
@@ -112,7 +111,9 @@ class Decoder: @unchecked Sendable {
             trend = 0
             stride = 1; lastStep = 1
             trail = 0; lag = 0
+            shown = 0
         }
+        shown += 1
         looks.append(picture)
         if looks.count > 12 { looks.removeFirst() }
         fuel = single ? 0 : 2 * table.longestGroup + 32
@@ -168,10 +169,14 @@ class Decoder: @unchecked Sendable {
     /// It gets to this picture some time and shows it, for another clip than the one that has decoded it.
     func awaits(_ picture: Int) -> Bool { forward && takesTurns && picture >= front && !isPassed(picture) }
 
-    /// One of several clips that show the film at different times, side by side and for more than two seconds. (A transition is over sooner.)
-    var isInStep: Bool { forward && !single && takesTurns && shown > 60 }
-    /// The memory for all that it will show until it is where that one is now.
-    func room(to other: Decoder) -> Int { (other.front - front) / stride * frameBytes }
+    /// It goes forward side by side with others.
+    var isInStep: Bool { forward && !single && takesTurns }
+    /// The memory for all that it will show until it is where that one is now, when both go equally fast. None if that is more than a second away and they haven't
+    /// been at it for that long: then it is most likely a transition from one place of the film to another, and over before one gets to where the other was.
+    func room(to other: Decoder) -> Int {
+        let steps = (other.front - front) / stride, second = Int(min(60, table.rate))
+        return abs(stride - other.stride) > 1 || steps > second && min(shown, other.shown) <= second ? 0 : steps * frameBytes
+    }
 
     /// True when it gets to this picture soon by itself.
     func covers(_ picture: Int) -> Bool { forward && picture >= front && picture <= front + reach * stride && CACurrentMediaTime() - used < 1 }
