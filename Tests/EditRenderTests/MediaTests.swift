@@ -438,6 +438,64 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
     }
 
+    /// Films that bring the picture anew bit by bit say that decoding can begin where it can't. Then it goes back until it can.
+    @Test func startsThatAreNone() async throws {
+        let url = stage.file("false.mp4")
+        _ = try await stage.film("false.mp4", times: beat(90), group: 15, compression: [AVVideoAllowFrameReorderingKey: false])
+        // The file's list of starts: all but the first are five pictures late now.
+        var data = try Data(contentsOf: url)
+        let list = try #require(data.range(of: Data("stss".utf8))).upperBound + 4, count = Int(data[list + 3])
+        #expect(count == 6)
+        for i in 1..<count { data[list + 4 + 4 * i + 3] += 5 }
+        try data.write(to: url)
+        let m = try await stage.item(url), film = try #require(footage(m))
+        #expect(film.table.starts == [0, 20, 35, 50, 65, 80])
+        let began = CACurrentMediaTime()
+        #expect(numbers(m, [70.5 / 30, 12.5 / 30, 55.5 / 30, 88.5 / 30], "v") == [70, 12, 55, 88])
+        #expect(CACurrentMediaTime() - began < 1)
+        #expect(FrameStore.shared.lock.withLock { film.falseStarts } == [20, 35, 50, 65, 80])
+    }
+
+    /// What the data itself says about it, part by part.
+    @Test func whatNeedsOthers() throws {
+        /// A number as these formats write it.
+        func n(_ k: Int) -> String { let b = String(k + 1, radix: 2); return String(repeating: "0", count: b.count - 1) + b }
+        func part(_ head: [UInt8], _ bits: String, more: Int = 20) -> [UInt8] {
+            var b = bits + "1"
+            while b.count % 8 != 0 { b += "0" }
+            let bytes: [UInt8] = stride(from: 0, to: b.count, by: 8).map { i in UInt8(b.dropFirst(i).prefix(8), radix: 2)! }
+            return head + bytes + [UInt8](repeating: 0xA5, count: more)
+        }
+        func needs(_ parts: [[UInt8]], sizes: Int = 4, isHEVC: Bool = false) throws -> Bool {
+            var all: [UInt8] = []
+            for p in parts { all += (sizes == 4 ? [0, 0] : []) + [UInt8(p.count >> 8), UInt8(p.count & 255)] + p }
+            var block: CMBlockBuffer?
+            CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: all.count, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: all.count, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+            #expect(all.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: all.count) } == noErr)
+            return VideoDecoder.needsOthers(try #require(block), sizes: sizes, isHEVC: isHEVC)
+        }
+        // H.264: where each part begins in the picture, and what it is made from.
+        func slice(_ at: Int, _ type: Int, true start: Bool = false, more: Int = 20) -> [UInt8] { part([start ? 0x65 : 0x41], n(at) + n(type), more: more) }
+        let about: [UInt8] = [0x06, 0x05, 0x01, 0xFF, 0x80]
+        #expect(try !needs([slice(0, 7, true: true)]))
+        #expect(try !needs([about, slice(0, 7)]) && !needs([about, slice(0, 2)]) && !needs([slice(0, 4)]) && !needs([slice(0, 9)]))
+        for type in [0, 1, 3, 5, 6, 8] { #expect(try needs([about, slice(0, type)]), "\(type)") }
+        // A large picture in four parts, each of them made from nothing else, and one where only the first is.
+        #expect(try !needs([0, 8100, 16200, 24300, 36863].map { slice($0, 7) }))
+        #expect(try needs([slice(0, 2), slice(8100, 0)]) && needs([slice(0, 2), slice(36863, 5)]))
+        // Two halves, the second made from the first.
+        #expect(try !needs([slice(0, 7, true: true), slice(0, 5)]))
+        #expect(try !needs([slice(0, 7), slice(510, 7), slice(0, 5), slice(510, 5)]))
+        // Tiny ones, at the very end, and lengths in two bytes.
+        #expect(try needs([about, slice(0, 5, more: 0)]) && !needs([about, slice(0, 7, more: 0)]))
+        #expect(try needs([about, slice(0, 5)], sizes: 2) && !needs([about, slice(0, 7)], sizes: 2))
+        #expect(try !needs([about]) && !needs([[0x41]]))
+        // HEVC: whether it is the first part, the settings, what it is made from.
+        func hevc(_ kind: UInt8, _ type: Int, first: Bool = true) -> [UInt8] { part([kind << 1, 1], (first ? "1" : "0") + n(0) + n(type)) }
+        for kind in [16, 19, 20, 21] as [UInt8] { #expect(try !needs([hevc(39, 0), hevc(kind, 0)], isHEVC: true)) }
+        #expect(try !needs([hevc(1, 2)], isHEVC: true) && needs([hevc(1, 1)], isHEVC: true) && needs([hevc(0, 0)], isHEVC: true) && needs([hevc(1, 0, first: false), hevc(1, 1)], isHEVC: true))
+    }
+
     /// Films of pictures that need every one before them, and room for only so many pictures, as a program has that works for agents.
     private func thrift(_ names: [String], _ count: Int, room: Int, _ use: ([MediaItem]) async throws -> Void) async throws {
         let store = FrameStore.shared, most = store.most

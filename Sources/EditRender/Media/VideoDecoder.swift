@@ -39,6 +39,7 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
         guard let data = read(job.sample), let format = CMSampleBufferGetFormatDescription(data) else { return arrived(job, nil) }
         if usesImageIO.withLock({ $0 }) { return DispatchQueue.global(qos: .userInitiated).async { [self] in arrived(job, VideoDecoder.image(data)) } }
         if job.onTheWay, file.codec == kCMVideoCodecType_H264, isSpare(data, format) { return skipped(job) }
+        if job.jump, job.sample > 0, needsOthers(data, format) { return arrived(job, nil) }
         let status = file.isPlain ? kVTCouldNotFindVideoDecoderErr : open(format)
         guard status == noErr, let session else {
             guard status == kVTCouldNotFindVideoDecoderErr else { return failed(job, hopeless: !isPassing(status)) }
@@ -120,6 +121,52 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
             at += n + length
         }
         return found
+    }
+
+    /// Whether a sample that is called a start is made from others all the same. Films that bring the picture anew bit by bit (gradual refresh) say so. The video hardware can't begin
+    /// there: it stops for more than a second, and what it was decoding for others at that time is lost, too.
+    private func needsOthers(_ data: CMSampleBuffer, _ format: CMFormatDescription) -> Bool {
+        guard let block = CMSampleBufferGetDataBuffer(data) else { return false }
+        var head: Int32 = 4
+        switch file.codec {
+        case kCMVideoCodecType_H264: CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: nil, nalUnitHeaderLengthOut: &head)
+        case kCMVideoCodecType_HEVC, kCMVideoCodecType_HEVCWithAlpha: CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: nil, nalUnitHeaderLengthOut: &head)
+        default: return false
+        }
+        return VideoDecoder.needsOthers(block, sizes: Int(head), isHEVC: file.codec != kCMVideoCodecType_H264)
+    }
+
+    /// - Parameter sizes: each part of the data begins with its length, in so many bytes.
+    static func needsOthers(_ block: CMBlockBuffer, sizes n: Int, isHEVC: Bool) -> Bool {
+        let size = CMBlockBufferGetDataLength(block)
+        var at = 0, hasBegun = false
+        while at + n < size {
+            var bytes = [UInt8](repeating: 0, count: n + 10)
+            guard CMBlockBufferCopyDataBytes(block, atOffset: at, dataLength: min(bytes.count, size - at), destination: &bytes) == noErr else { return false }
+            at += n + bytes[..<n].reduce(0) { $0 << 8 | Int($1) }
+            let kind = isHEVC ? bytes[n] >> 1 & 63 : bytes[n] & 31
+            // A true start says so itself.
+            if isHEVC ? (16...23).contains(kind) : kind == 5 { return false }
+            guard isHEVC ? kind < 10 : kind == 1 else { continue }
+            var bits = bytes[(n + (isHEVC ? 2 : 1))...].prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            /// The next number: as many zeros as it has further digits, a one, and those.
+            func number() -> Int { let z = min(16, bits.leadingZeroBitCount); defer { bits <<= 2 * z + 1 }; return Int(bits >> (63 - 2 * z)) - 1 }
+            if isHEVC {
+                // Whether it is the first part of the picture (the others say more, and one doesn't know what), and which settings it goes by. Then what it is made from: 2 is nothing else.
+                guard bits >> 63 == 1 else { continue }
+                bits <<= 1
+                _ = number()
+                return (0...1).contains(number())
+            }
+            // Where in the picture it begins, and what it is made from: 2 and 4 is nothing else, and 5 more says that of the whole picture.
+            let isTop = number() == 0
+            // (Many cameras store a picture as two halves, every other line. The second one is made from the first.)
+            if hasBegun, isTop { return false }
+            hasBegun = true
+            // (Less than 0: nothing is there.)
+            if case let type = number(), type >= 0, ![2, 4].contains(type % 5) { return true }
+        }
+        return false
     }
 
     /// The stored data of a sample.
