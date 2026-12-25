@@ -28,8 +28,8 @@ class Decoder: @unchecked Sendable {
     var rival: Decoder?
     var viewer: ID
     private(set) var used = 0.0
-    /// Which of all looks was its last (see `FrameStore.looked`).
-    private var lookNumber = 0
+    /// Which of all looks was its last (see `FrameStore.looked`), and how many pictures it has shown.
+    private var lookNumber = 0, shown = 0
     /// The picture that leads, and which way things go.
     private(set) var front = -1
     private var forward = true
@@ -100,6 +100,7 @@ class Decoder: @unchecked Sendable {
         store.looked += 1
         lookNumber = store.looked
         guard picture != looks.last else { return wake() }
+        shown += 1
         if isNear(picture), let lo = looks.min(), let hi = looks.max() {
             if picture > hi { move(to: picture, by: picture - hi) } else if picture < lo { move(to: picture, by: picture - lo) }
             // Something between those of late: an echo when it is still here, a step back when it isn't.
@@ -157,9 +158,20 @@ class Decoder: @unchecked Sendable {
     /// Nobody will ask for it: it lies between two of those steps, or behind.
     private func isPassed(_ picture: Int) -> Bool { forward && stride > 1 && isSteady && !asked.contains(picture) && (picture < front || (picture - front) % stride != 0) }
 
+    /// It takes its turn with the others: all of them are on screen together.
+    private var takesTurns: Bool { store.looked - lookNumber <= 2 * store.decoderCount }
+
     /// It was used within the last second. In thrift it is at work until the others have had their turn, however long each picture takes: with many layers it would lose what
     /// it needs next to the one that is drawn now, would begin again at the key frame, and all of it would take longer still.
-    func isAtWork(_ now: Double) -> Bool { now - used < 1 || store.sparing && store.looked - lookNumber <= 2 * store.decoderCount }
+    func isAtWork(_ now: Double) -> Bool { now - used < 1 || store.sparing && takesTurns }
+
+    /// It gets to this picture some time and shows it, for another clip than the one that has decoded it.
+    func awaits(_ picture: Int) -> Bool { forward && takesTurns && picture >= front && !isPassed(picture) }
+
+    /// One of several clips that show the film at different times, side by side and for more than two seconds. (A transition is over sooner.)
+    var isInStep: Bool { forward && !single && takesTurns && shown > 60 }
+    /// The memory for all that it will show until it is where that one is now.
+    func room(to other: Decoder) -> Int { (other.front - front) / stride * frameBytes }
 
     /// True when it gets to this picture soon by itself.
     func covers(_ picture: Int) -> Bool { forward && picture >= front && picture <= front + reach * stride && CACurrentMediaTime() - used < 1 }
@@ -178,8 +190,8 @@ class Decoder: @unchecked Sendable {
         // Effects ask for all that is no further away than `span`, and before long. (Drawing the first of them can take a second.)
         if single { return Double(abs(picture - front)) / max(Double(span), table.rate) }
         let ahead = forward ? picture - front : front - picture
-        // What was just shown is needed later than what comes next, if at all.
-        return Double(ahead >= 0 ? ahead : -ahead <= trail ? 1 : -2 * ahead) / table.rate
+        // What was just shown is needed later than what comes next, if at all. (In thrift what nobody asks for any more makes room for what somebody does.)
+        return (store.sparing && isPassed(picture) ? 60 : 0) + Double(ahead >= 0 ? ahead : -ahead <= trail ? 1 : -2 * ahead) / table.rate
     }
 
     /// How many samples have to be decoded before this picture is there.
@@ -279,7 +291,8 @@ class Decoder: @unchecked Sendable {
             frameBytes = max(1, frame.bytes)
             troubles = 0
             // (In thrift only what will be asked for is kept: the rest would push that out.)
-            footage?.took(sample, frame, self, keep: single ? !job.onTheWay : !(store.sparing && isPassed(Int(table.pictures[sample]))))
+            let p = Int(table.pictures[sample]), isIdle = store.sparing && isPassed(p) && footage?.decoders.contains { $0.awaits(p) } != true
+            footage?.took(sample, frame, self, keep: single ? !job.onTheWay : !isIdle)
         } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
             // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
             footage?.falseStarts.insert(begin)

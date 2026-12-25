@@ -213,8 +213,9 @@ final class FrameStore: @unchecked Sendable {
     private var working: (count: Int, room: Int) {
         let now = CACurrentMediaTime()
         if now - crowd.at > 0.1 {
-            let all = footage.flatMap(\.decoders).filter { $0.isAtWork(now) }
-            crowd = (max(1, all.count), all.reduce(0) { $0 + $1.room }, now)
+            let all = footage.flatMap(\.decoders).filter { $0.isAtWork(now) }, room = all.reduce(0) { $0 + $1.room }, more = footage.reduce(0) { $0 + $1.between }
+            // (Only a part of what is between them is of no use: then each has to decode all of it by itself.)
+            crowd = (max(1, all.count), room + (room + more <= most ? more : 0), now)
         }
         return (crowd.count, crowd.room)
     }

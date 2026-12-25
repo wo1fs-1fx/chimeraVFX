@@ -349,6 +349,12 @@ final class Footage: FrameOwner, @unchecked Sendable {
 
     func end(_ d: Decoder) { d.close(); decoders.removeAll { $0 === d } }
 
+    /// The memory for what lies between clips that show it at different times: with that, only the first of them has to decode it.
+    var between: Int {
+        let all = decoders.filter(\.isInStep).sorted { $0.front < $1.front }
+        return zip(all, all.dropFirst()).reduce(0) { $0 + $1.0.room(to: $1.1) }
+    }
+
     func wait(for sample: Int, now: Double) -> Double {
         let p = Int(table.pictures[sample])
         return decoders.reduce(now - used + 5) { min($0, $1.asked.contains(p) ? 0 : $1.wait(for: p) + (store.sparing && $1.isAtWork(now) ? 0 : now - $1.used)) }

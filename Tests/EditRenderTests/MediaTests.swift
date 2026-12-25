@@ -469,6 +469,24 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
     }
 
+    /// Clips that show the same film at different times: the first one decodes it, and the others find what they need, although that one shows other pictures.
+    @Test func layersOfOneFilm() async throws {
+        try await thrift(["s1"], 420, room: 60) { films in
+            let m = films[0], f = try #require(footage(m)), stats = { FrameStore.shared.lock.withLock { (f.decoders.map(\.arrivals), f.between) } }
+            for k in 0..<70 {
+                for (i, v) in ["a", "b", "c"].enumerated() { #expect(numbers(m, [(Double(k * 4 + i * 39) + 0.5) / 30], v) == [k * 4 + i * 39]) }
+                // A transition from one moment of a film to another is no reason to keep all between them.
+                if k == 40 { #expect(stats().1 == 0) }
+            }
+            let (all, between) = stats()
+            #expect(all.count == 3 && all.reduce(0, +) < 560, "\(all)")
+            #expect(between > 2 * (39 / 4) * 90_000 && between < 2 * (39 / 4) * 100_000, "\(between)")
+            // One of them is over.
+            for k in 70..<78 { #expect(numbers(m, [(Double(k * 4) + 0.5) / 30], "a") == [k * 4]) }
+            #expect(stats().1 == 0)
+        }
+    }
+
     /// 60 pictures a second in a video of 24 go by two and by three in turns. Pictures that no other is made from are left out on the way, but not the one that shows next.
     @Test func unevenSteps() async throws {
         let m = try await stage.film("uneven.mp4", times: beat(240, 60), group: 240), f = try #require(footage(m)), all = (0..<90).map { Int(Double($0) * 2.5 + 0.1) }
