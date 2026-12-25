@@ -42,6 +42,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// many show earlier moments, too. Now and the time before: the next picture of the same clip will need as many.
     private struct Look { var turn: Int, first: Int, far = 0, before = 0 }
     private var looks: [ID: Look] = [:]
+    /// How many pictures the effects of a clip that is exported need at a time: at most, and now, from the one that leads to the oldest.
+    private struct Recall { var most = 0, lead = -1, oldest = -1; var now: Int { abs(lead - oldest) } }
+    private var recalls: [ID: Recall] = [:]
     /// The right picture, when another was given instead while scrubbing, and who wants to know when it is there.
     private var owed: (picture: Int, tell: @Sendable () -> Void)?
 
@@ -161,9 +164,12 @@ final class Footage: FrameOwner, @unchecked Sendable {
     }
 
     /// Gets ready to show a time soon, and what follows it or, playing backwards, comes before it. Doesn't wait.
-    func prepare(_ time: Double, viewer: ID, backward: Bool = false) {
+    /// - Parameter recall: how many seconds of it effects will need at a time.
+    func prepare(_ time: Double, viewer: ID, backward: Bool = false, recall: Double = 0) {
         store.lock.lock(); defer { store.lock.unlock() }
         let p = table.picture(at: time)
+        if !decoders.contains(where: { $0.viewer == viewer }) { recalls[viewer] = nil }
+        if recall > 0 { recalls[viewer, default: Recall()].most = Int(min(600, recall * table.rate).rounded(.up)) }
         // Somebody else who is about to get there will bring it along.
         if CACurrentMediaTime() < hopelessUntil || decoders.contains(where: { $0.viewer != viewer && $0.covers(p) }) { return }
         used = CACurrentMediaTime()
@@ -204,7 +210,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         }
         d.viewer = viewer
         d.single = single
-        d.span = single ? span(picture, viewer) : 0
+        d.span = single ? span(picture, viewer) : recalls[viewer].map { max($0.most, $0.now) } ?? 0
         d.turn = store.turn
         d.look(at: picture, now)
         return d.isSafe ? tryHardware(insteadOf: d, picture, now) : d
@@ -221,10 +227,16 @@ final class Footage: FrameOwner, @unchecked Sendable {
     }
 
     /// The same when it is known beforehand. Who says so first for a picture knows best: then come the effects one by one.
-    func expect(from: Double, to: Double, viewer: ID) {
+    func expect(from: Double, to: Double, viewer: ID, single: Bool) {
         store.lock.lock(); defer { store.lock.unlock() }
-        guard looks[viewer]?.turn != store.turn, case let p = table.picture(at: to) else { return }
-        looks[viewer] = Look(turn: store.turn, first: p, far: abs(p - table.picture(at: from)))
+        let p = table.picture(at: to), oldest = table.picture(at: from)
+        if single {
+            if looks[viewer]?.turn != store.turn { looks[viewer] = Look(turn: store.turn, first: p, far: abs(p - oldest)) }
+        } else if case var r = recalls[viewer] ?? Recall(), p == r.lead ? abs(p - oldest) > r.now : !(min(r.lead, r.oldest)...max(r.lead, r.oldest)).contains(p) {
+            r.lead = p
+            r.oldest = oldest
+            recalls[viewer] = r
+        }
     }
 
     /// Without the video hardware, many layers at once can be too much for a busy Mac. So after a while another decoder tries it alongside,
@@ -350,7 +362,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// Whether the next single picture may show it: often that is only a little later than this one, and effects look back as far.
     func isRecalled(_ sample: Int) -> Bool { let p = Int(table.pictures[sample]); return looks.values.contains { $0.turn == store.turn && abs(p - $0.first) < $0.far } }
 
-    func end(_ d: Decoder) { d.close(); decoders.removeAll { $0 === d } }
+    func end(_ d: Decoder) { d.close(); decoders.removeAll { $0 === d }; recalls[d.viewer] = nil }
 
     /// The memory for what lies between clips that show it at different times: with that, only the first of them has to decode it.
     var between: Int {

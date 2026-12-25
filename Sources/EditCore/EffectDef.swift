@@ -162,6 +162,11 @@ public enum EffectMemory: Sendable {
         case .feedback(let warmup): Double(max(1, min(EffectMemory.longest, warmup(v))) + 1) / fps
         }
     }
+
+    /// How many seconds lie between the oldest and the newest picture that it asks for, with the one of now among them.
+    public func span(_ v: ParamValues, fps: Double, time: Double) -> Double {
+        if case .frames(let f) = self { past(v, fps: fps, time: time) + max(0, f(v, fps, time).max() ?? 0) } else { past(v, fps: fps, time: time) }
+    }
 }
 
 /// Settings with a name: a starting point people can click and agents can ask for.

@@ -527,6 +527,47 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
     }
 
+    /// An export knows beforehand how many pictures effects need at a time, back and ahead: all along, only now and then, or more and more. There is room for just
+    /// these then, and none is decoded twice.
+    @Test(arguments: ["filmStrip", "tapeRewind", "tapePause", "signalLoss", "a group", "an adjustment"]) func roomForWhatEffectsNeed(_ way: String) async throws {
+        let store = FrameStore.shared, usual = store.most, n = 110
+        let m = try await stage.film("large.mov", .hevc, times: beat(n), group: n, more: [AVVideoWidthKey: 3840, AVVideoHeightKey: 2160], compression: [AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 20_000_000])
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30)
+        p.media = [m]
+        let fx = Effect(id: "e", type: way.contains(" ") ? "filmStrip" : way)
+        var c = Clip(id: "c", kind: .video, name: "c", lane: 0, duration: 1.6)
+        c.media = m.id
+        c.sourceIn = 1.5
+        var over = Clip(id: "g", kind: way == "a group" ? .comp : .adjustment, name: "g", lane: 1, duration: 1.6)
+        over.effects = [fx]
+        switch way {
+        case "a group":
+            p.comps.append(Comp(id: "inner", name: "Inner", width: 320, height: 180, fps: 30))
+            p.edit("inner") { $0.clips = [c] }
+            over.comp = "inner"
+            p.edit("main") { $0.clips = [over] }
+        case "an adjustment": p.edit("main") { $0.clips = [c, over] }
+        default:
+            c.effects = [fx]
+            p.edit("main") { $0.clips = [c] }
+        }
+        defer { MediaPool.sparing = false; store.lock.withLock { store.most = usual } }
+        store.lock.withLock { store.most = 1200 << 20 }
+        /// How many pictures were decoded and kept, and the most memory there was for them.
+        func export(_ sparing: Bool) throws -> (count: Int, room: Int) {
+            MediaPool.sparing = sparing
+            forgetPictures()
+            var room = 0
+            let before = store.lock.withLock { store.poured }
+            let r = try Exporter.export(p, to: stage.file("out.mp4"), ExportSettings(), media: MediaPool(.export), sound: Mixer(), subjects: nil) { _ in room = max(room, store.lock.withLock { store.limit }); return true }
+            #expect(r.problems.isEmpty, "\(r.problems)")
+            return ((store.lock.withLock { store.poured } - before) / 12_440_000, room)
+        }
+        let all = try export(false), few = try export(true)
+        #expect(few.count <= all.count + 6 && few.count <= n, "\(way): \(few.count) instead of \(all.count)")
+        #expect(all.room == 1200 << 20 && few.room < 900 << 20, "\(way): \(few.room >> 20) MB")
+    }
+
     /// Clips that show the same film at different times: the first one decodes it, and the others find what they need, although that one shows other pictures.
     @Test func layersOfOneFilm() async throws {
         try await thrift(["s1"], 420, room: 60) { films in

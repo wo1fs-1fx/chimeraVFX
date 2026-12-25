@@ -95,9 +95,9 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     }
 
     public func expect(_ item: MediaItem, project: ID, from: Double, to: Double, viewer: ID) {
-        // (What is played or exported has been here a moment ago.)
-        guard use == .stills, item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return }
-        f.expect(from: from, to: to, viewer: named(viewer))
+        // (What is played or exported has been here a moment ago, and with somebody watching there is room for it.)
+        guard use == .stills || MediaPool.sparing, item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return }
+        f.expect(from: from, to: to, viewer: named(viewer), single: use == .stills)
     }
 
     public func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame? {
@@ -140,7 +140,8 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     /// - Parameters:
     ///   - isNew: the composition isn't on screen yet itself, so what it begins with is needed too.
     ///   - scale: how large it is drawn.
-    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, scale: Double = 1, depth: Int = 0) {
+    ///   - outside: how many seconds effects need at a time that work on all of it.
+    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, scale: Double = 1, outside: Double = 0, depth: Int = 0) {
         guard depth < 6 else { return }
         let back = to < from, first = min(from, to), last = max(from, to)
         // Transitions show a clip before it starts and after it ends. Finding those of a whole film takes long, so only the ones close by.
@@ -179,14 +180,17 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                     }
                 } else {
                     let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
+                    // (With somebody watching there is room for it anyway.)
+                    let recall = MediaPool.sparing ? e.longestPast(of: clip, outside: outside) : 0
                     DispatchQueue.global(qos: .userInitiated).async {
-                        if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward) }
+                        if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward, recall: recall) }
                     }
                 }
             case .comp:
                 guard let inner = project.comp(clip.comp) else { continue }
                 let large = size(inner.width, inner.height, clip) / Double(max(inner.width, inner.height, 1))
-                prepare(project, inner, from: e.sourceTime(clip, at: enters), to: e.sourceTime(clip, at: leaves), isNew: isComing, scale: large, depth: depth + 1)
+                prepare(project, inner, from: e.sourceTime(clip, at: enters), to: e.sourceTime(clip, at: leaves), isNew: isComing, scale: large,
+                        outside: MediaPool.sparing ? e.longestPast(of: clip, outside: outside) : 0, depth: depth + 1)
             default: break
             }
         }

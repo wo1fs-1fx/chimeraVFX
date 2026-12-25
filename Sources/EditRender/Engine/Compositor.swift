@@ -122,14 +122,7 @@ extension FrameContext {
     }
 
     /// How many seconds before a time the effects of a clip ask for.
-    private func past(of clip: Clip, _ comp: Comp, at time: Double) -> Double {
-        clip.effects.reduce(0) { sum, fx in
-            guard fx.enabled, let def = EffectRegistry.shared[fx.type] else { return sum }
-            if case .none = def.memory { return sum }
-            let t = time - clip.start
-            return sum + def.memory.past(evaluator(comp).values(fx, def, clip: clip, at: t), fps: comp.rate.value, time: t + fx.ahead)
-        }
-    }
+    private func past(of clip: Clip, _ comp: Comp, at time: Double) -> Double { evaluator(comp).past(of: clip, at: time) }
 
     /// Transitions that run at a time, in the order they began.
     private func running(_ comp: Comp, at time: Double) -> [TransitionWindow] {

@@ -233,6 +233,34 @@ public final class Evaluator: @unchecked Sendable {
         return ParamValues(out)
     }
 
+    /// How many seconds before a time of the composition the effects of a clip ask for.
+    /// - Parameter all: up to the newest that they ask for, not only up to now.
+    public func past(of clip: Clip, at time: Double, all: Bool = false) -> Double {
+        clip.effects.reduce(0) { sum, fx in
+            guard fx.enabled, let def = EffectRegistry.shared[fx.type] else { return sum }
+            if case .none = def.memory { return sum }
+            let t = time - clip.start, v = values(fx, def, clip: clip, at: t), fps = comp.rate.value
+            return sum + (all ? def.memory.span(v, fps: fps, time: t + fx.ahead) : def.memory.past(v, fps: fps, time: t + fx.ahead))
+        }
+    }
+
+    /// How many seconds of its film effects need at a time at most while a clip shows, those of adjustments above it included. Some look back only now and then.
+    /// (Looked up at forty moments, as it only tells how much to keep.)
+    /// - Parameter outside: how many those need that work on the whole composition.
+    public func longestPast(of clip: Clip, outside: Double = 0) -> Double {
+        func remembers(_ c: Clip) -> Bool {
+            c.effects.contains { if $0.enabled, let def = EffectRegistry.shared[$0.type], case .none = def.memory { false } else { $0.enabled } }
+        }
+        let those = [clip] + comp.clips.filter { $0.kind == .adjustment && $0.enabled && $0.lane > clip.lane && $0.start < clip.end && $0.end > clip.start }
+        let work = those.filter(remembers)
+        guard outside > 0 || !work.isEmpty else { return 0 }
+        return (0..<40).reduce(0) { most, i in
+            let t = clip.duration * (Double(i) + 0.5) / 40, at = clip.start + t
+            let back = work.reduce(outside) { $1.start <= at && at < $1.end ? $0 + past(of: $1, at: at, all: true) : $0 }
+            return back > 0 ? max(most, abs(pictureTime(clip, at: t) - pictureTime(clip, at: t - back))) : most
+        }
+    }
+
     public func values(_ mask: Mask, clip: Clip, at t: Double) -> ParamValues {
         var out: [String: Value] = [:]
         for s in ClipProps.mask { out[s.id] = value(mask.props[s.id], s, clip, t, "\(clip.id).\(mask.id).\(s.id)") }

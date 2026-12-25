@@ -57,7 +57,7 @@ class Decoder: @unchecked Sendable {
     /// away as fast as they come.
     private var fuel = 0
     private var awake = false
-    private var frameBytes = 4 << 20
+    private var frameBytes = 4 << 20 { didSet { if frameBytes != oldValue { store.needsChanged() } } }
 
     init(_ footage: Footage, viewer: ID, isSafe: Bool = false) {
         self.footage = footage
@@ -100,7 +100,8 @@ class Decoder: @unchecked Sendable {
         store.looked += 1
         lookNumber = store.looked
         guard picture != looks.last else { return wake() }
-        if isNear(picture), let lo = looks.min(), let hi = looks.max() {
+        // What effects look back to is known beforehand in an export. It changes nothing about where things go.
+        if !single, span > 0, case let ago = forward ? front - picture : picture - front, ago > 0, ago <= span { lag = max(lag, ago) } else if isNear(picture), let lo = looks.min(), let hi = looks.max() {
             if picture > hi { move(to: picture, by: picture - hi) } else if picture < lo { move(to: picture, by: picture - lo) }
             // Something between those of late: an echo when it is still here, a step back when it isn't.
             else if footage?.isHere(picture) == true { lag = max(lag, abs(front - picture)) } else { looks = []; front = picture }
@@ -145,7 +146,7 @@ class Decoder: @unchecked Sendable {
     /// How many pictures to have ready ahead: a quarter of a second, or a whole one when going backwards, as groups are decoded from
     /// their beginning for that. Less when memory is short.
     private var reach: Int {
-        let share = Double(store.share(of: self) / frameBytes)
+        let share = Double(store.share(of: self) / frameBytes - span)
         // (In thrift one ahead has to do where there is no room for four: a second would push out what another layer needs.)
         return forward ? Int(max(store.sparing && share < 4 ? 1 : 2, min(16, max(4, table.rate / 4), share / 3))) : Int(max(3, min(120, table.rate, share / 2)))
     }
@@ -255,8 +256,8 @@ class Decoder: @unchecked Sendable {
     private func step(toward picture: Int) -> Int {
         let goal = Int(table.samples[picture])
         var start = start(for: goal)
-        // When effects will ask for something before that start, too, it is all done in one go.
-        if span > 0, case let oldest = max(0, picture - span), start > Int(table.samples[oldest]), let first = (oldest..<picture).first(where: isMissing) { start = self.start(for: Int(table.samples[first])) }
+        // When effects will ask for something before that start, too, it is all done in one go. (What goes on has it already.)
+        if span > 0, single || origin < 0, case let oldest = max(0, picture - span), start > Int(table.samples[oldest]), let first = (oldest..<picture).first(where: isMissing) { start = self.start(for: Int(table.samples[first])) }
         if origin < 0 || origin > start || next < start || next > goal { origin = start; next = start }
         while next < goal, canSkip(next, toward: picture) { next += 1 }
         defer { next += 1 }

@@ -120,7 +120,8 @@ final class FrameStore: @unchecked Sendable {
     /// Thrift has cost time: something was decoded again that would still be here with the usual limit. So that one counts until all decoders are done.
     private var isShort = false
     /// How much ever came in, in bytes, and how much it was when a picture was thrown out for want of room.
-    private var poured = 0, thrown: [Int: [Int: Int]] = [:]
+    private(set) var poured = 0
+    private var thrown: [Int: [Int: Int]] = [:]
     private var squeeze = (share: 1.0, until: 0.0)
     private var pressure: DispatchSourceMemoryPressure?
     private var crowd = (count: 1, room: 0, at: 0.0)
