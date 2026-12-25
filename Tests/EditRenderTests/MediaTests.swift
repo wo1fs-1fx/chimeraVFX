@@ -912,6 +912,72 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(took < 0.1)
     }
 
+    /// A decoder with what the Mac's video hardware does when it starts afresh, or gets something damaged: everything made from what is lost is lost, too, until it begins at a start again.
+    private final class Frail: Decoder, @unchecked Sendable {
+        /// What all of them share: how often the hardware has started afresh, which samples are damaged, and how many were decoded.
+        final class Hardware: @unchecked Sendable {
+            let lock = NSLock()
+            var starts = 0, damaged: Set<Int> = [], fed = 0
+            /// It starts afresh by itself after so many.
+            var often = Int.max
+        }
+        private let hardware: Hardware, line = DispatchQueue(label: "test.frail")
+        private var seen: Int, isLost = false
+
+        init(_ f: Footage, viewer: ID, _ h: Hardware) { hardware = h; seen = h.lock.withLock { h.starts }; super.init(f, viewer: viewer) }
+
+        override var most: Int { 5 }
+        override func feed(_ job: Job) {
+            line.async { [self] in
+                hardware.lock.withLock {
+                    hardware.fed += 1
+                    if hardware.fed % hardware.often == 0 { hardware.starts += 1 }
+                    if job.jump || table.starts.contains(Int32(job.sample)) { isLost = false }
+                    if seen < hardware.starts || hardware.damaged.contains(job.sample) { isLost = true }
+                    seen = hardware.starts
+                }
+                var b: CVPixelBuffer?
+                if !isLost { CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &b) }
+                arrived(job, b)
+            }
+        }
+    }
+
+    /// When some program feeds the Mac's video hardware something it can't take, all others lose what was in it at that moment, too. That passed for damaged files: up to the next start the picture
+    /// before stayed on screen, in exports as well, and for ever in a film with a single start.
+    @Test(arguments: [false, true]) func lostInTheHardware(_ sparing: Bool) {
+        let store = FrameStore.shared, wasSparing = store.lock.withLock { store.sparing }
+        store.spare(sparing)
+        defer { store.spare(wasSparing) }
+        func film(_ starts: [Int32], _ h: Frail.Hardware) -> Footage {
+            Footage(table: FrameTable(stamps: (0..<120).map { Int64($0) }, scale: 30, starts: starts), colors: .ours, hasAlpha: false, seed: 1) { f, v, _ in Frail(f, viewer: v, h) }
+        }
+        func number(_ f: Footage, _ picture: Int, _ viewer: ID) -> Int? { f.frame(at: (Double(picture) + 0.2) / 30, viewer: viewer)?.place?.number }
+        for starts in [[0, 30, 60, 90], [0]] as [[Int32]] {
+            // Three look at the film, two of them in the same group, and it happens four times.
+            let h = Frail.Hardware(), f = film(starts, h)
+            for i in 0..<60 {
+                if [0, 20, 21, 45].contains(i) { h.lock.withLock { h.starts += 1 } }
+                for (v, p) in [("a", i), ("b", i + 10), ("c", i + 55)] { let got = number(f, p, v); #expect(got == p, "\(starts) \(v)") }
+            }
+        }
+        // What is damaged is still replaced by the one before it, and isn't tried again and again.
+        let h = Frail.Hardware(), f = film([0, 30, 60, 90], h)
+        h.damaged = [40]
+        for p in 0..<120 { let got = number(f, p, "a"); #expect(got == (40..<60 ~= p ? 39 : p)) }
+        #expect(h.lock.withLock { h.fed } < 160, "\(h.fed)")
+        // Not even where all of it is.
+        let g = film((0..<10).map { $0 * 12 }, h)
+        h.lock.withLock { h.damaged = Set((0..<10).map { $0 * 12 + 6 }); h.fed = 0 }
+        for p in 0..<120 { let got = number(g, p, "a"); #expect(got == p - max(0, p % 12 - 5)) }
+        #expect(h.lock.withLock { h.fed } < 170, "\(h.fed)")
+        // Where it never gets as far as that, nobody waits for ever.
+        let e = Frail.Hardware(), far = film([0], e)
+        e.often = 40
+        let got = number(far, 100, "a")
+        #expect(got != nil && e.lock.withLock { e.fed } < 1000, "\(String(describing: got)) \(e.fed)")
+    }
+
     /// An edit list can play a stretch more than once, so that one stored picture shows at several times. An export waited for ever for the second of them, and so did somebody who only
     /// wanted to see that one: what was decoded for it was taken for the first, which is long over.
     @Test(arguments: [false, true]) func stretchesThatPlayTwice(_ sparing: Bool) {

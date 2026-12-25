@@ -22,6 +22,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private(set) var decoders: [Decoder] = []
     /// Samples that can't be decoded.
     private var broken: Set<Int> = []
+    /// Samples that have failed once, and when. And how many have failed twice.
+    private var doubtful: [Int: Double] = [:], failures = 0
     /// Samples the file calls starting points, but aren't, and samples nothing is made from although the file doesn't say so.
     var falseStarts: Set<Int> = [], foundSpare: Set<Int> = []
     /// Nobody can decode it before this time: for ever when it is of a kind macOS can't decode, or was closed.
@@ -334,6 +336,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     func took(_ sample: Int, _ frame: DecodedFrame?, _ d: Decoder, keep: Bool = true) {
         if let frame {
             broken.remove(sample)
+            if !doubtful.isEmpty { doubtful[sample] = nil }
             doubted = nil
             if hopelessUntil < .infinity { hopelessUntil = 0; pause = 10 }
             if found == nil {
@@ -353,6 +356,19 @@ final class Footage: FrameOwner, @unchecked Sendable {
             owed = nil
             DispatchQueue.global(qos: .userInteractive).async(execute: o.tell)
         }
+    }
+
+    /// Whether a sample that has failed deserves another try. When some program feeds the Mac's video hardware something it can't take, that starts afresh, and what all
+    /// others had in it at that moment is lost: "bad data", says the system, and says the same of everything made from it. So only what fails a second time is damaged. (After
+    /// a damaged one in the same group nothing is tried twice, nor in a film that is damaged in several places: that would take long.)
+    /// - Parameter began: when decoding began that led to it. Two decoders can lose the same sample at once.
+    func isWorthAnotherTry(_ sample: Int, since began: Double) -> Bool {
+        let start = table.start(for: sample, except: falseStarts)
+        if failures >= 3 || broken.contains(where: { $0 >= start && $0 < sample }) { return false }
+        guard let first = doubtful[sample] else { doubtful[sample] = CACurrentMediaTime(); return true }
+        if first >= began { return true }
+        failures += 1
+        return false
     }
 
     /// A decoder says that macOS can't decode this. It is only believed when another one says so too, a moment later: on a Mac that is short of

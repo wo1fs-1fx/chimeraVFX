@@ -39,7 +39,7 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
         guard let data = read(job.sample), let format = CMSampleBufferGetFormatDescription(data) else { return arrived(job, nil) }
         if usesImageIO.withLock({ $0 }) { return DispatchQueue.global(qos: .userInitiated).async { [self] in arrived(job, VideoDecoder.image(data)) } }
         if job.onTheWay, file.codec == kCMVideoCodecType_H264, isSpare(data, format) { return skipped(job) }
-        if job.jump, job.sample > 0, needsOthers(data, format) { return arrived(job, nil) }
+        if job.jump, job.sample > 0, needsOthers(data, format) { return refused(job) }
         let status = file.isPlain ? kVTCouldNotFindVideoDecoderErr : open(format)
         guard status == noErr, let session else {
             guard status == kVTCouldNotFindVideoDecoderErr else { return failed(job, hopeless: !isPassing(status)) }

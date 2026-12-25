@@ -52,12 +52,14 @@ class Decoder: @unchecked Sendable {
     /// Seconds spent on samples before those that are on their way now, and since when those are.
     private var busy = 0.0, busyFrom = 0.0
     private(set) var closed = false
-    /// The next sample to decode, and the one decoding began with (-1: not yet).
-    private var next = 0, origin = -1
-    /// The samples being decoded, each with the one decoding began with.
-    private var flying: [Int: Int] = [:]
+    /// The next sample to decode, and the one decoding began with (-1: not yet), and when that was.
+    private var next = 0, origin = -1, began = 0.0
+    /// The samples being decoded, each with the one decoding began with, and when that was.
+    private var flying: [Int: (origin: Int, began: Double)] = [:]
     /// Counts new beginnings after a breakdown, so that late results from before aren't mistaken for new ones.
     private var run = 0, isFresh = true, troubles = 0, restsUntil = 0.0
+    /// How often in a row it has begun again because something was lost, without getting to what it was after.
+    private var retries = 0
     /// How many more samples may be decoded before somebody looks at another picture. Ends the work when pictures have to be thrown
     /// away as fast as they come.
     private var fuel = 0
@@ -81,6 +83,8 @@ class Decoder: @unchecked Sendable {
         let jump: Bool
         /// Nobody wants to see it: it is only on the way to another.
         let onTheWay: Bool
+        /// It is what decoding is after.
+        let isGoal: Bool
     }
 
     /// Decodes a sample and hands the result to `arrived`, now or later. Runs on the queue, without the lock.
@@ -255,9 +259,10 @@ class Decoder: @unchecked Sendable {
         if rest > 0 { queue.asyncAfter(deadline: .now() + rest) { [weak self] in self?.work() }; return nil }
         let s = step(toward: goal)
         if flying.isEmpty { busyFrom = CACurrentMediaTime() }
-        flying[s] = origin
+        flying[s] = (origin, began)
         defer { isFresh = false }
-        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && s != Int(table.samples[goal]) && isUnwanted(s, toward: goal))
+        let isGoal = s == Int(table.samples[goal])
+        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && !isGoal && isUnwanted(s, toward: goal), isGoal: isGoal)
     }
 
     private func isMissing(_ picture: Int) -> Bool { flying[Int(table.samples[picture])] == nil && footage?.isHere(picture) == false }
@@ -285,7 +290,7 @@ class Decoder: @unchecked Sendable {
         var start = start(for: goal)
         // When effects will ask for something before that start, too, it is all done in one go. (What goes on has it already.)
         if span > 0, single, case let oldest = max(0, picture - span), start > Int(table.samples[oldest]), let first = (oldest..<picture).first(where: isMissing) { start = self.start(for: Int(table.samples[first])) }
-        if origin < 0 || origin > start || next < start || next > goal { origin = start; next = start }
+        if origin < 0 || origin > start || next < start || next > goal { origin = start; next = start; began = CACurrentMediaTime() }
         while next < goal, canSkip(next, toward: picture) { next += 1 }
         defer { next += 1 }
         return next
@@ -322,23 +327,49 @@ class Decoder: @unchecked Sendable {
     func arrived(_ job: Job, _ image: CVPixelBuffer?) {
         let frame = image.map { DecodedFrame($0) }, sample = job.sample
         store.lock.lock(); defer { store.lock.unlock() }
-        guard !closed, job.run == run, let begin = flying.removeValue(forKey: sample) else { return }
+        guard !closed, job.run == run, let (begin, since) = flying.removeValue(forKey: sample) else { return }
         cameBack()
         if let frame {
             frameBytes = max(1, frame.bytes)
             troubles = 0
+            if job.isGoal { retries = 0 }
             // What somebody waits for is kept in any case. (In thrift, of the rest only what will be asked for: the others would push that out.)
             let isIdle = single ? job.onTheWay : store.sparing && isPassed(picture(of: sample)) && footage?.isAwaited(sample) != true
             footage?.took(sample, frame, self, keep: isAsked(sample) || !isIdle)
+        } else if retries < 5, footage?.isWorthAnotherTry(sample, since: since) == true {
+            retries += 1
+            beginAnew()
         } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
-            // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
-            footage?.falseStarts.insert(begin)
-            if origin == begin { origin = -1 }
+            isNoStart(begin)
         } else {
             footage?.took(sample, nil, self)
         }
         store.lock.broadcast()
         wake()
+    }
+
+    /// Decoding can't begin with this sample: it is made from others.
+    func refused(_ job: Job) {
+        store.lock.lock(); defer { store.lock.unlock() }
+        guard !closed, job.run == run, flying.removeValue(forKey: job.sample) != nil else { return }
+        cameBack()
+        isNoStart(job.sample)
+        store.lock.broadcast()
+        wake()
+    }
+
+    /// The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
+    private func isNoStart(_ sample: Int) {
+        footage?.falseStarts.insert(sample)
+        if origin == sample { origin = -1 }
+    }
+
+    /// Begins with a new decoder. What is still on its way counts no more: it can be made from what was lost.
+    private func beginAnew() {
+        run += 1
+        isFresh = true
+        origin = -1
+        flying = [:]
     }
 
     /// It was on the way to another, and it turned out that nothing is made from it.
@@ -364,10 +395,7 @@ class Decoder: @unchecked Sendable {
         guard !closed, job.run == run else { return }
         troubles += 1
         if hopeless || troubles > 3 { footage?.replace(self, hopeless: hopeless) } else {
-            run += 1
-            isFresh = true
-            origin = -1
-            flying = [:]
+            beginAnew()
             // The first time, the Mac has probably slept. After that, what is missing (memory, a free place in the hardware) needs a moment.
             if troubles + tries > 1 { restsUntil = CACurrentMediaTime() + min(4, 0.5 * Double(troubles << tries)) }
             wake()
