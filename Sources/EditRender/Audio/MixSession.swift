@@ -30,7 +30,7 @@ final class SourcePool: @unchecked Sendable {
         if c.kind == .comp {
             guard let inner = c.comp.flatMap({ plan.inner[$0] }) else { return nil }
             key = "\(inner.key)|\(waits)"
-            source = shared(key) { CompSound(inner, self) }
+            source = shared(key) { CompSound(inner, self, waits: waits) }
         } else {
             guard let item = plan.project.item(c.media), let s = try? store.sound(item, project: plan.project.id) else { return nil }
             if !waits { s.goOn() }
@@ -42,7 +42,7 @@ final class SourcePool: @unchecked Sendable {
 
     /// A whole composition at another speed with its pitch kept, for playing it.
     func whole(_ plan: SoundPlan, speed: Double, waits: Bool) -> SampleSource {
-        let key = "\(plan.key)|\(waits)", source = shared(key) { CompSound(plan, self) }
+        let key = "\(plan.key)|\(waits)", source = shared(key) { CompSound(plan, self, waits: waits) }
         return speed == 1 ? source : shared("\(key)|\(speed)") { Stretcher(source, SteadyWarp(speed: speed)) }
     }
 
@@ -98,13 +98,16 @@ final class CompSound: SampleSource {
     /// Up to three at different places. The one used last is at the end.
     private var sessions: [MixSession] = []
 
-    init(_ plan: SoundPlan, _ pool: SourcePool) { self.plan = plan; self.pool = pool }
+    /// Not up to who reads: one that doesn't wait leaves holes, and would be gone on with by one that does.
+    private let waits: Bool
+
+    init(_ plan: SoundPlan, _ pool: SourcePool, waits: Bool) { self.plan = plan; self.pool = pool; self.waits = waits }
 
     func read(_ from: Int, _ count: Int, _ l: Samples, _ r: Samples, wait: Bool) -> Bool {
-        let whole = pages.read(from, count, l, r, wait: wait) { first, out, wait in
+        let whole = pages.read(from, count, l, r, wait: wait) { first, out, _ in
             if let i = sessions.firstIndex(where: { $0.position == first }) { sessions.append(sessions.remove(at: i)) } else {
                 if sessions.count == 3 { sessions.removeFirst() }
-                sessions.append(MixSession(plan, at: first, pool, waits: wait))
+                sessions.append(MixSession(plan, at: first, pool, waits: waits))
             }
             let s = sessions[sessions.count - 1]
             var whole = true

@@ -109,7 +109,7 @@ extension SourcePool {
         let source: SampleSource, key: String, length: Int, most: Int
         if v.clip.kind == .comp {
             guard let inner = v.clip.comp.flatMap({ plan.inner[$0] }) else { return nil }
-            source = CompSound(inner, self); key = inner.key; length = inner.voices.map(\.last).max() ?? 0; most = 20
+            source = CompSound(inner, self, waits: waits); key = inner.key; length = inner.voices.map(\.last).max() ?? 0; most = 20
         } else {
             guard let item = plan.project.item(v.clip.media), let s = try? store.sound(item, project: plan.project.id) else { return nil }
             if !waits { s.goOn() }

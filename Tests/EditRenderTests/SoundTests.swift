@@ -499,6 +499,35 @@ enum Studio {
         #expect(try there.peaks == Waveforms.make(later).peaks)
     }
 
+    /// A film cut out of one long recording: what is wanted next lies behind what the reader has just done. It has to get past that, and not begin before it again and again.
+    @Test func theReaderGetsPastWhatIsDone() throws {
+        let place = Studio.folder.appendingPathComponent("Cuts", isDirectory: true), x = Studio.noise(120, seed: 41), s = try SoundStore { place }.sound(try Studio.wav("cuts", [x])), c = DecodedSound.chunk
+        for (first, then) in [(10, 12), (25, 26), (33, 36), (20, 18)] {
+            // (That one, the one after it, and the one before: then the reader stands before the first again. A moment later it is written down that they are there.)
+            _ = s.samples(from: first * c + 100, count: 100)
+            usleep(250_000)
+            let done = DispatchSemaphore(value: 0), got = OSAllocatedUnfairLock(initialState: [Float]())
+            DispatchQueue.global().async { let part = s.samples(from: then * c + 100, count: 4_800).left; got.withLock { $0 = part }; done.signal() }
+            guard done.wait(timeout: .now() + 10) == .success else { Issue.record("\(then) never comes after \(first)"); return }
+            #expect(got.withLock { $0 } == Array(x[(then * c + 100)..<(then * c + 4_900)]))
+        }
+    }
+
+    /// A clip in a group sounds as it does without the group from the first time on: nothing is left out because it isn't decoded yet, and what isn't needed stays undecoded.
+    @Test func groupsWaitForTheirSound() throws {
+        let x = S.noise(120, seed: 42), f = try S.wav("grouped", [x]), store = SoundStore { Studio.folder.appendingPathComponent("Grouped", isDirectory: true) }, mixer = Mixer(store: store)
+        var c = Clip(id: "c", kind: .comp, name: "c", start: 0.5, duration: 6)
+        c.comp = "inner"
+        var p = try project([c]), inner = Comp(id: "inner", name: "Inner", width: 200, height: 100, fps: 30)
+        inner.magnetic = false
+        inner.clips = [clip("a", f, 0, 10, in: 40)]
+        p.comps.append(inner)
+        try list(inner.clips, in: &p)
+        let got = S.side(0, of: mixer.mix(p, comp: "main", from: 0, count: 7 * 48_000)), from = 40 * 48_000
+        #expect(S.apart(got[25_000..<300_000], x[(from + 1_000)..<(from + 276_000)]) < 1e-6)
+        #expect(try !store.sound(f).isComplete)
+    }
+
     /// An app and a server that have the same recording open: neither forgets, or does again, what the other one has done.
     @Test func programsShareWhatIsDecoded() throws {
         let place = Studio.folder.appendingPathComponent("Shared", isDirectory: true), f = try Studio.wav("shared", [Studio.noise(120, seed: 31), Studio.noise(120, seed: 32)])

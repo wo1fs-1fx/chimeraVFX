@@ -341,9 +341,9 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     }
 
     private func decode(_ c: Int) {
-        gate.lock(); let f = file; gate.unlock()
-        // (Another program may have done it since this one opened the file.)
-        if let done = f?.note(of: c) { return mark(c, done) }
+        gate.lock(); let f = file, isMissing = state[c] == DecodedSound.missing; gate.unlock()
+        // (Another program may have done it since this one opened the file. One that isn't missing is on the way to another: the reader has to get past it.)
+        if isMissing, let done = f?.note(of: c) { return mark(c, done) }
         do {
             let u = try unpacker ?? Unpacker(url, isHard: isHard)
             unpacker = u
