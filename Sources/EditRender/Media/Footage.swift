@@ -38,6 +38,10 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// Colors as the decoder reports them, for files that don't say.
     private var found: ColorInfo?
     private var used = CACurrentMediaTime()
+    /// What clips showed of it in single pictures: which first, while which of them, and how far from there the others were that effects asked for, as
+    /// many show earlier moments, too. Now and the time before: the next picture of the same clip will need as many.
+    private struct Look { var turn: Int, first: Int, far = 0, before = 0 }
+    private var looks: [ID: Look] = [:]
     /// The right picture, when another was given instead while scrubbing, and who wants to know when it is there.
     private var owed: (picture: Int, tell: @Sendable () -> Void)?
 
@@ -179,8 +183,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
         if free == nil {
             // A jump. Somebody else may be showing the same clip at another time (an export), so busy ones are left alone.
             let idle = decoders.filter { d in
-                // Nothing follows a single picture, so its decoder is free as soon as it is there.
-                if single, d.single { return d.asked.isEmpty }
+                // Nothing follows a single picture, so its decoder is free as soon as it is there. (Where decoding can only begin here and there it isn't
+                // sent back and forth between two clips that show at once.)
+                if single, d.single { return d.asked.isEmpty && (d.viewer == viewer || d.turn != store.turn || table.longestGroup <= 60) }
                 if d.viewer == viewer { return hurry || mine.count > 2 || now - d.used > 0.3 }
                 // Left over from a clip that is over.
                 return d.asked.isEmpty && now - d.used > 1
@@ -198,9 +203,19 @@ final class Footage: FrameOwner, @unchecked Sendable {
         }
         d.viewer = viewer
         d.single = single
+        d.span = single ? span(picture, viewer) : 0
         d.turn = store.turn
         d.look(at: picture, now)
         return d.isSafe ? tryHardware(insteadOf: d, picture, now) : d
+    }
+
+    /// How far back effects look from what this clip shows first.
+    private func span(_ picture: Int, _ viewer: ID) -> Int {
+        var l = looks[viewer] ?? Look(turn: store.turn, first: picture)
+        if l.turn == store.turn { l.far = max(l.far, abs(picture - l.first)) } else { l = Look(turn: store.turn, first: picture, before: l.far) }
+        if looks.count > 200 { looks = looks.filter { $0.value.turn > store.turn - 200 } }
+        looks[viewer] = l
+        return max(l.far, l.before)
     }
 
     /// Without the video hardware, many layers at once can be too much for a busy Mac. So after a while another decoder tries it alongside,
@@ -266,7 +281,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
                 found = ColorInfo(tags) ?? .usual(width: frame.width, height: frame.height)
             }
             frame.isSingle = d.single
-            frame.turn = store.turn
+            // (What only came by goes as soon as the picture is finished.)
+            frame.turn = d.asked.contains(Int(table.pictures[sample])) ? store.turn : store.turn - 1
             if keep { store.put(id, sample, frame) }
         } else {
             broken.insert(sample)
@@ -318,6 +334,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
 
     /// Here, or known to be damaged.
     func isHere(_ picture: Int) -> Bool { let s = Int(table.samples[picture]); return store[id, s] != nil || broken.contains(s) }
+
+    /// Whether the next single picture may show it: often that is only a little later than this one, and effects look back as far.
+    func isRecalled(_ sample: Int) -> Bool { let p = Int(table.pictures[sample]); return looks.values.contains { $0.turn == store.turn && abs(p - $0.first) < $0.far } }
 
     func end(_ d: Decoder) { d.close(); decoders.removeAll { $0 === d } }
 

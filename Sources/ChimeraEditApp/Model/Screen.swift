@@ -179,6 +179,10 @@ final class Screen: @unchecked Sendable {
         guard idle else { return restLater() }
         engine.forget()
         MediaPool.sparing = true
+        MediaPool.closeFiles()
+        // (Somebody may have come back this very moment.)
+        lock.lock(); let isBack = visible; lock.unlock()
+        if isBack { MediaPool.sparing = false }
     }
 
     /// How many pictures of the viewer's size it keeps.

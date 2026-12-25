@@ -20,6 +20,8 @@ class Decoder: @unchecked Sendable {
     var single = false
     /// While which single picture it was asked for something last (see `FrameStore.settle`).
     var turn = 0
+    /// How far back what comes by on the way is kept, because effects will ask for it.
+    var span = 0
     /// How many before it, one after the other, delivered nothing and were replaced by the next.
     var tries = 0
     /// Another one that tries, while this one does without the video hardware, whether that works again.
@@ -136,9 +138,11 @@ class Decoder: @unchecked Sendable {
         return forward ? Int(max(2, min(16, max(4, table.rate / 4), share / 3))) : Int(max(3, min(120, table.rate, share / 2)))
     }
 
-    /// The memory it needs to get on well, in bytes. Forward that is a handful of pictures. Backwards it is twice the stretch that is decoded in one go: with
-    /// less it would have to come from the beginning of each group again and again.
-    var room: Int { forward ? 80 << 20 : max(80 << 20, min(768 << 20, 2 * Int(min(120, table.rate)) * frameBytes)) }
+    /// The memory it needs to get on well, in bytes. Forward that is a handful of pictures. Backwards it is twice the stretch that is decoded in one go, and for
+    /// effects a little more than they look back: with less it would have to come from the beginning of each group again and again.
+    var room: Int {
+        max(80 << 20, forward ? 0 : min(768 << 20, 2 * Int(min(120, table.rate)) * frameBytes), span == 0 ? 0 : (span + 12) * frameBytes)
+    }
 
     /// True when it gets to this picture soon by itself.
     func covers(_ picture: Int) -> Bool { forward && picture >= front && picture <= front + reach * stride && CACurrentMediaTime() - used < 1 }
@@ -190,7 +194,7 @@ class Decoder: @unchecked Sendable {
         if flying.isEmpty { busyFrom = CACurrentMediaTime() }
         flying[s] = origin
         defer { isFresh = false }
-        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: (single || s != origin) && isUnwanted(s, toward: goal))
+        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && isUnwanted(s, toward: goal))
     }
 
     private func isMissing(_ picture: Int) -> Bool { flying[Int(table.samples[picture])] == nil && footage?.isHere(picture) == false }
@@ -224,9 +228,8 @@ class Decoder: @unchecked Sendable {
 
     private func isUnwanted(_ s: Int, toward picture: Int) -> Bool {
         let p = Int(table.pictures[s])
-        if single { return p != picture && !asked.contains(p) }
         // A few before it come along, for a step back.
-        return p < 0 || p < picture - (forward ? (stride > 1 ? 0 : 6) : reach) || footage?.isHere(p) != false
+        return p < 0 || p < picture - max(span, forward ? (stride > 1 ? 0 : 6) : reach) || footage?.isHere(p) != false
     }
 
     /// Begins later.

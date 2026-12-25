@@ -126,10 +126,13 @@ final class FrameStore: @unchecked Sendable {
 
     /// Counts the single pictures that were finished.
     private(set) var turn = 0
-    /// A single picture is finished: of what was decoded for such, only what this one shows stays, in case it is asked for again.
+    /// A single picture is finished: of what was decoded for such, only what this one shows stays, in case it is asked for again, and what the next may show.
     func settle() {
         lock.lock()
-        for (owner, own) in frames { for (i, f) in own where f.isSingle && f.turn < turn { remove(owner, i) } }
+        for (owner, own) in frames {
+            let film = owners[owner]?.it as? Footage
+            for (i, f) in own where f.isSingle && f.turn < turn && film?.isRecalled(i) != true { remove(owner, i) }
+        }
         // (And decoders that neither it nor the one before it needed: each holds up to 200 MB.)
         for f in footage { for d in f.decoders where d.single && d.asked.isEmpty && d.turn < turn - 1 { f.end(d) } }
         turn += 1
@@ -266,26 +269,28 @@ final class FrameStore: @unchecked Sendable {
         DecodedFrame.flush()
     }
 
-    /// Ends decoders nobody has used for some seconds, and forgets pictures nobody has looked at for minutes (or seconds, when nobody watches).
+    /// Ends decoders nobody has used for some seconds, and forgets pictures nobody has looked at for minutes (or seconds, when nobody watches, and single ones).
     func tidy(decoders: Double? = nil, pictures: Double? = nil) {
         lock.lock()
         let decoders = decoders ?? (sparing ? 2 : 6), pictures = pictures ?? (sparing ? 5 : 120)
         while closeOldest(idle: decoders) {}
-        for e in waits() { if e.wait > pictures { remove(e.owner, e.index) } else { break } }
+        for e in waits() where e.wait > (frames[e.owner]?[e.index]?.isSingle == true ? min(5, pictures) : pictures) { remove(e.owner, e.index) }
         lock.unlock()
         DecodedFrame.flush()
     }
 
-    /// Does that by itself, as long as there is something to give back.
+    /// Does that by itself, as long as there is something to give back. When nobody watches, files are closed after a minute, too: until then the disk
+    /// they are on can't be ejected.
     func tidyLater() {
         guard !willTidy else { return }
         willTidy = true
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { [weak self] in
             guard let self else { return }
             tidy()
+            let isOpen = MediaPool.sparing && OpenFiles.shared.tidy()
             lock.lock()
             willTidy = false
-            if holds { tidyLater() }
+            if holds || isOpen { tidyLater() }
             lock.unlock()
         }
     }

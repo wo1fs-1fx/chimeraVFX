@@ -202,6 +202,6 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     /// It can take long when a disk has to wake up, so not on the main thread.
     public static func lookAgain(_ items: [MediaItem], project: ID) { OpenFiles.shared.look(items, project: project) }
 
-    /// Closes files that haven't been used for a while. As long as they are open, the disk they are on can't be ejected.
-    public static func closeFiles() { OpenFiles.shared.tidy() }
+    /// Closes files that haven't been used for so many seconds. As long as they are open, the disk they are on can't be ejected.
+    public static func closeFiles(after seconds: Double = 60) { OpenFiles.shared.tidy(seconds) }
 }

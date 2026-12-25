@@ -673,7 +673,7 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
     /// Who has a decoder at work on it, without the names that pools add.
     private func viewers(_ f: Footage) -> [ID] { FrameStore.shared.lock.withLock { f.decoders.map { $0.viewer.components(separatedBy: "/").last ?? "" }.sorted() } }
 
-    /// For a poster, or for an agent that looks at a moment, only that one picture is made ready and kept.
+    /// For a poster, or for an agent that looks at a moment, only that one picture is kept, and nothing that follows is made ready.
     @Test func singlePicturesLeaveNothingBehind() async throws {
         let m = try await stage.film("single.mp4", times: beat(240)), f = try #require(footage(m)), stills = MediaPool(.stills)
         forgetPictures()
@@ -681,11 +681,13 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         for i in [150, 60, 61, 233, 5] {
             #expect(look(i) == i)
             try await Task.sleep(for: .milliseconds(60))
-            // (The one before it may still be there: two clips of one frame can show the same file.)
-            #expect(Set(here(f)).isSubset(of: [150, 60, 61, 233, 5]) && here(f).contains(i))
+            // (A few that come right before it are there until it is finished, as many effects show one of those, too. So is the one that decoding began with.)
+            #expect(here(f).contains(i) && here(f).allSatisfy { (i - 6...i + 4).contains($0) || $0 == i / 60 * 60 }, "\(i): \(here(f))")
             stills.settle()
+            // (It may be asked for once more: two clips of one frame can show the same file.)
+            #expect(here(f) == [i])
             stills.settle()
-            #expect(here(f).isEmpty || here(f) == [i])
+            #expect(here(f).isEmpty)
         }
         // Clips of the same file share a decoder, which ends when it isn't needed any more.
         for (i, v) in [(10, "a"), (100, "b"), (200, "c")] { #expect(look(i, v) == i && viewers(f).count == 1) }
@@ -694,6 +696,60 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         // Who watches gets what follows, too.
         #expect(numbers(m, [2.01]) == [60])
         #expect(try await soon { here(f).contains(64) })
+    }
+
+    /// Effects show earlier moments, too, the latest first or one after the other. Nothing is decoded over and over for those, however far apart the
+    /// pictures are that decoding can begin with.
+    @Test func singlePicturesWithEarlierOnes() async throws {
+        let m = try await stage.film("back.mp4", times: beat(240), group: 240), f = try #require(footage(m))
+        #expect(f.table.longestGroup == 240)
+        for (name, earlier) in [("one", [1]), ("scan", (1...8).map { $0 * 4 }), ("trail", (1...28).reversed())] {
+            let stills = MediaPool(.stills)
+            forgetPictures()
+            // (The last two are so close together that they share some.)
+            for (n, i) in [100, 160, 220, 60, 80, 90].enumerated() {
+                func decoded() -> Int { FrameStore.shared.lock.withLock { f.decoders.reduce(0) { $0 + $1.arrivals } } }
+                let before = decoded(), all = [i] + earlier.map { i - $0 }
+                #expect(all.map { Stage.number(stills.frame(m, project: "p", at: (Double($0) + 0.5) / 30, viewer: "s", longSide: 0)) } == all, "\(name)")
+                // (The first time it isn't known yet how far back others will be wanted.)
+                let most = i == 80 ? 28 : i == 90 ? 18 : (n > 0 || earlier.count == 1 ? 1 : 3) * (i + 8)
+                #expect(decoded() - before <= most, "\(name) \(i): \(decoded() - before)")
+                stills.settle()
+                // What this one shows stays, and what the next one may show.
+                #expect(Set(here(f)).isSuperset(of: all) && here(f).allSatisfy { abs($0 - i) <= earlier.max() ?? 0 }, "\(name) \(i): \(here(f))")
+            }
+            // It is known, too, when the decoder has ended meanwhile. And without the effect nothing more is kept than for any other clip.
+            forgetPictures()
+            #expect(viewers(f).isEmpty)
+            for (all, most) in [([200] + earlier.map { 200 - $0 }, 208), ([100], 208 + 108), ([150], 208 + 108 + 58)] {
+                #expect(all.map { Stage.number(stills.frame(m, project: "p", at: (Double($0) + 0.5) / 30, viewer: "s", longSide: 0)) } == all)
+                FrameStore.shared.lock.withLock { #expect(f.decoders.count == 1 && f.decoders[0].arrivals <= most, "\(name) \(all[0]): \(f.decoders[0].arrivals)") }
+                stills.settle()
+            }
+            #expect(here(f) == [150])
+        }
+    }
+
+    /// The same goes for a clip that runs backwards, where earlier moments are later pictures, and for two clips of one file that show at once.
+    @Test func singlePicturesOfClipsSideBySide() async throws {
+        let m = try await stage.film("both.mp4", times: beat(240), group: 240), f = try #require(footage(m)), stills = MediaPool(.stills)
+        func decoded() -> Int { FrameStore.shared.lock.withLock { f.decoders.reduce(0) { $0 + $1.arrivals } } }
+        func look(_ i: Int, _ viewer: ID) -> Int { Stage.number(stills.frame(m, project: "p", at: (Double(i) + 0.5) / 30, viewer: viewer, longSide: 0)) }
+        forgetPictures()
+        for i in stride(from: 10, to: 80, by: 10) {
+            let before = decoded()
+            #expect(look(i + 150, "a") == i + 150 && look(i, "b") == i)
+            #expect(decoded() - before <= (i == 10 ? 190 : 32), "\(i): \(decoded() - before)")
+            stills.settle()
+        }
+        #expect(viewers(f) == ["a", "b"])
+        forgetPictures()
+        for (n, i) in [180, 100, 150].enumerated() {
+            let before = decoded(), all = [i] + (1...28).reversed().map { i + $0 }
+            #expect(all.map { look($0, "a") } == all)
+            #expect(decoded() - before <= (n > 0 ? 1 : 3) * (i + 36), "\(i): \(decoded() - before)")
+            stills.settle()
+        }
     }
 
     /// The small picture of a running export, say, comes from the same place as the export itself, which must not begin anew because of it.
@@ -738,6 +794,11 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(numbers(m, [2.01]) == [60])
         #expect(try await soon(12) { viewers(f).isEmpty && here(f).isEmpty })
         #expect(numbers(m, [2.01, 3.01]) == [60, 90])
+        // Files that nobody uses can be closed, and are opened again when they are needed.
+        MediaPool.closeFiles()
+        #expect(!f.isClosed)
+        MediaPool.closeFiles(after: 0)
+        #expect(f.isClosed && numbers(m, [2.01]) == [60])
     }
 
     // MARK: Files that come and go

@@ -55,12 +55,16 @@ final class OpenFiles: @unchecked Sendable {
     private func key(_ m: MediaItem, _ project: ID) -> String { m.path.hasPrefix("asset:") ? "\(project)/\(m.path)" : m.path }
 
     /// Closes files that nobody asked for in a while.
-    func tidy(_ seconds: Double = 60) {
+    /// - Returns: whether others are still open.
+    @discardableResult
+    func tidy(_ seconds: Double = 60) -> Bool {
         lock.lock()
         let old = files.filter { $0.value.isIdle(seconds) }
         for k in old.keys { files[k] = nil }
+        let others = !files.isEmpty
         lock.unlock()
         for f in old.values { f.close() }
+        return others
     }
 
     /// Another file than last time under the same name is news for everybody who kept pictures of it.

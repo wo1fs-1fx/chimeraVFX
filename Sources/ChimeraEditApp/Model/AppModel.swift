@@ -206,7 +206,13 @@ final class AppModel {
     }
 
     /// Back to the start screen.
-    func close() { whenSaved { [weak self] in self?.forget() } }
+    func close() {
+        whenSaved { [weak self] in
+            self?.forget()
+            // The disk with its files can be ejected then. (Not those that are being exported, or that another project shows by then.)
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { MediaPool.closeFiles(after: 1.5) }
+        }
+    }
 
     /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
     private func forget() {
