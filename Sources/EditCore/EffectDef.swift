@@ -144,6 +144,20 @@ public enum EffectMemory: Sendable {
 
     /// When the picture held at `time` was taken, in seconds from now, at `rate` pictures a second. In shaders, `floor(fx.time * rate + 0.01)` is its number.
     public static func hold(_ rate: Double, _ time: Double) -> Double { (time * rate + 0.01).rounded(.down) / rate - time }
+
+    /// How many frames a feedback effect may ask to run first.
+    public static let longest = 120
+
+    /// How many seconds ago the oldest picture is that it asks for.
+    public func past(_ v: ParamValues, fps: Double, time: Double) -> Double {
+        switch self {
+        case .none: 0
+        case .held(let rate): rate(v) > 0 ? -EffectMemory.hold(rate(v), time) : 0
+        case .previousFrame: 1 / fps
+        case .frames(let f): max(0, -(f(v, fps, time).min() ?? 0))
+        case .feedback(let warmup): Double(max(1, min(EffectMemory.longest, warmup(v))) + 1) / fps
+        }
+    }
 }
 
 /// Settings with a name: a starting point people can click and agents can ask for.

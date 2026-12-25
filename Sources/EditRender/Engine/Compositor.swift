@@ -36,6 +36,13 @@ extension FrameContext {
         case clip(Clip)
         /// Two clips (or one and nothing) mixed by a transition; more when a short clip still arrives while it leaves.
         case changing([Change])
+
+        var clips: [Clip] {
+            switch self {
+            case .clip(let c): [c]
+            case .changing(let chain): chain.flatMap { [$0.from, $0.to].compactMap { $0 } }
+            }
+        }
     }
     /// A transition that runs now, and those of its clips that show.
     private typealias Change = (window: TransitionWindow, from: Clip?, to: Clip?)
@@ -81,16 +88,20 @@ extension FrameContext {
             // A stencil that doesn't show at all keeps nothing.
             else if c.blend == .stencil { clear(p.tex.mtl) }
         }
-        let end = place(stop)
+        let end = place(stop), outside = past
+        defer { past = outside }
+        // Effects on adjustment clips ask for earlier moments of everything below them.
+        let above = items.map { $0.item.clips.filter { $0.kind == .adjustment }.reduce(0) { max($0, past(of: $1, comp, at: time)) } }
         for (n, i) in items.enumerated() {
             // By place, because at other times the clip to stop at may not be there.
             if let end, let stop, i.clips.contains(stop) || i.place >= end { break }
+            past = above[(n + 1)...].reduce(outside, +)
             // What effects were given and what they made may be kept for the next frame, so neither is drawn on: it goes on with a copy.
             switch i.item {
             case .clip(let c):
                 if c.kind != .adjustment { try add(c, onto: canvas) } else if let p = try adjusted(c, canvas, comp, at: time, scale: scale) { canvas = duplicate(p) }
             case .changing(let chain):
-                let clips = chain.flatMap { [$0.from, $0.to].compactMap { $0 } }
+                let clips = i.item.clips
                 if clips.allSatisfy({ $0.kind != .adjustment && $0.blend == clips[0].blend }) {
                     // Mixed on their own, then blended like each of them.
                     let p = try run(chain, comp, at: time, scale: scale, nothing: nil, behind: n > 0) { try flatten($0, comp, at: time, scale: scale) }
@@ -108,6 +119,16 @@ extension FrameContext {
             }
         }
         return canvas
+    }
+
+    /// How many seconds before a time the effects of a clip ask for.
+    private func past(of clip: Clip, _ comp: Comp, at time: Double) -> Double {
+        clip.effects.reduce(0) { sum, fx in
+            guard fx.enabled, let def = EffectRegistry.shared[fx.type] else { return sum }
+            if case .none = def.memory { return sum }
+            let t = time - clip.start
+            return sum + def.memory.past(evaluator(comp).values(fx, def, clip: clip, at: t), fps: comp.rate.value, time: t + fx.ahead)
+        }
     }
 
     /// Transitions that run at a time, in the order they began.
@@ -338,7 +359,9 @@ extension FrameContext {
             let known = item.width > 0 && item.height > 0 ? layout(Double(item.width), Double(item.height)) : nil
             let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
             let shown = clip.kind == .image ? (now: 0, next: nil, part: 0) : moment(of: clip, item, comp, at: t), at = shown.now, way = slowMotion(of: clip)
-            func frame(_ at: Double) -> SourceFrame? { engine.media?.frame(item, project: project.id, at: at, viewer: "\(comp.id).\(clip.id)", longSide: wanted) }
+            let viewer = "\(comp.id).\(clip.id)", back = clip.kind == .video ? past + past(of: clip, comp, at: clip.start + t) : 0
+            if back > 0 { engine.media?.expect(item, project: project.id, from: e.pictureTime(clip, at: t - back), to: at, viewer: viewer) }
+            func frame(_ at: Double) -> SourceFrame? { engine.media?.frame(item, project: project.id, at: at, viewer: viewer, longSide: wanted) }
             guard var f = frame(at) else {
                 problems[clip.id] = "“\(item.name)” can't be read: \(item.place)"
                 guesses += 1
@@ -403,9 +426,9 @@ extension FrameContext {
             let step = slow ? strides(of: clip, comp, at: t).min() : nil, way = slow ? slowMotion(of: clip) : .repeatFrames
             h.combine(time); h.combine(crop); h.combine(fingerprint); h.combine(step); h.combine(way); h.combine(aside)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
-                let outside = (self.depth, self.stride, self.filling)
-                self.nest.append((clip.id, comp.id)); self.depth = 0; self.stride = step; self.filling = way
-                defer { self.nest.removeLast(); (self.depth, self.stride, self.filling) = outside }
+                let outside = (self.depth, self.stride, self.filling, self.past), back = self.past + self.past(of: clip, comp, at: clip.start + t)
+                self.nest.append((clip.id, comp.id)); self.depth = 0; self.stride = step; self.filling = way; self.past = back > 0 ? max(0, now - e.pictureTime(clip, at: t - back)) : 0
+                defer { self.nest.removeLast(); (self.depth, self.stride, self.filling, self.past) = outside }
                 let p = try self.compose(inner, at: time, scale: Double(w) / Double(inner.width))
                 for (k, m) in self.evaluator(inner).errors { self.problems[k] = "expression: \(m)" }
                 return try self.finished(p.tex, width: w, height: h2, scale: d, crop: crop, mask: mask(0))

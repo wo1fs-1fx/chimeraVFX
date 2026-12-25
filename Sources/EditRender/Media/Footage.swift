@@ -209,13 +209,21 @@ final class Footage: FrameOwner, @unchecked Sendable {
         return d.isSafe ? tryHardware(insteadOf: d, picture, now) : d
     }
 
-    /// How far back effects look from what this clip shows first.
+    /// How far back effects look from what this clip shows first. (More than two seconds, and it is something else that shows the same clip.)
     private func span(_ picture: Int, _ viewer: ID) -> Int {
         var l = looks[viewer] ?? Look(turn: store.turn, first: picture)
-        if l.turn == store.turn { l.far = max(l.far, abs(picture - l.first)) } else { l = Look(turn: store.turn, first: picture, before: l.far) }
+        if l.turn != store.turn { l = Look(turn: store.turn, first: picture, before: l.far) }
+        if case let far = abs(picture - l.first), Double(far) <= 2 * table.rate { l.far = max(l.far, far) }
         if looks.count > 200 { looks = looks.filter { $0.value.turn > store.turn - 200 } }
         looks[viewer] = l
         return max(l.far, l.before)
+    }
+
+    /// The same when it is known beforehand. Who says so first for a picture knows best: then come the effects one by one.
+    func expect(from: Double, to: Double, viewer: ID) {
+        store.lock.lock(); defer { store.lock.unlock() }
+        guard looks[viewer]?.turn != store.turn, case let p = table.picture(at: to) else { return }
+        looks[viewer] = Look(turn: store.turn, first: p, far: abs(p - table.picture(at: from)))
     }
 
     /// Without the video hardware, many layers at once can be too much for a busy Mac. So after a while another decoder tries it alongside,

@@ -730,6 +730,48 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
     }
 
+    /// The renderer says beforehand how far back effects look, so that not even the first picture is decoded twice: those of the clip itself, of adjustment
+    /// clips above it, and of the clip whose composition it is in.
+    @Test(arguments: ["clip", "adjustment", "group"]) func effectsSayHowFarBackTheyLook(place: String) async throws {
+        // (Without pictures that could be left out, so that they can be counted.)
+        let m = try await stage.film("\(place).mp4", times: beat(240), group: 240, compression: [AVVideoAllowFrameReorderingKey: false]), f = try #require(footage(m)), at = 200
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30), k = Clip(id: "k", kind: .video, name: "k", duration: 8)
+        p.media = [m]
+        k.media = m.id
+        for def in EffectRegistry.shared.all where def.kind == .filter && (place == "clip" || ["slitScan", "datamosh", "vhs", "stopMotion"].contains(def.id)) {
+            if case .none = def.memory { continue }
+            let fx = [Effect(id: "e", type: def.id)]
+            var c = k, top = Clip(id: "top", kind: place == "group" ? .comp : .adjustment, name: "top", duration: 8), inner = Comp(id: "inner", name: "Inner", width: 320, height: 180, fps: 30)
+            inner.clips = [k]
+            p.comps = p.comps.filter { $0.id == p.main }
+            if place == "clip" { c.effects = fx } else { top.effects = fx; top.lane = place == "group" ? 0 : 1 }
+            if place == "group" { top.comp = "inner"; p.comps.append(inner) }
+            p.edit("main") { $0.clips = place == "clip" ? [c] : place == "group" ? [top] : [c, top] }
+            forgetPictures()
+            // (A tape that is wound back shows what comes later, too.)
+            let problems = try RenderEngine(media: MediaPool(.stills)).render(p, at: Double(at) / 30 + 0.001).problems
+            FrameStore.shared.lock.withLock { #expect(problems.isEmpty && f.decoders.count == 1 && (at + 1...at + (def.id == "tapeRewind" ? 30 : 12)).contains(f.decoders[0].arrivals), "\(def.id): \(f.decoders.map(\.arrivals)) \(problems)") }
+        }
+    }
+
+    /// The pictures of a contact sheet go on from each other: nothing is decoded twice when effects look back over a key frame, or as far as the memory
+    /// just allows.
+    @Test(arguments: [("slitScan", 100, nil), ("datamosh", 240, 145)] as [(String, Int, Int?)]) func sheetsDecodeOnce(effect: String, group: Int, room: Int?) async throws {
+        let m = try await stage.film("\(effect).mp4", times: beat(240), group: group, compression: [AVVideoAllowFrameReorderingKey: false]), f = try #require(footage(m)), most = FrameStore.shared.most
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30), k = Clip(id: "k", kind: .video, name: "k", duration: 8)
+        p.media = [m]
+        k.media = m.id
+        k.effects = [Effect(id: "e", type: effect)]
+        p.edit("main") { $0.clips = [k] }
+        forgetPictures()
+        let engine = RenderEngine(media: MediaPool(.stills)), bytes = 320 * 180 * 3 / 2
+        defer { FrameStore.shared.lock.withLock { FrameStore.shared.most = most } }
+        if let room { FrameStore.shared.lock.withLock { FrameStore.shared.most = room * (bytes + 4096) } }
+        // (Not at the same place between two frames each time: from there feedback effects would go on with what they have.)
+        for i in stride(from: 15, to: 240, by: 25) { #expect(try engine.render(p, at: Double(i) / 30 + 0.001 + Double(i) * 1e-4).problems.isEmpty) }
+        FrameStore.shared.lock.withLock { #expect(f.decoders.count == 1 && (216...230).contains(f.decoders[0].arrivals), "\(f.decoders.map(\.arrivals))") }
+    }
+
     /// The same goes for a clip that runs backwards, where earlier moments are later pictures, and for two clips of one file that show at once.
     @Test func singlePicturesOfClipsSideBySide() async throws {
         let m = try await stage.film("both.mp4", times: beat(240), group: 240), f = try #require(footage(m)), stills = MediaPool(.stills)

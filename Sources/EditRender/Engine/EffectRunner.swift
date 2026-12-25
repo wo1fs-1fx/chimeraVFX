@@ -109,7 +109,7 @@ extension FrameContext {
             }
         case .feedback(let warmup):
             if let earlier {
-                return try feedback(effect, def, program, values, pic, moment, covers: covers, mix: mix, warmup: max(1, min(120, warmup(values))), earlier: earlier)
+                return try feedback(effect, def, program, values, pic, moment, covers: covers, mix: mix, warmup: max(1, min(EffectMemory.longest, warmup(values))), earlier: earlier)
             }
             last = pic
             before = pic

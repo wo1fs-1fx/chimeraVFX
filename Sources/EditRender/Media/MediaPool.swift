@@ -94,6 +94,12 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         return nil
     }
 
+    public func expect(_ item: MediaItem, project: ID, from: Double, to: Double, viewer: ID) {
+        // (What is played or exported has been here a moment ago.)
+        guard use == .stills, item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return }
+        f.expect(from: from, to: to, viewer: named(viewer))
+    }
+
     public func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame? {
         guard item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return nil }
         return f.ready(at: time)

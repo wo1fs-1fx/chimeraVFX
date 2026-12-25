@@ -21,7 +21,7 @@ class Decoder: @unchecked Sendable {
     /// While which single picture it was asked for something last (see `FrameStore.settle`).
     var turn = 0
     /// How far back what comes by on the way is kept, because effects will ask for it.
-    var span = 0
+    var span = 0 { didSet { if span != oldValue { store.needsChanged() } } }
     /// How many before it, one after the other, delivered nothing and were replaced by the next.
     var tries = 0
     /// Another one that tries, while this one does without the video hardware, whether that works again.
@@ -141,7 +141,7 @@ class Decoder: @unchecked Sendable {
     /// The memory it needs to get on well, in bytes. Forward that is a handful of pictures. Backwards it is twice the stretch that is decoded in one go, and for
     /// effects a little more than they look back: with less it would have to come from the beginning of each group again and again.
     var room: Int {
-        max(80 << 20, forward ? 0 : min(768 << 20, 2 * Int(min(120, table.rate)) * frameBytes), span == 0 ? 0 : (span + 12) * frameBytes)
+        max(80 << 20, forward ? 0 : min(768 << 20, 2 * Int(min(120, table.rate)) * frameBytes), span == 0 ? 0 : (span + span / 8 + 12) * frameBytes)
     }
 
     /// True when it gets to this picture soon by itself.
@@ -158,6 +158,8 @@ class Decoder: @unchecked Sendable {
 
     /// Seconds until a picture is likely to be looked at.
     func wait(for picture: Int) -> Double {
+        // Effects ask for all that is no further away than `span`, and before long. (Drawing the first of them can take a second.)
+        if single { return Double(abs(picture - front)) / max(Double(span), table.rate) }
         let ahead = forward ? picture - front : front - picture
         // What was just shown is needed later than what comes next, if at all.
         return Double(ahead >= 0 ? ahead : -ahead <= trail ? 1 : -2 * ahead) / table.rate
@@ -213,7 +215,10 @@ class Decoder: @unchecked Sendable {
 
     /// The sample to decode next on the way to a picture: the following one, or a start when that is a shortcut or the picture is behind us.
     private func step(toward picture: Int) -> Int {
-        let goal = Int(table.samples[picture]), start = start(for: goal)
+        let goal = Int(table.samples[picture])
+        var start = start(for: goal)
+        // When effects will ask for something before that start, too, it is all done in one go.
+        if span > 0, case let oldest = max(0, picture - span), start > Int(table.samples[oldest]), let first = (oldest..<picture).first(where: isMissing) { start = self.start(for: Int(table.samples[first])) }
         if origin < 0 || origin > start || next < start || next > goal { origin = start; next = start }
         while next < goal, canSkip(next, toward: picture) { next += 1 }
         defer { next += 1 }

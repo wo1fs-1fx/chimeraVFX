@@ -74,6 +74,9 @@ public protocol MediaSource: AnyObject, Sendable {
     /// the same file at different times each keep their own place in it. `longSide` is how large it needs to be (images only).
     /// nil when the file is missing or unreadable.
     func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame?
+    /// Effects will ask for what a clip showed before, too, back to `from`. Said before the picture at `to` is asked for: what is decoded on the way
+    /// there is worth keeping then.
+    func expect(_ item: MediaItem, project: ID, from: Double, to: Double, viewer: ID)
     /// The picture of a video if it happens to be decoded already. Doesn't wait, and nobody goes to get it.
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame?
     /// Where a time is between two pictures of a video: when the next one appears, how far on the way to it the time is (0…1), and how many
@@ -83,6 +86,7 @@ public protocol MediaSource: AnyObject, Sendable {
     func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame?
 }
 public extension MediaSource {
+    func expect(_ item: MediaItem, project: ID, from: Double, to: Double, viewer: ID) {}
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame? { nil }
     func way(_ item: MediaItem, project: ID, at time: Double) -> (next: Double, part: Double, rate: Double)? { nil }
     func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame? { nil }

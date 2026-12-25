@@ -214,6 +214,9 @@ final class FrameStore: @unchecked Sendable {
         return (crowd.count, crowd.room)
     }
 
+    /// One of them needs more than before, or less.
+    func needsChanged() { crowd.at = 0 }
+
     /// The part of the memory that a decoder can count on. They share it evenly, or by what each needs when only that much is there.
     func share(of d: Decoder) -> Int { sparing ? Int(Double(limit) * Double(d.room) / Double(max(d.room, working.room))) : limit / working.count }
 
