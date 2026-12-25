@@ -21,7 +21,7 @@ sandbox, so it has to be started from a shell that isn't in one itself, as those
 | what a chat's model in Chimera may do with the app itself, as four small actions | the card [chimera-card.json](../Resources/chimera-card.json). [card.test.mjs](../scripts/tool-calls/card.test.mjs) fills it in as Chimera does and runs it in the fence that it names |
 | all commands, for using them | [AGENTS.md](../AGENTS.md) |
 
-**The new name, for work on Chimera.** Until version 0.2 this editor was called chimeraVFX, with the command `chimeravfx`. Chimera 1.3.3 has a card of
+**The new name, for work on Chimera.** Until version 0.2 this editor was called chimeraVFX, with the command `chimeravfx`. Chimera 1.3.4 has a card of
 its own for that name: it looks for `chimeraVFX.app`, and doesn't find chimeraEDIT with it. It does find the card that chimeraEDIT carries in
 `Contents/Resources/chimera-card.json`, and offers it as an app that it doesn't know, which has to be switched on under Settings → Apps your models may
 use. For Chimera to know it from the start, its own card has to become this one. New are the `id`, the name, the bundle id, the path, the program and the

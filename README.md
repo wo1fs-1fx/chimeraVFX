@@ -139,7 +139,7 @@ runs in Chimera's sandbox, without internet, never changes your files, and nobod
 under Settings → Heads.
 A video from a chat opens in the editor, too: the Agents panel has the last ones.
 
-Chimera also finds chimeraEDIT by itself (tried with Chimera 1.3.3), by a card that the app carries. Switch it on once in Chimera under Settings →
+Chimera also finds chimeraEDIT by itself (tried with Chimera 1.3.4), by a card that the app carries. Switch it on once in Chimera under Settings →
 Apps your models may use. A chat's model can then list and read your projects, make a new one from clips and a song, look at it and export it.
 Chimera asks you before it does.
 
