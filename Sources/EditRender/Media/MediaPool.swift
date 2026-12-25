@@ -20,7 +20,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
-    public init() {}
+    /// Single pictures are wanted from it, here and there, and not what follows them: posters, what an agent looks at.
+    public let stills: Bool
+    public init(stills: Bool = false) { self.stills = stills }
+    /// A picture is finished. (Called by the engine.)
+    func settle() { if stills { FrameStore.shared.settle() } }
 
     /// How many bytes of decoded pictures are kept, by all pools together. nil goes back to what suits this Mac.
     public static var memory: Int? {
@@ -28,6 +32,9 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         set { let s = FrameStore.shared; s.lock.lock(); s.most = newValue ?? FrameStore.usualLimit; s.lock.unlock() }
     }
     public static let usualMemory = FrameStore.usualLimit
+
+    /// Nobody watches any more: pictures and decoders that nobody uses right now go at once, not in some minutes.
+    public static func rest() { FrameStore.shared.tidy(decoders: 1, pictures: 5) }
 
     /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner.
     public var scrubbing: Bool {
@@ -47,7 +54,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         for _ in 0..<3 {
             guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
             switch file {
-            case .footage(let f): if let r = f.frame(at: time, viewer: viewer, tell: tell) { return r }
+            case .footage(let f): if let r = f.frame(at: time, viewer: viewer, tell: tell, single: stills) { return r }
             case .still(let s): if let r = s.frame(longSide: longSide, tell: tell) { return r }
             }
             // Replaced by a new version just now: then that one is asked.
@@ -68,7 +75,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     public func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame? {
         guard item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project), f.table.times.indices.contains(number) else { return nil }
-        return f.frame(at: f.table.times[number], viewer: viewer)
+        return f.frame(at: f.table.times[number], viewer: viewer, single: stills)
     }
 
     /// Gets files ready that come on screen within the next moments, so that playback doesn't hesitate at cuts. Returns at once.

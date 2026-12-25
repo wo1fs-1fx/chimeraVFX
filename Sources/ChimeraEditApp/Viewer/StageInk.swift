@@ -168,7 +168,8 @@ final class StageGlass: @unchecked Sendable {
     // Only used on `work`.
     private var pipes: Pipes?
     private var plates: [String: MTLTexture] = [:]
-    private var empty = false
+    /// (Nothing is on it at first.)
+    private var empty = true
     private var failed = 0
 
     init() {

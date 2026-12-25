@@ -19,7 +19,9 @@ final class Posters {
     @ObservationIgnored private var asked: [ID: Date] = [:]
     @ObservationIgnored private var painter: Painter?
     /// Cards that are on the screen without a picture. The newest project comes first.
-    @ObservationIgnored private var bare: [(modified: Date, get: @Sendable () throws -> Project)] = []
+    @ObservationIgnored private var bare: [ID: (modified: Date, get: @Sendable () throws -> Project)] = [:]
+    /// Whether somebody can see the window. Pictures that nobody would see wait until somebody can.
+    @ObservationIgnored var visible = true { didSet { if visible, !oldValue { next(); touchUp() } } }
     @ObservationIgnored private var busy = false
     /// What was just read from the disk and isn't on the screen yet.
     @ObservationIgnored private var arrived: [(id: ID, image: NSImage?, note: Note?)] = []
@@ -38,17 +40,20 @@ final class Posters {
             _ = m.revision
             let p = m.project
             self.pause?.cancel()
-            if let last = self.open, last.id != p?.id { self.bare.append((last.modified, { last })); self.next() }
+            if let last = self.open, last.id != p?.id { self.bare[last.id] = (last.modified, { last }); self.next() }
             self.open = p
             guard let p else { return }
-            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let o = self?.open, o.modified == p.modified, self?.notes[o.id]?.modified != p.modified { self?.paint(seen: false) { o } } } }
+            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if self?.open?.modified == p.modified { self?.touchUp() } } }
             self.pause = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: w)
         }
     }
 
+    /// Draws the open project when its picture is an older one.
+    private func touchUp() { if visible, let o = open, notes[o.id]?.modified != o.modified { paint(seen: false) { o } } }
+
     func forget(_ id: ID) {
-        images[id] = nil; notes[id] = nil; agents[id] = nil; asked[id] = nil
+        images[id] = nil; notes[id] = nil; agents[id] = nil; asked[id] = nil; bare[id] = nil
         for e in ["jpg", "json"] { try? FileManager.default.removeItem(at: Posters.file(id, e)) }
     }
 
@@ -71,7 +76,7 @@ final class Posters {
                 if let note { self.notes[id] = note }
                 self.show(id, image, note)
                 guard !self.same(note?.modified, p.modified) else { return }
-                self.bare.append((p.modified, { try store.load(id) }))
+                self.bare[id] = (p.modified, { try store.load(id) })
                 self.next()
             } }
         }
@@ -93,9 +98,10 @@ final class Posters {
     }
 
     private func next() {
-        guard !busy, let i = bare.indices.max(by: { bare[$0].modified < bare[$1].modified }) else { return }
+        guard !busy, visible, let (id, p) = bare.max(by: { $0.value.modified < $1.value.modified }) else { return }
         busy = true
-        paint(seen: true, bare.remove(at: i).get)
+        bare[id] = nil
+        paint(seen: true, p.get)
     }
 
     /// Project files keep whole seconds.
@@ -133,7 +139,7 @@ final class Posters {
 /// Draws the posters with an engine of its own, one after another.
 private final class Painter: @unchecked Sendable {
     let queue = DispatchQueue(label: "chimeraedit.posters")
-    private lazy var engine: RenderEngine = { let m = Mixer(); return RenderEngine(media: MediaPool(), sound: m, subjects: SubjectFinder()) }()
+    private lazy var engine: RenderEngine = { let m = Mixer(); return RenderEngine(media: MediaPool(stills: true), sound: m, subjects: SubjectFinder()) }()
 
     /// A frame of the project at a telling moment. nil when there is nothing to see in it.
     func poster(_ p: Project) -> CGImage? {

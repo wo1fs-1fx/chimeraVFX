@@ -103,6 +103,7 @@ public final class RenderEngine: @unchecked Sendable {
     @discardableResult
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, hurry: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
+        defer { (media as? MediaPool)?.settle() }
         return try LostFrame.again { try frame(project, scale, draft, hurry) { ctx in
             // It plays or is played with: other clips come up soon.
             if draft, planned != project.comps { planned = project.comps; gpu.prepare(project) }

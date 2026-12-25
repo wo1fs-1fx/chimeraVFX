@@ -145,9 +145,29 @@ final class Screen: @unchecked Sendable {
 
     /// A hidden window has no drawables to give: nothing is presented while it is, and playing goes on without drawing.
     func setVisible(_ v: Bool) {
-        lock.lock(); visible = v; let s = shown; lock.unlock()
-        if v { present(s); wake() }
+        lock.lock()
+        visible = v
+        let s = shown, start = v && wanted != nil && plan == nil && !busy
+        if start { busy = true }
+        lock.unlock()
+        if start { work.async { self.drain() } }
+        if v { present(s); wake() } else { work.asyncAfter(deadline: .now() + Screen.restsAfter) { [weak self] in self?.rest() } }
     }
+
+    /// How many seconds nobody has seen the window before what can be made again is let go. Who only looks at something else for a moment finds everything as it was.
+    static let restsAfter = 10.0
+
+    /// That time is over. The picture that shows stays, and is there at once when the window is.
+    private func rest() {
+        lock.lock()
+        let idle = !visible && plan == nil && !busy
+        if idle { for s in slots where s !== shown { s.texture = nil; s.ready = false; s.frame = .min } }
+        lock.unlock()
+        if idle { engine.forget(); MediaPool.rest() }
+    }
+
+    /// How many pictures of the viewer's size it keeps.
+    var held: Int { lock.lock(); defer { lock.unlock() }; return slots.filter { $0.texture != nil }.count }
 
     /// The picture on screen, for the color picker and for saving a frame.
     var picture: MTLTexture? { lock.lock(); defer { lock.unlock() }; return shown?.texture }
@@ -158,8 +178,9 @@ final class Screen: @unchecked Sendable {
     func show(_ s: Shot) {
         lock.lock()
         wanted = s
-        let start = !busy
-        busy = true
+        // (While nobody sees the window only the last wish is kept.)
+        let start = !busy && visible
+        if start { busy = true }
         lock.unlock()
         if start { work.async { self.drain() } }
     }
@@ -175,7 +196,7 @@ final class Screen: @unchecked Sendable {
     private func drain() {
         while true {
             lock.lock()
-            guard let s = wanted, plan == nil else { busy = false; lock.unlock(); return }
+            guard let s = wanted, plan == nil, visible else { busy = false; lock.unlock(); return }
             wanted = nil
             unfinished = nil
             let slot = slots.first { $0 !== shown }!

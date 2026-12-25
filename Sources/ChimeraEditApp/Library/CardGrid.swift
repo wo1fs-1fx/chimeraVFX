@@ -116,7 +116,7 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self, self.state.model.files.changes > 0 else { return }; self.files.askAgain(); self.wish() },
             Watcher { [weak self] in guard let self else { return }; _ = (self.state.own, self.state.presets, self.state.meant); self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
-            Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing; self.state.thumbs.resting = on },
+            Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing || !self.state.model.seen; self.state.thumbs.resting = on },
             // Later, so it isn't told about every other change of the selection too.
             Watcher { [weak self] in guard let self, self.state.used > 0 else { return }; DispatchQueue.main.async { [weak self] in self?.wasUsed() } },
             Watcher { [weak self] in guard let self else { return }; self.look(at: self.state.glance) },

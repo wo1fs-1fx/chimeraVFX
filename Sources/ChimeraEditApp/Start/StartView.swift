@@ -75,7 +75,7 @@ private struct Welcome: View {
         GeometryReader { g in
             let mark = SignBoard.fit(g.size).mark
             ZStack(alignment: .top) {
-                SignBoard(shows: s.hovering ? .arrow : .mark, busy: s.looking > 0 || c != nil)
+                SignBoard(shows: s.hovering ? .arrow : .mark, busy: s.looking > 0 || c != nil, seen: model.seen)
                 VStack(spacing: 0) {
                     (Text("chimera").foregroundStyle(Theme.text.ui) + Text("EDIT").foregroundStyle(Theme.accent.ui))
                         .font(Theme.font(mark.width * 0.133, 800, width: 125).ui).kerning(-0.4).fixedSize()

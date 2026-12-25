@@ -23,7 +23,9 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let window: Window
     private let root = RootView()
     private let start: NSView
-    private let editor: EditorController
+    /// Made when the window is seen for the first time, or with the first project that opens.
+    private var editor: EditorController?
+    var hasEditor: Bool { editor != nil }
     private let toast: NSView
     private let overlay: NSView
     private var watchers: [Watcher] = []
@@ -35,7 +37,6 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         self.model = model
         window = Window(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 920), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         start = StartBox(model)
-        editor = EditorController(model)
         toast = ToastHost(model)
         overlay = OverlayHost(model)
         super.init()
@@ -63,15 +64,14 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window.contentView = root
         // Otherwise the first field there is gets the keyboard: the search of the library, and space would type into it.
         window.initialFirstResponder = root
-        for v in [start, editor.view, overlay, toast] {
+        for v in [start, overlay, toast] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
             NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: root.leadingAnchor), v.trailingAnchor.constraint(equalTo: root.trailingAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
         }
         start.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
         overlay.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
-        // Below the title bar.
-        editor.view.topAnchor.constraint(equalTo: (window.contentLayoutGuide as! NSLayoutGuide).topAnchor).isActive = true
+        if model.project != nil { makeEditor() }
         toast.heightAnchor.constraint(equalToConstant: 160).isActive = true
 
         watchers = [
@@ -79,7 +79,9 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
                 guard let self else { return }
                 let open = self.model.gist.id != nil
                 self.start.isHidden = open
-                self.editor.view.isHidden = !open
+                // (An agent can open one while nobody has seen the window yet.)
+                if open, self.editor == nil { self.makeEditor(); self.lookOver() }
+                self.editor?.view.isHidden = !open
                 self.window.toolbar?.isVisible = true
                 self.window.title = open ? self.model.gist.name : "chimeraEDIT"
             },
@@ -95,6 +97,18 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         }
     }
 
+    private func makeEditor() {
+        guard editor == nil else { return }
+        let e = EditorController(model)
+        editor = e
+        e.view.translatesAutoresizingMaskIntoConstraints = false
+        e.view.isHidden = model.gist.id == nil
+        root.addSubview(e.view, positioned: .above, relativeTo: start)
+        // Below the title bar.
+        NSLayoutConstraint.activate([e.view.leadingAnchor.constraint(equalTo: root.leadingAnchor), e.view.trailingAnchor.constraint(equalTo: root.trailingAnchor), e.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+                                     e.view.topAnchor.constraint(equalTo: (window.contentLayoutGuide as! NSLayoutGuide).topAnchor)])
+    }
+
     func show() {
         window.setFrameAutosaveName("main")
         if !window.setFrameUsingName("main"), let s = NSScreen.main?.visibleFrame {
@@ -102,6 +116,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         }
         lookOver()
         window.makeKeyAndOrderFront(nil)
+        look()
     }
 
     /// A project that opened before there was a window: the timeline shows all of it, now that it knows how wide it is.
@@ -111,7 +126,14 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         model.timeline.fit(0, max(10, model.comp.duration))
     }
 
-    func windowDidChangeOcclusionState(_ n: Notification) { model.player.screen.setVisible(window.occlusionState.contains(.visible) || window.pretends) }
+    func windowDidChangeOcclusionState(_ n: Notification) { look() }
+    /// Whether anybody can see the window: what is only for the eye waits while nobody does.
+    private func look() {
+        let on = window.occlusionState.contains(.visible) || window.pretends
+        model.seen = on
+        // (Ready before the first project is opened, and not at all in an app that only works for agents.)
+        if on, editor == nil { DispatchQueue.main.async { [weak self] in self?.makeEditor() } }
+    }
     func windowDidChangeScreen(_ n: Notification) {
         if let d = window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID { model.player.screen.moved(to: d) }
     }

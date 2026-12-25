@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import SwiftUI
 
 /// The Chimera family's sign on an LED dot matrix: three triangles around a lit node. Here the left one is purple, because it happens to
@@ -106,19 +107,16 @@ struct AgentNode: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 20, paused: !flickers)) { t in
-            // (Larger than its place, so the glow has room.)
-            Canvas { g, size in
-                g.translateBy(x: (size.width - pitch * 3) / 2, y: (size.height - pitch * 3) / 2)
-                let color = state == .on ? Theme.hex(0xC9A6FF) : (state == .off ? Theme.faint : Theme.warn), d = pitch * 0.78
-                if state != .off { g.addFilter(.shadow(color: color.ui.opacity(0.75), radius: pitch * 0.6)) }
-                let step = Int(t.date.timeIntervalSinceReferenceDate * 14)
-                for i in 0..<4 {
+            // (Plain shapes: a Canvas with a shadow takes 200 MB of graphics memory for a moment, each time it is drawn.)
+            let step = Int(t.date.timeIntervalSinceReferenceDate * 14)
+            ZStack {
+                ForEach(0..<4, id: \.self) { (i: Int) in
                     // Each dot goes dark for a moment now and then.
-                    let dark = flickers && (step &* 7 &+ i &* 5 &+ step / 3) % 4 == 0
-                    let r = CGRect(x: (CGFloat(i % 2) + 1) * pitch - d / 2, y: (CGFloat(i / 2) + 1) * pitch - d / 2, width: d, height: d)
-                    g.fill(Path(ellipseIn: r), with: .color(color.ui.opacity(dark ? 0.25 : 1)))
+                    dot.opacity(flickers && (step &* 7 &+ i &* 5 &+ step / 3) % 4 == 0 ? 0.25 : 1)
+                        .offset(x: (CGFloat(i % 2) - 0.5) * pitch, y: (CGFloat(i / 2) - 0.5) * pitch)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(-pitch * 1.5).frame(width: pitch * 3, height: pitch * 3).accessibilityHidden(true)
         // Only for a moment: the view wouldn't stop being drawn by itself.
@@ -127,6 +125,11 @@ struct AgentNode: View {
             flickers = left > 0
             if left > 0 { try? await Task.sleep(for: .seconds(left)); if !Task.isCancelled { flickers = false } }
         }
+    }
+
+    private var dot: some View {
+        let color: NSColor = state == .on ? Theme.hex(0xC9A6FF) : (state == .off ? Theme.faint : Theme.warn)
+        return Circle().inset(by: pitch * 0.11).fill(color.ui).frame(width: pitch, height: pitch).shadow(color: color.ui.opacity(state == .off ? 0 : 0.75), radius: pitch * 0.6)
     }
 }
 
@@ -137,9 +140,11 @@ struct SignBoard: NSViewRepresentable {
     var shows = Shows.mark
     /// Files are being looked at: the light passes over the board more often.
     var busy = false
+    /// Whether anybody can see it. Its pictures are large, and let go when nobody has for a while.
+    var seen = true
 
     func makeNSView(context: Context) -> BoardView { BoardView() }
-    func updateNSView(_ v: BoardView, context: Context) { v.show(shows, busy: busy) }
+    func updateNSView(_ v: BoardView, context: Context) { v.show(shows, busy: busy, seen: seen) }
 
     /// How the board is laid out in a space: how far its dots are apart, and where the sign lies.
     static func fit(_ size: CGSize) -> (pitch: CGFloat, mark: CGRect) {
@@ -150,7 +155,7 @@ struct SignBoard: NSViewRepresentable {
     final class BoardView: NSView {
         private let dark = CALayer(), halo = CAGradientLayer(), lamps = CALayer(), sheen = CALayer(), band = CAGradientLayer(), touch = CALayer(), spot = CAGradientLayer()
         private var twinkles: [CALayer] = []
-        private var shows = Shows.mark, busy = false
+        private var shows = Shows.mark, busy = false, seen = true
         private var drawn: (size: CGSize, scale: CGFloat) = (.zero, 0)
         private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -181,10 +186,16 @@ struct SignBoard: NSViewRepresentable {
         required init?(coder: NSCoder) { fatalError("made in code") }
         override var isFlipped: Bool { true }
 
-        func show(_ s: Shows, busy b: Bool) {
+        func show(_ s: Shows, busy b: Bool, seen v: Bool) {
+            if seen != v {
+                seen = v
+                NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(letGo), object: nil)
+                if seen { needsLayout = true } else { perform(#selector(letGo), with: nil, afterDelay: Screen.restsAfter) }
+            }
             if busy != b { busy = b; animate() }
             guard shows != s else { return }
             shows = s
+            guard drawn.scale > 0 else { return }
             let fade = CATransition()
             fade.duration = 0.16
             lamps.add(fade, forKey: "contents")
@@ -194,16 +205,26 @@ struct SignBoard: NSViewRepresentable {
 
         // MARK: Drawing
 
+        /// Nobody has seen it for some seconds.
+        @objc private func letGo() {
+            guard drawn.scale > 0 else { return }
+            drawn = (.zero, 0)
+            isDark = true
+            for l in [dark, touch, lamps, sheen] { l.contents = nil }
+        }
+        /// It was drawn before, and its pictures were let go.
+        private var isDark = false
+
         override func layout() {
             super.layout()
             let k = window?.backingScaleFactor ?? 2
-            guard bounds.width > 40, bounds.height > 40, drawn.size != bounds.size || drawn.scale != k else { return }
+            guard seen, bounds.width > 40, bounds.height > 40, drawn.size != bounds.size || drawn.scale != k else { return }
             // While the window is being resized the old pictures move along; new ones are drawn when it is done.
             if inLiveResize, drawn.scale == k {
                 let from = SignBoard.fit(drawn.size).mark, to = SignBoard.fit(bounds.size).mark
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                for l in [dark, lamps, sheen, touch] { l.frame = CGRect(origin: CGPoint(x: to.midX - from.midX, y: to.minY - from.minY), size: drawn.size) }
+                for l in [dark, lamps, sheen, touch] { l.frame = home(l, drawn.size).offsetBy(dx: to.midX - from.midX, dy: to.minY - from.minY) }
                 halo.position = CGPoint(x: to.midX, y: to.minY + to.height * 9 / 14)
                 CATransaction.commit()
                 return
@@ -211,26 +232,43 @@ struct SignBoard: NSViewRepresentable {
             drawn = (bounds.size, k)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            for l in [dark, lamps, sheen, touch] { l.frame = bounds; l.contentsScale = k }
+            for l in [dark, lamps, sheen, touch] { l.frame = home(l, bounds.size); l.contentsScale = k }
             let (p, m) = SignBoard.fit(bounds.size), c = CGPoint(x: m.minX + 9 * p, y: m.minY + 9 * p)
             halo.frame = CGRect(x: c.x - 9 * p, y: c.y - 9 * p, width: 18 * p, height: 18 * p)
             spot.frame = CGRect(x: 0, y: 0, width: 10 * p, height: 10 * p)
-            dark.contents = picture { g in self.field(g) { a in Theme.hex(0x4A4360, a) } }
-            touch.contents = picture { g in self.field(g) { a in Theme.hex(0xA57CF2, a * 0.85) } }
+            dark.contents = picture(dark) { g in self.field(g) { a in Theme.hex(0x4A4360, a) } }
+            touch.contents = nil
             drawLamps()
             CATransaction.commit()
+            // Its lights go on again, softly: they come a moment after the window does.
+            if isDark, !still { let t = CATransition(); t.duration = 0.3; layer?.add(t, forKey: "lights") }
+            isDark = false
             animate()
         }
         override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true }
         override func viewDidEndLiveResize() { super.viewDidEndLiveResize(); needsLayout = true }
 
-        private func picture(_ draw: (CGContext) -> Void) -> CGImage? {
-            let k = drawn.scale, w = Int(bounds.width * k), h = Int(bounds.height * k)
-            guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        /// Where a picture lies in a board of this size: nothing is lit below the sign, and the lamps are only the sign and its glow.
+        private func home(_ l: CALayer, _ size: CGSize) -> CGRect {
+            let (p, m) = SignBoard.fit(size)
+            return l === lamps ? m.insetBy(dx: -4 * p, dy: -4 * p).integral.intersection(CGRect(origin: .zero, size: size)) : CGRect(x: 0, y: 0, width: size.width, height: min(size.height, m.maxY + 2 * p))
+        }
+        /// The dots around the pointer. Drawn when it comes for the first time.
+        private func glow() -> Any? { picture(touch) { g in self.field(g) { a in Theme.hex(0xA57CF2, a * 0.85) } } }
+
+        /// Drawn right into memory that the display uses too: a CGImage would be copied for that and be there twice.
+        private func picture(_ l: CALayer, _ draw: (CGContext) -> Void) -> Any? {
+            let r = home(l, bounds.size), k = drawn.scale, w = Int((r.width * k).rounded(.up)), h = Int((r.height * k).rounded(.up))
+            guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB), let s = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: 0x42475241]) else { return nil }
+            s.lock(options: [], seed: nil)
+            defer { s.unlock(options: [], seed: nil) }
+            guard let g = CGContext(data: s.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: s.bytesPerRow, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+            if let list = space.copyPropertyList() { s.setAttachment(list, forKey: "IOSurfaceColorSpace") }
             g.translateBy(x: 0, y: CGFloat(h))
             g.scaleBy(x: k, y: -k)
+            g.translateBy(x: -r.minX, y: -r.minY)
             draw(g)
-            return g.makeImage()
+            return s
         }
 
         /// The unlit dots: fainter away from the sign, gone behind the window's buttons and under the title.
@@ -256,12 +294,12 @@ struct SignBoard: NSViewRepresentable {
 
         private func drawLamps() {
             let (p, m) = SignBoard.fit(bounds.size), dots = shows == .mark ? Sign.mark : Sign.arrow
-            lamps.contents = picture { g in
+            lamps.contents = picture(lamps) { g in
                 // The sign's own unlit places show when it says something else.
                 if self.shows != .mark { for d in Sign.mark { let s = p * 0.5; g.setFillColor(Theme.hex(0x4A4360, 0.7).cgColor); g.fillEllipse(in: CGRect(x: m.minX + (CGFloat(d.x) + 0.5) * p - s / 2, y: m.minY + (CGFloat(d.y) + 0.5) * p - s / 2, width: s, height: s)) } }
                 Sign.draw(dots, g, at: m.origin, pitch: p)
             }
-            sheen.contents = picture { g in
+            sheen.contents = picture(sheen) { g in
                 self.field(g) { a in Theme.hex(0x8F63E0, a * 0.8) }
                 let s = p * 0.78
                 g.setFillColor(NSColor.white.withAlphaComponent(0.42).cgColor)
@@ -330,6 +368,7 @@ struct SignBoard: NSViewRepresentable {
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         }
         override func mouseMoved(with e: NSEvent) {
+            if touch.contents == nil { touch.contents = glow() }
             let q = convert(e.locationInWindow, from: nil)
             CATransaction.begin()
             CATransaction.setDisableActions(true)

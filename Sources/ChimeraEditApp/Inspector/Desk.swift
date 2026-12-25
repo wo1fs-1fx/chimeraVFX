@@ -17,7 +17,7 @@ struct Columns: Equatable {
     static let card: CGFloat = 4
 
     let width: CGFloat
-    var label: CGFloat { min(124, max(78, (width * 0.29).rounded())) }
+    var label: CGFloat { min(124, max(78, (width * 0.297).rounded())) }
     /// The control's column, between label and value.
     var control: CGFloat { max(40, width - Columns.start - label - Columns.gap - wideExtra) }
     private var wideExtra: CGFloat { Columns.gap + Columns.value + Columns.edge }

@@ -16,6 +16,8 @@ class Decoder: @unchecked Sendable {
     let isSafe: Bool
 
     // Only with the store's lock held:
+    /// Who asks wants single pictures (a poster, a frame for an agent) and not what follows them: nothing is read ahead, and what is only on the way isn't kept.
+    var single = false
     /// How many before it, one after the other, delivered nothing and were replaced by the next.
     var tries = 0
     /// Another one that tries, while this one does without the video hardware, whether that works again.
@@ -102,7 +104,7 @@ class Decoder: @unchecked Sendable {
         }
         looks.append(picture)
         if looks.count > 12 { looks.removeFirst() }
-        fuel = 2 * table.longestGroup + 32
+        fuel = single ? 0 : 2 * table.longestGroup + 32
         wake()
     }
 
@@ -182,7 +184,7 @@ class Decoder: @unchecked Sendable {
         if flying.isEmpty { busyFrom = CACurrentMediaTime() }
         flying[s] = origin
         defer { isFresh = false }
-        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && isUnwanted(s, toward: goal))
+        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: (single || s != origin) && isUnwanted(s, toward: goal))
     }
 
     private func isMissing(_ picture: Int) -> Bool { flying[Int(table.samples[picture])] == nil && footage?.isHere(picture) == false }
@@ -242,7 +244,7 @@ class Decoder: @unchecked Sendable {
         if let frame {
             frameBytes = max(1, frame.bytes)
             troubles = 0
-            footage?.took(sample, frame, self)
+            footage?.took(sample, frame, self, keep: !(single && job.onTheWay))
         } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
             // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
             footage?.falseStarts.insert(begin)

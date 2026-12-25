@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // First, so that the window comes up with the project in it. The start screen would show for a moment otherwise.
+        if NSApp.isHidden { model.seen = false }
         model.reopen()
         window = MainWindow(model)
         // Scripts and agents end programs with kill: what was done in the last second is saved then, too.

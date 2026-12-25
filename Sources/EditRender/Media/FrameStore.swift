@@ -8,6 +8,8 @@ import QuartzCore
 final class DecodedFrame: @unchecked Sendable {
     let pixels: CVPixelBuffer
     let bytes: Int
+    /// Decoded for somebody who wants single pictures, and when it was wanted last. (Only with the store's lock held.)
+    var isSingle = false, turn = 0
     private let lock = NSLock()
     private var views: [CVMetalTexture] = []
 
@@ -119,6 +121,17 @@ final class FrameStore: @unchecked Sendable {
     private var willTidy = false
     /// The Mac's video hardware didn't answer lately: new decoders do without it until then, and nobody tries it again before `nextTrial`.
     var hardwareRests = 0.0, nextTrial = 0.0
+
+    /// Counts the single pictures that were finished.
+    private(set) var turn = 0
+    /// A single picture is finished: of what was decoded for such, only what this one shows stays, in case it is asked for again.
+    func settle() {
+        lock.lock()
+        for (owner, own) in frames { for (i, f) in own where f.isSingle && f.turn < turn { remove(owner, i) } }
+        turn += 1
+        lock.unlock()
+        DecodedFrame.flush()
+    }
 
     private struct Weak { weak var it: FrameOwner? }
 

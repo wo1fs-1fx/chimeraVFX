@@ -53,6 +53,7 @@ final class DriverApplication: NSApplication {
 ///   {"words": "Hello there", "macOS": "ask"}   what speech recognition would write down, a word every 0.4 s, and what macOS says to it: "ask", "no",
 ///                                              "missing" (the language), or else it is allowed. The real one is never asked
 ///   {"front": true}                            as if the person came back from another program
+///   {"seen": false}                            as if other windows covered this one, or the app were hidden; true: as if it showed again
 ///   {"studio": "document.title", "page": "file.png"}   runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back;
 ///                                              "page": then a picture of the page, which "snap" can't take of a window out of sight
 ///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
@@ -188,6 +189,7 @@ enum Driver {
             CaptionsForm.pretended = ["ask": .notAsked, "no": .refused, "missing": .languageMissing("Speech recognition for German isn't on this Mac yet. Turn on Dictation in System Settings › Keyboard and add the language there; macOS then downloads it.")][s["macOS"]?.text ?? ""] ?? .ready
         }
         if s["front"] != nil { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); await pause(0.2) }
+        if let v = s["seen"]?.bool { model.seen = v }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
             case "rename": model.start.picked = id; model.start.renaming = id

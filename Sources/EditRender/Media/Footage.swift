@@ -88,11 +88,11 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// - Parameters:
     ///   - tell: given while scrubbing. A picture near the right one is fine then, and this is called when the right one has come.
     ///   - patience: how many seconds to wait at most, even when the decoder is still busy.
-    func frame(at time: Double, viewer: ID, tell: (@Sendable () -> Void)? = nil, patience: Double = .infinity) -> SourceFrame? {
+    func frame(at time: Double, viewer: ID, tell: (@Sendable () -> Void)? = nil, patience: Double = .infinity, single: Bool = false) -> SourceFrame? {
         store.lock.lock()
         let wanted = table.picture(at: time), began = CACurrentMediaTime()
         used = began
-        var decoder = attend(wanted, viewer, hurry: tell != nil)
+        var decoder = attend(wanted, viewer, hurry: tell != nil, single: single)
         // Worth a moment's wait when only a few pictures have to be decoded for it.
         let close = (decoder?.samples(before: wanted) ?? 0) <= 8
         var picture = wanted, news = began, arrivals = decoder?.arrivals ?? 0, isStandIn = false
@@ -100,8 +100,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
         while case let now = CACurrentMediaTime(), now >= hopelessUntil, now - began < patience {
             guard let good = intact(wanted) else { break }
             picture = good
-            if let f = store[id, Int(table.samples[picture])] { result = f; break }
-            if decoder?.closed != false { decoder = attend(picture, viewer, hurry: true) }
+            if let f = store[id, Int(table.samples[picture])] { f.turn = store.turn; result = f; break }
+            if decoder?.closed != false { decoder = attend(picture, viewer, hurry: true, single: single) }
             guard let decoder else { break }
             let late = now - began
             if let tell {
@@ -167,7 +167,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
 
     /// Tells the right decoder what is looked at now. It starts by itself when something is missing.
     @discardableResult
-    private func attend(_ picture: Int, _ viewer: ID, hurry: Bool) -> Decoder? {
+    private func attend(_ picture: Int, _ viewer: ID, hurry: Bool, single: Bool = false) -> Decoder? {
         let now = CACurrentMediaTime()
         guard now >= hopelessUntil else { return nil }
         let mine = decoders.filter { $0.viewer == viewer }
@@ -192,6 +192,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
             store.tidyLater()
         }
         d.viewer = viewer
+        d.single = single
         d.look(at: picture, now)
         return d.isSafe ? tryHardware(insteadOf: d, picture, now) : d
     }
@@ -249,7 +250,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     // MARK: From decoders (with the lock held)
 
     /// A picture was decoded, or can't be.
-    func took(_ sample: Int, _ frame: DecodedFrame?, _ d: Decoder) {
+    func took(_ sample: Int, _ frame: DecodedFrame?, _ d: Decoder, keep: Bool = true) {
         if let frame {
             broken.remove(sample)
             doubted = nil
@@ -258,7 +259,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
                 let tags = CVBufferCopyAttachments(frame.pixels, .shouldPropagate) as? [String: Any] ?? [:]
                 found = ColorInfo(tags) ?? .usual(width: frame.width, height: frame.height)
             }
-            store.put(id, sample, frame)
+            frame.isSingle = d.single
+            frame.turn = store.turn
+            if keep { store.put(id, sample, frame) }
         } else {
             broken.insert(sample)
             // When the first few all fail, the rest will too.
