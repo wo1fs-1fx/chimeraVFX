@@ -185,13 +185,14 @@ final class Footage: FrameOwner, @unchecked Sendable {
     ///   - recall: how many seconds of it effects will need at a time.
     ///   - first: from when to when they need it for the first frame.
     ///   - until: the last moment of it that will show, and how many frames of the video later that is, when it goes straight there.
-    func prepare(_ time: Double, viewer: ID, backward: Bool = false, recall: Double = 0, first: ClosedRange<Double>? = nil, until: (time: Double, frames: Double)? = nil) {
+    func prepare(_ time: Double, viewer: ID, backward: Bool = false, recall: Double = 0, first: (from: Double, to: Double)? = nil, until: (time: Double, frames: Double)? = nil) {
         store.lock.lock(); defer { store.lock.unlock() }
-        let p = table.picture(at: time)
+        let p = table.picture(at: time), all = first.map { [table.picture(at: $0.from), table.picture(at: $0.to)].sorted() }
         if !decoders.contains(where: { $0.viewer == viewer }) { recalls[viewer] = nil }
-        if recall > 0 { recalls[viewer, default: Recall()].most = Int(min(600, recall * table.rate).rounded(.up)) }
+        // (Where pictures don't come evenly there can be more of them in that time than usual.)
+        if recall > 0 { recalls[viewer, default: Recall()].most = max(Int(min(600, recall * table.rate).rounded(.up)), all.map { max(p - $0[0], $0[1] - p) } ?? 0) }
         if let until, case let last = table.picture(at: until.time) {
-            recalls[viewer, default: Recall()].way = Way(at: p, last: last, pace: until.frames < 1 ? Double((last - p).signum()) : Double(last - p) / until.frames.rounded())
+            recalls[viewer, default: Recall()].way = Way(at: p, last: last, pace: until.frames >= 1 ? Double(last - p) / until.frames.rounded() : Double((last - p).signum()))
             store.needsChanged()
         }
         // Somebody else who is about to get there will bring it along. (Or ends right there: then this is the second part of a clip that was cut in two.)
@@ -199,7 +200,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         used = CACurrentMediaTime()
         guard let d = attend(p, viewer, hurry: false) else { return }
         if backward { d.turnBack() }
-        if let first { d.first = table.picture(at: first.lowerBound)...table.picture(at: first.upperBound) }
+        if let all { d.first = all[0]...all[1] }
     }
 
     /// Tells the right decoder what is looked at now. It starts by itself when something is missing.
@@ -409,26 +410,40 @@ final class Footage: FrameOwner, @unchecked Sendable {
         return (zip(all, all.dropFirst()).reduce(0) { $0 + $1.0.room(to: $1.1) }, true)
     }
 
-    /// How many pictures are here at most, now or later, because one clip has brought them and another one still needs them. `few` ahead of each are its own affair.
     private func shared(_ ways: [Way], _ few: Int) -> Int {
-        let here = IndexSet(store.all(of: id).keys.map { Int(table.pictures[$0]) }.filter { $0 >= 0 })
         // (What comes by on the way to the first one of each is of use to others, too.)
         let from = ways.map { w in isHere(w.at) || ways.contains { $0.leads(to: w.at) } ? w.at : max(0, Int(table.pictures[table.start(for: Int(table.samples[w.at]), except: falseStarts)])) }
-        // It is most where one of them ends, or gets to where another one is, was or ends.
-        let end = ways.reduce(0) { max($0, $1.frames(to: $1.last)) }
-        var moments: Set<Double> = [0]
-        for a in ways {
-            for b in ways { moments.formUnion([a.frames(to: b.at), a.frames(to: b.last)] + (abs(a.pace - b.pace) < 1e-6 ? [] : [Double(b.at - a.at) / (a.pace - b.pace)])) }
-        }
-        let most = moments.filter { 0...end ~= $0 }.reduce(0) { most, t in
-            var come = here, go = IndexSet()
-            for (w, from) in zip(ways, from) {
-                let p = w.place(after: t)
-                come.insert(integersIn: min(from, w.at, p)...max(w.at, p))
-                if let r = w.rest(after: t, without: few * max(1, Int(w.pace.magnitude))) { go.insert(integersIn: r) }
+        return Footage.shared(ways, from: from, here: store.all(of: id).keys.map { Int(table.pictures[$0]) }, few: few)
+    }
+
+    /// How many pictures are here at most, now or later, because one clip has brought them and another one still needs them. `few` ahead of each are its own affair.
+    /// - Parameters:
+    ///   - from: where decoding begins for what each of them shows now.
+    ///   - here: those that are there already.
+    static func shared(_ ways: [Way], from: [Int], here: [Int], few: Int) -> Int {
+        guard let low = ways.map({ min($0.at, $0.last) }).min(), let high = ways.map({ max($0.at, $0.last) }).max() else { return 0 }
+        // When each picture is brought, and from when on nobody needs it any more, in frames from now.
+        var come = [Double](repeating: .infinity, count: high - low + 1), gone = [Double](repeating: 0, count: high - low + 1)
+        let end = Int(ways.reduce(0) { max($0, $1.frames(to: $1.last)) }.rounded(.up))
+        for p in here where p >= low && p <= high { come[p - low] = 0 }
+        for (w, from) in zip(ways, from) {
+            for p in max(low, min(from, w.at))...w.at { come[p - low] = 0 }
+            let way = w.last - w.at, few = few * max(1, Int(w.pace.magnitude)), each = w.pace == 0 ? 0 : 1 / w.pace.magnitude
+            if w.pace == 0, few == 0 { gone[w.at - low] = Double(end + 1) }
+            guard Double(way) * w.pace > 0 || way == 0 && w.pace != 0 else { continue }
+            for k in 0...abs(way) {
+                let i = w.at + (way < 0 ? -k : k) - low
+                come[i] = min(come[i], Double(k) * each)
+                if k >= few { gone[i] = max(gone[i], Double(k - few + 1) * each) }
             }
-            return max(most, come.intersection(go).count)
         }
+        var change = [Int](repeating: 0, count: end + 2)
+        for (a, b) in zip(come, gone) where a < b {
+            let first = max(0, Int((a - 1e-6).rounded(.up))), last = min(end + 1, Int((b - 1e-6).rounded(.up)))
+            if first < last { change[first] += 1; change[last] -= 1 }
+        }
+        var now = 0, most = 0
+        for c in change { now += c; most = max(most, now) }
         // Between fast ones there are some that nobody needs.
         return most / (ways.map(\.step).min() ?? 1)
     }

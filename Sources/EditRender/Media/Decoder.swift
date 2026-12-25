@@ -118,6 +118,7 @@ class Decoder: @unchecked Sendable {
             stride = 1; lastStep = 1
             trail = 0; lag = 0
             shown = 0
+            first = nil
         }
         shown += 1
         looks.append(picture)

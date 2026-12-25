@@ -528,13 +528,15 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
     }
 
     /// An export knows beforehand how many pictures effects need at a time, back and ahead: all along, only now and then, or more and more. There is room for just
-    /// these then, and none is decoded twice. (`short`: in a film with a key frame every second the decoder went to and fro between two of them at the beginning of a clip.)
-    @Test(arguments: ["filmStrip", "tapeRewind", "tapePause", "signalLoss", "a group", "an adjustment", "filmStrip short", "tapeRewind short"]) func roomForWhatEffectsNeed(_ way: String) async throws {
-        let store = FrameStore.shared, usual = store.most, n = 110, isShort = way.hasSuffix(" short")
-        let m = try await stage.film("large.mov", .hevc, times: beat(n), group: isShort ? 30 : n, more: [AVVideoWidthKey: 3840, AVVideoHeightKey: 2160], compression: [AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 20_000_000])
+    /// these then, and none is decoded twice. (`short`: in a film with a key frame every second the decoder went to and fro between two of them at the beginning of a clip.
+    /// `uneven`: a recording with many more pictures than usual in the half second before the clip.)
+    @Test(arguments: ["filmStrip", "tapeRewind", "tapePause", "signalLoss", "a group", "an adjustment", "filmStrip short", "tapeRewind short", "filmStrip uneven"]) func roomForWhatEffectsNeed(_ way: String) async throws {
+        let store = FrameStore.shared, usual = store.most, isShort = way.hasSuffix(" short"), isUneven = way.hasSuffix(" uneven"), n = isUneven ? 155 : 110
+        let m = try await stage.film("large.mov", .hevc, times: isUneven ? beat(30) + beat(60, 120, from: 1) + beat(65, from: 1.5) : beat(n), group: isShort ? 30 : n,
+                                     more: [AVVideoWidthKey: isUneven ? 1920 : 3840, AVVideoHeightKey: isUneven ? 1080 : 2160], compression: [AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 20_000_000])
         var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30)
         p.media = [m]
-        let fx = Effect(id: "e", type: isShort ? String(way.dropLast(6)) : way.contains(" ") ? "filmStrip" : way)
+        let fx = Effect(id: "e", type: isShort ? String(way.dropLast(6)) : way.contains(" ") ? "filmStrip" : way) // (“uneven” too.)
         var c = Clip(id: "c", kind: .video, name: "c", lane: 0, duration: 1.6)
         c.media = m.id
         c.sourceIn = 1.5
@@ -556,6 +558,41 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         let all = try cost(p, sparing: false), few = try cost(p, sparing: true)
         #expect(few.count <= all.count + 6, "\(way): \(few.count) instead of \(all.count)")
         #expect(all.room == 1200 << 20 && few.room < 900 << 20, "\(way): \(few.room >> 20) MB")
+    }
+
+    /// How much room clips need that show the same film: counted picture by picture, it is what one finds by going through it frame by frame. Also when there are many of them.
+    @Test func roomBetweenClips() {
+        var g = SystemRandomNumberGenerator()
+        func slowly(_ ways: [Footage.Way], _ from: [Int], _ here: [Int], _ few: Int) -> Int {
+            let end = ways.map { $0.frames(to: $0.last) }.max() ?? 0
+            var most = 0
+            for t in 0...Int(max(0, end).rounded(.up)) {
+                var come = Set(here), go: Set<Int> = []
+                for (w, from) in zip(ways, from) {
+                    let p = w.place(after: Double(t) + 1e-7)
+                    come.formUnion(min(from, w.at, p)...max(w.at, p))
+                    let isOver = (Double(t) + 1e-7) * w.pace.magnitude >= Double(abs(w.last - w.at) + 1)
+                    if !isOver, let r = w.rest(after: Double(t) + 1e-7, without: few * max(1, Int(w.pace.magnitude))) { go.formUnion(r) }
+                }
+                most = max(most, come.intersection(go).count)
+            }
+            return most / (ways.map(\.step).min() ?? 1)
+        }
+        for n in 0..<400 {
+            let ways = (0..<Int.random(in: 1...6, using: &g)).map { _ in
+                let at = Int.random(in: 0...80, using: &g), pace = [1, 1, 2, 3, 0.5, 0.3, 1.5, -1, -2, -0.4, 0].randomElement(using: &g)!, long = Double(Int.random(in: 0...50, using: &g))
+                return Footage.Way(at: at, last: max(0, at + Int(long * pace)), pace: pace)
+            }
+            let from = ways.map { max(0, $0.at - Int.random(in: 0...12, using: &g)) }, here = (0..<Int.random(in: 0...20, using: &g)).map { _ in Int.random(in: 0...120, using: &g) }, few = Int.random(in: 0...4, using: &g)
+            let quick = Footage.shared(ways, from: from, here: here, few: few), right = slowly(ways, from, here, few)
+            #expect(quick == right, "\(n): \(quick) instead of \(right), \(ways), from \(from), here \(here), few \(few)")
+        }
+        #expect(Footage.shared([], from: [], here: [1], few: 1) == 0)
+        // A wall of a hundred of them, and two that go through a film of two hours: a moment each.
+        let wall = (0..<100).map { Footage.Way(at: $0 * 7 % 90, last: $0 * 7 % 90 + 300, pace: 1) }, long = [0, 40].map { Footage.Way(at: $0, last: 216_000 + $0, pace: 1) }
+        let began = CACurrentMediaTime()
+        #expect(Footage.shared(wall, from: wall.map(\.at), here: [], few: 3) == 89 - 3 + 1 && Footage.shared(long, from: [0, 40], here: [], few: 3) == 40 - 3 + 1)
+        #expect(CACurrentMediaTime() - began < 1.5)
     }
 
     /// What effects need besides what a clip shows, before and after it: in its first frame and at most.

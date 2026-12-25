@@ -203,7 +203,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                     let isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
                     // (With somebody watching there is room for it anyway.) What effects look ahead to is needed first.
                     let near = MediaPool.sparing ? e.reach(of: clip, from: enters, shows: start - clip.start...end - clip.start, outside: outside) : .init(), ahead = isBackward ? near.most.lowerBound : near.most.upperBound
-                    let time = e.pictureTime(clip, at: enters), recall = near.most.upperBound - near.most.lowerBound, first = near.first == 0...0 ? nil : time + near.first.lowerBound...time + near.first.upperBound
+                    let time = e.pictureTime(clip, at: enters), recall = near.most.upperBound - near.most.lowerBound, first = near.first == 0...0 ? nil : (from: time + near.first.lowerBound, to: time + near.first.upperBound)
                     let until = final.map { (time: e.pictureTime(clip, at: $0) + ahead, frames: abs($0 - enters) * (rest?.rate ?? 0)) }
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time + ahead, viewer: viewer, backward: isBackward, recall: recall, first: first, until: until) }
