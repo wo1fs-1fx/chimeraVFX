@@ -28,7 +28,7 @@ extension RetroEffects {
             let show = p.text("display"), edge = 6.0
             var l: [EffectAsset.Line] = []
             if show == "all" || show == "stamp" {
-                l.append(RetroKit.letters(RetroKit.later(p.text("time"), clock), edge, 86, anchor: Vec2(0, 1)))
+                l.append(RetroKit.letters(RetroKit.later(p.text("time"), clock), edge, 86, over: 93, anchor: Vec2(0, 1)))
                 l.append(RetroKit.letters(p.text("date"), edge, 93, anchor: Vec2(0, 1)))
             }
             if show == "all" || show == "finder" {
@@ -67,7 +67,7 @@ extension RetroEffects {
         static float block(float2 b, float4 r) { return b.x >= r.x && b.y >= r.y && b.x < r.z && b.y < r.w ? 1.0 : 0.0; }
         // Under the counter, two of three cells left. Made of the same blocks as the letters.
         static float4 battery(FX fx, float4 under) {
-          float2 b = floor((fx.pos - float2(0.94, 0.07) * fx.size) / (4.0 * fx.px)); float ink = block(b, float4(-31, 26, -3, 40)) - block(b, float4(-29, 28, -5, 38)) + block(b, float4(-3, 30, -1, 36));
+          float2 b = floor((fx.pos - float2(0.94, 0.07) * fx.size) / (4.0 * letterPx(fx))); float ink = block(b, float4(-31, 26, -3, 40)) - block(b, float4(-29, 28, -5, 38)) + block(b, float4(-3, 30, -1, 36));
           ink += block(b, float4(-27, 30, -21, 36)) + block(b, float4(-20, 30, -14, 36)); float rim = max(block(b, float4(-32, 25, -2, 41)), block(b, float4(-3, 29, 0, 37)));
           return over(float4(float3(0.93, 0.95, 1.0) * ink, ink), over(float4(0.0, 0.0, 0.0, rim * 0.55), under));
         }

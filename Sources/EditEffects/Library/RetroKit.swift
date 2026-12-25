@@ -83,11 +83,13 @@ enum RetroKit {
     }
     // On words and cut-outs the text would float in the air: with room around the picture, all of its corners have to be filled.
     static bool roomy(FX fx) { return !fx.margin || min(min(fx.src(float2(0.05)).a, fx.src(float2(0.95, 0.05)).a), min(fx.src(float2(0.05, 0.95)).a, fx.src(float2(0.95)).a)) > 0.9; }
+    // How large the letters' reference pixels are: smaller in a narrow picture, so that all of them fit side by side.
+    static float letterPx(FX fx) { return min(fx.px, fx.size.x / 800.0); }
     // Draws text `i` with a dark outline over `under`. `m` is how far it sits from the picture's edges (0..1), so that the blocks line up
     // with it in every corner. Where blocks would be finer than pixels the text stays smooth.
     static float4 letters(FX fx, int i, float2 m, float block, float4 under) {
       if (!roomy(fx)) return under;
-      float d = block * fx.px; float2 e = d / fx.size, o = select(m, 1.0 - m, fx.uv > 0.5) * fx.size, cell = floor((fx.pos - o) / d);
+      float d = block * letterPx(fx); float2 e = d / fx.size, o = select(m, 1.0 - m, fx.uv > 0.5) * fx.size, cell = floor((fx.pos - o) / d);
       bool fine = d < 1.8; float2 at = fine ? fx.uv : ((cell + 0.5) * d + o) / fx.size;
       float4 t = fine ? fx.aux(i, fx.uv) : letterBlock(fx, i, cell, o, d); float ink = fine ? t.a : smoothstep(0.42, 0.52, t.a), rim = ink;
       for (int k = 0; k < 8; k++) { float2 q = turn(float2(1.0, 0.0), float(k) * PI / 4.0); rim = max(rim, smoothstep(0.4, 0.6, fx.aux(i, at + e * sign(round(q * 2.0))).a)); }
@@ -157,8 +159,12 @@ enum RetroKit {
     }
 
     /// A line of on-screen text. A letter is 12 blocks wide and 20 high; a block is `block` reference pixels.
-    static func letters(_ text: String, _ x: Double, _ y: Double, anchor: Vec2 = Vec2(0, 0), block: Double = 4, color: RGBA = RGBA("#EDF2FF")!) -> EffectAsset.Line {
-        .init(text, at: Vec2(x, y), anchor: anchor, size: 20 * block, color: color, font: "Menlo", weight: 700, tracking: -0.04 * block)
+    /// - Parameter over: where the line below it sits.
+    static func letters(_ text: String, _ x: Double, _ y: Double, over: Double? = nil, anchor: Vec2 = Vec2(0, 0), block: Double = 4, color: RGBA = RGBA("#EDF2FF")!) -> EffectAsset.Line {
+        var l = EffectAsset.Line(text, at: Vec2(x, y), anchor: anchor, size: 20 * block, color: color, font: "Menlo", weight: 700, tracking: -0.04 * block)
+        l.made = 800
+        l.over = over
+        return l
     }
 
     /// 0:12:34

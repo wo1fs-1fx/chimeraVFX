@@ -93,6 +93,10 @@ public enum EffectAsset: Sendable {
         public var font: String
         public var weight: Double
         public var tracking: Double
+        /// In a picture that is narrower than this (reference pixels), the letters shrink with it.
+        public var made = 0.0
+        /// Where the line below it sits (percent). In a low picture it moves up as far as it takes to stay clear of that.
+        public var over: Double?
         public init(_ text: String, at: Vec2, anchor: Vec2 = Vec2(0, 0), size: Double = 40, color: RGBA = .white, font: String = "Archivo", weight: Double = 700, tracking: Double = 0) {
             self.text = text; self.at = at; self.anchor = anchor; self.size = size; self.color = color; self.font = font; self.weight = weight; self.tracking = tracking
         }

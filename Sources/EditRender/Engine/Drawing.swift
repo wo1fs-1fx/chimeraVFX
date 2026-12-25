@@ -40,18 +40,20 @@ enum Drawing {
     static func lines(_ list: [EffectAsset.Line], width: Int, height: Int, px: Double) -> CGContext? {
         guard let c = canvas(width, height) else { return nil }
         for l in list where !l.text.isEmpty {
+            let px = l.made > 0 ? min(px, Double(width) / l.made) : px
             let font = Fonts.font(l.font, size: l.size * px, weight: l.weight)
             var a: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): color(l.color)]
             if l.tracking != 0 { a[NSAttributedString.Key(kCTKernAttributeName as String)] = l.tracking * px }
             var y = 0.0
             let rows = l.text.components(separatedBy: "\n")
             let step = l.size * px * 1.2, block = step * Double(rows.count)
+            let foot = min(l.at.y / 100, (l.over ?? .infinity) / 100 - 0.94 * l.size * px / Double(height)) * Double(height)
             for r in rows {
                 let line = CTLineCreateWithAttributedString(NSAttributedString(string: r, attributes: a))
                 var up: CGFloat = 0, down: CGFloat = 0, lead: CGFloat = 0
                 let w = CTLineGetTypographicBounds(line, &up, &down, &lead)
                 let x = l.at.x / 100 * Double(width) - w * l.anchor.x
-                let top = l.at.y / 100 * Double(height) - block * l.anchor.y + y
+                let top = foot - block * l.anchor.y + y
                 c.textPosition = CGPoint(x: x, y: top + (step - Double(up + down)) / 2 + Double(up))
                 CTLineDraw(line, c)
                 y += step

@@ -914,6 +914,29 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(try shot(project([solid("a", "#FF0000")])).near(100, 50, [255, 0, 0, 255]))
     }
 
+    /// What cameras and recorders write on the picture is all there, and nothing lies on something else, whatever shape the picture has.
+    @Test func lettersFindTheirPlace() throws {
+        EffectLibrary.install()
+        func ink(_ l: EffectAsset.Line, _ w: Int, _ h: Int) throws -> CGRect {
+            let c = try #require(Drawing.lines([l], width: w, height: h, px: 1)), p = try #require(c.data).assumingMemoryBound(to: UInt8.self), row = c.bytesPerRow
+            var box = CGRect.null
+            for y in 0..<h { for x in 0..<w where p[y * row + x * 4 + 3] > 40 { box = box.union(CGRect(x: x, y: y, width: 1, height: 1)) } }
+            return box
+        }
+        for id in ["camcorder", "vhs", "tapePause", "tapeRewind", "securityCam"] {
+            let d = try #require(EffectRegistry.shared[id]), v = d.values(id == "vhs" ? ["display": "record"] : [:])
+            let lines = try #require(d.assets.lazy.compactMap { a -> [EffectAsset.Line]? in if case .lines(let f) = a { f(v, 1.2) } else { nil } }.first)
+            for (w, h) in [(1920, 1080), (1080, 1920), (1080, 1080), (1080, 608), (1080, 463), (608, 1080), (420, 900)] {
+                // (The red dot sits in the room that “  REC” leaves for it.)
+                let boxes = try lines.filter { $0.text != "●" }.map { ($0.text, try ink($0, w, h)) }
+                for (i, a) in boxes.enumerated() {
+                    #expect(CGRect(x: 0, y: 0, width: w, height: h).insetBy(dx: 2, dy: 2).contains(a.1), "\(id) \(w)×\(h): “\(a.0)” is cut off, \(a.1)")
+                    for b in boxes[..<i] { #expect(!a.1.intersects(b.1), "\(id) \(w)×\(h): “\(a.0)” lies on “\(b.0)”") }
+                }
+            }
+        }
+    }
+
     /// Hundreds of clips that each show through the next: more than the small stack of a queue's thread has room for.
     @Test(.timeLimit(.minutes(1))) func mattesOfMattes() throws {
         let n = 400, o = try shot(project((0..<n).map { i in
