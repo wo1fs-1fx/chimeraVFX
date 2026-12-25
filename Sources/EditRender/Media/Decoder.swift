@@ -28,6 +28,8 @@ class Decoder: @unchecked Sendable {
     var rival: Decoder?
     var viewer: ID
     private(set) var used = 0.0
+    /// Which of all looks was its last (see `FrameStore.looked`).
+    private var lookNumber = 0
     /// The picture that leads, and which way things go.
     private(set) var front = -1
     private var forward = true
@@ -92,7 +94,11 @@ class Decoder: @unchecked Sendable {
 
     /// Somebody looks at this picture now.
     func look(at picture: Int, _ now: Double) {
+        // (One more is at work: each gets less.)
+        if now - used > 1 { store.needsChanged() }
         used = now
+        store.looked += 1
+        lookNumber = store.looked
         guard picture != looks.last else { return wake() }
         if isNear(picture), let lo = looks.min(), let hi = looks.max() {
             if picture > hi { move(to: picture, by: picture - hi) } else if picture < lo { move(to: picture, by: picture - lo) }
@@ -135,7 +141,8 @@ class Decoder: @unchecked Sendable {
     /// their beginning for that. Less when memory is short.
     private var reach: Int {
         let share = Double(store.share(of: self) / frameBytes)
-        return forward ? Int(max(2, min(16, max(4, table.rate / 4), share / 3))) : Int(max(3, min(120, table.rate, share / 2)))
+        // (In thrift one ahead has to do where there is no room for four: a second would push out what another layer needs.)
+        return forward ? Int(max(store.sparing && share < 4 ? 1 : 2, min(16, max(4, table.rate / 4), share / 3))) : Int(max(3, min(120, table.rate, share / 2)))
     }
 
     /// The memory it needs to get on well, in bytes. Forward that is a handful of pictures. Backwards it is twice the stretch that is decoded in one go, and for
@@ -143,6 +150,16 @@ class Decoder: @unchecked Sendable {
     var room: Int {
         max(80 << 20, forward ? 0 : min(768 << 20, 2 * Int(min(120, table.rate)) * frameBytes), span == 0 ? 0 : (span + span / 8 + 12) * frameBytes)
     }
+
+    /// It has gone on by the same number of pictures each time. (60 a second in a film of 24 go by two and three in turns.)
+    private var isSteady: Bool { looks.count > 3 && zip(looks, looks.dropFirst()).allSatisfy { $1 - $0 == stride } }
+
+    /// Nobody will ask for it: it lies between two of those steps, or behind.
+    private func isPassed(_ picture: Int) -> Bool { forward && stride > 1 && isSteady && !asked.contains(picture) && (picture < front || (picture - front) % stride != 0) }
+
+    /// It was used within the last second. In thrift it is at work until the others have had their turn, however long each picture takes: with many layers it would lose what
+    /// it needs next to the one that is drawn now, would begin again at the key frame, and all of it would take longer still.
+    func isAtWork(_ now: Double) -> Bool { now - used < 1 || store.sparing && store.looked - lookNumber <= 2 * store.decoderCount }
 
     /// True when it gets to this picture soon by itself.
     func covers(_ picture: Int) -> Bool { forward && picture >= front && picture <= front + reach * stride && CACurrentMediaTime() - used < 1 }
@@ -233,6 +250,8 @@ class Decoder: @unchecked Sendable {
 
     private func isUnwanted(_ s: Int, toward picture: Int) -> Bool {
         let p = Int(table.pictures[s])
+        // Any of those on the way can be next while its steps differ. (Nothing comes next after a single picture.)
+        if forward, stride > 1, !single, !isSteady { return p < 0 || p < min(front, picture) || footage?.isHere(p) != false }
         // A few before it come along, for a step back.
         return p < 0 || p < picture - max(span, forward ? (stride > 1 ? 0 : 6) : reach) || footage?.isHere(p) != false
     }
@@ -259,7 +278,8 @@ class Decoder: @unchecked Sendable {
         if let frame {
             frameBytes = max(1, frame.bytes)
             troubles = 0
-            footage?.took(sample, frame, self, keep: !(single && job.onTheWay))
+            // (In thrift only what will be asked for is kept: the rest would push that out.)
+            footage?.took(sample, frame, self, keep: single ? !job.onTheWay : !(store.sparing && isPassed(Int(table.pictures[sample]))))
         } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
             // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
             footage?.falseStarts.insert(begin)

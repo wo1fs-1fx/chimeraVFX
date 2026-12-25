@@ -154,7 +154,8 @@ final class FrameStore: @unchecked Sendable {
 
     var limit: Int {
         // (Decoders that are at work together need a few pictures each, or they decode the same ones again and again.)
-        let most = sparing ? min(self.most, max(256 << 20, working.room)) : self.most
+        // In thrift that is as little as they can do with, also when the Mac is short of memory: they hold much more themselves, for as long as it takes.
+        if sparing { return min(most, max(256 << 20, working.room)) }
         return CACurrentMediaTime() < squeeze.until ? Int(Double(most) * squeeze.share) : most
     }
 
@@ -204,11 +205,15 @@ final class FrameStore: @unchecked Sendable {
 
     private var footage: [Footage] { owners.values.compactMap { $0.it as? Footage } }
 
+    /// Counts how often a decoder was asked for a picture.
+    var looked = 0
+    var decoderCount: Int { footage.reduce(0) { $0 + $1.decoders.count } }
+
     /// How many decoders are at work now, and the memory they need in all.
     private var working: (count: Int, room: Int) {
         let now = CACurrentMediaTime()
         if now - crowd.at > 0.1 {
-            let all = footage.flatMap(\.decoders).filter { now - $0.used < 1 }
+            let all = footage.flatMap(\.decoders).filter { $0.isAtWork(now) }
             crowd = (max(1, all.count), all.reduce(0) { $0 + $1.room }, now)
         }
         return (crowd.count, crowd.room)
@@ -248,7 +253,7 @@ final class FrameStore: @unchecked Sendable {
 
     /// Each decoder holds memory of its own (up to 200 MB for 4K), so there shouldn't be more than are useful.
     func makeRoomForDecoder() {
-        var count = footage.reduce(0) { $0 + $1.decoders.count }
+        var count = decoderCount
         while count >= 12, closeOldest(idle: count >= 32 ? 0 : 1) { count -= 1 }
     }
 
@@ -289,11 +294,13 @@ final class FrameStore: @unchecked Sendable {
         willTidy = true
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { [weak self] in
             guard let self else { return }
+            lock.lock(); let held = holds; lock.unlock()
             tidy()
             let isOpen = MediaPool.sparing && OpenFiles.shared.tidy()
             lock.lock()
             willTidy = false
-            if holds || isOpen { tidyLater() }
+            // (Once more after the last of it went: the system's helper gives back the pictures it holds with the next round.)
+            if held || holds || isOpen { tidyLater() }
             lock.unlock()
         }
     }

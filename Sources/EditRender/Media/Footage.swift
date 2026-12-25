@@ -184,11 +184,12 @@ final class Footage: FrameOwner, @unchecked Sendable {
             // A jump. Somebody else may be showing the same clip at another time (an export), so busy ones are left alone.
             let idle = decoders.filter { d in
                 // Nothing follows a single picture, so its decoder is free as soon as it is there. (Where decoding can only begin here and there it isn't
-                // sent back and forth between two clips that show at once.)
-                if single, d.single { return d.asked.isEmpty && (d.viewer == viewer || d.turn != store.turn || table.longestGroup <= 60) }
+                // sent back and forth between two clips that show at once. One that shows for the first time goes on with it when it lies ahead: there may be
+                // no second time, and each decoder holds up to 200 MB.)
+                if single, d.single { return d.asked.isEmpty && (d.viewer == viewer || d.turn != store.turn || table.longestGroup <= 60 || looks[viewer] == nil && d.span == 0 && d.front < picture) }
                 if d.viewer == viewer { return hurry || mine.count > 2 || now - d.used > 0.3 }
                 // Left over from a clip that is over.
-                return d.asked.isEmpty && now - d.used > 1
+                return d.asked.isEmpty && !d.isAtWork(now)
             }
             free = idle.min { ($0.viewer == viewer ? 0 : 1, $0.used) < ($1.viewer == viewer ? 0 : 1, $1.used) }
         }
@@ -350,6 +351,6 @@ final class Footage: FrameOwner, @unchecked Sendable {
 
     func wait(for sample: Int, now: Double) -> Double {
         let p = Int(table.pictures[sample])
-        return decoders.reduce(now - used + 5) { min($0, $1.asked.contains(p) ? 0 : $1.wait(for: p) + now - $1.used) }
+        return decoders.reduce(now - used + 5) { min($0, $1.asked.contains(p) ? 0 : $1.wait(for: p) + (store.sparing && $1.isAtWork(now) ? 0 : now - $1.used)) }
     }
 }

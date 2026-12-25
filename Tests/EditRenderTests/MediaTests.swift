@@ -438,6 +438,46 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
     }
 
+    /// Films of pictures that need every one before them, and room for only so many pictures, as a program has that works for agents.
+    private func thrift(_ names: [String], _ count: Int, room: Int, _ use: ([MediaItem]) async throws -> Void) async throws {
+        let store = FrameStore.shared, most = store.most
+        var films: [MediaItem] = []
+        for n in names { var m = try await stage.film("\(n).mp4", times: beat(count), group: count, compression: [AVVideoAllowFrameReorderingKey: false]); m.id = n; films.append(m) }
+        forgetPictures()
+        MediaPool.sparing = true
+        defer { MediaPool.sparing = false; store.lock.withLock { store.most = most } }
+        // (With what the hardware puts around each.)
+        store.lock.withLock { store.most = room * 94_000 }
+        try await use(films)
+    }
+
+    /// Large layers take their time, all together more than a second for one picture. Each goes on where it was all the same.
+    @Test func layersThatTakeLong() async throws {
+        try await thrift(["l1", "l2", "l3"], 60, room: 7) { films in
+            for k in 0..<7 { for m in films { #expect(numbers(m, [(Double(k) + 0.5) / 30], m.id) == [k]); try await Task.sleep(for: .milliseconds(420)) } }
+            let done = films.compactMap { footage($0) }.map { f in FrameStore.shared.lock.withLock { f.decoders.map(\.arrivals) } }
+            #expect(done.allSatisfy { $0.count == 1 && $0[0] <= 14 }, "\(done)")
+        }
+    }
+
+    /// Of what goes by four times as fast only what shows is kept: with the rest there was no room for the other layers, and all began at the start again.
+    @Test func fastLayers() async throws {
+        try await thrift(["f1", "f2", "f3"], 240, room: 10) { films in
+            for k in 0..<40 { for m in films { #expect(numbers(m, [(Double(k * 4) + 0.5) / 30], m.id) == [k * 4]) } }
+            let done = films.compactMap { footage($0) }.map { f in FrameStore.shared.lock.withLock { f.decoders.map(\.arrivals) } }
+            #expect(done.allSatisfy { $0.count == 1 && $0[0] <= 190 }, "\(done)")
+        }
+    }
+
+    /// 60 pictures a second in a video of 24 go by two and by three in turns. Pictures that no other is made from are left out on the way, but not the one that shows next.
+    @Test func unevenSteps() async throws {
+        let m = try await stage.film("uneven.mp4", times: beat(240, 60), group: 240), f = try #require(footage(m)), all = (0..<90).map { Int(Double($0) * 2.5 + 0.1) }
+        #expect((0..<240).filter { f.table.spare[$0] }.count > 60)
+        forgetPictures()
+        #expect(numbers(m, all.map { (Double($0) + 0.5) / 60 }) == all)
+        FrameStore.shared.lock.withLock { #expect(f.decoders.count == 1 && f.decoders[0].arrivals <= 250, "\(f.decoders.map(\.arrivals))") }
+    }
+
     @Test func littleMemory() async throws {
         let m = try await stage.film("big.mov", .proRes422, times: beat(100)), h = try await stage.film("long.mp4", times: beat(100), group: 100), store = FrameStore.shared, usual = store.most
         // Memory stays short for half a minute unless told otherwise.
@@ -785,6 +825,11 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
             stills.settle()
         }
         #expect(viewers(f) == ["a", "b"])
+        // Many clips that show it at once for the first time, one further on than the other: they go through it once, with one decoder.
+        forgetPictures()
+        #expect((1...6).map { look($0 * 20, "c\($0)") } == (1...6).map { $0 * 20 })
+        FrameStore.shared.lock.withLock { #expect(f.decoders.count == 1 && f.decoders[0].arrivals <= 126, "\(f.decoders.map(\.arrivals))") }
+        stills.settle()
         forgetPictures()
         for (n, i) in [180, 100, 150].enumerated() {
             let before = decoded(), all = [i] + (1...28).reversed().map { i + $0 }
@@ -827,20 +872,30 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
 
     /// A program that only works for agents keeps little, and not for long.
     @Test func littleStaysWhenNobodyWatches() async throws {
-        let m = try await stage.film("spare.mp4", times: beat(240)), f = try #require(footage(m)), store = FrameStore.shared
+        let m = try await stage.film("spare.mp4", times: beat(240)), store = FrameStore.shared
+        var f: Footage! = try #require(footage(m))
         forgetPictures()
         #expect(numbers(m, [1.01]) == [30] && !viewers(f).isEmpty)
         MediaPool.sparing = true
         defer { MediaPool.sparing = false }
         store.lock.withLock { #expect(store.limit <= 256 << 20 && f.decoders.count == 1 && store.share(of: f.decoders[0]) == store.limit) }
+        // (That is as little as it can do with, also when the Mac is short of memory.)
+        let least = store.lock.withLock { store.limit }
+        store.relieve(0.1)
+        store.lock.withLock { #expect(store.limit == least) }
+        store.relieve(1)
         #expect(numbers(m, [2.01]) == [60])
         #expect(try await soon(12) { viewers(f).isEmpty && here(f).isEmpty })
         #expect(numbers(m, [2.01, 3.01]) == [60, 90])
-        // Files that nobody uses can be closed, and are opened again when they are needed.
-        MediaPool.closeFiles()
-        #expect(!f.isClosed)
+        // Files that nobody uses can be closed, and are opened again when they are needed. (Not while somebody reads one from end to end, like this test.)
         MediaPool.closeFiles(after: 0)
-        #expect(f.isClosed && numbers(m, [2.01]) == [60])
+        #expect(!f.isClosed)
+        weak var film = f
+        f = nil
+        MediaPool.closeFiles()
+        #expect(film?.isClosed == false)
+        MediaPool.closeFiles(after: 0)
+        #expect(film?.isClosed != false && numbers(m, [2.01]) == [60])
     }
 
     // MARK: Files that come and go

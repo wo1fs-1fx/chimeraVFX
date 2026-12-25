@@ -139,7 +139,15 @@ private final class OpenFile: @unchecked Sendable {
         }
     }
 
-    func isIdle(_ seconds: Double) -> Bool { lock.lock(); defer { lock.unlock() }; return CACurrentMediaTime() - used > seconds }
+    /// (Whoever reads a film from end to end, to find its cuts say, asks for it once and holds on to it.)
+    func isIdle(_ seconds: Double) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard CACurrentMediaTime() - used > seconds else { return false }
+        guard case .footage(var f)? = opened else { return true }
+        opened = nil
+        defer { opened = .footage(f) }
+        return isKnownUniquelyReferenced(&f)
+    }
     func close() { lock.lock(); defer { lock.unlock() }; opened?.close(); opened = nil }
 }
 

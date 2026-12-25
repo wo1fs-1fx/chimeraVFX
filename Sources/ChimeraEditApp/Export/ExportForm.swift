@@ -346,7 +346,7 @@ final class ExportPreview {
 
     private final class Painter: @unchecked Sendable {
         let queue = DispatchQueue(label: "chimeraedit.export.preview", qos: .userInitiated)
-        lazy var engine = RenderEngine(media: MediaPool(.stills), sound: Mixer(), subjects: SubjectFinder())
+        lazy var engine = RenderEngine(media: MediaPool(), sound: Mixer(), subjects: SubjectFinder())
     }
 
     func show(_ p: Project, _ c: Comp, at t: Double, transparent: Bool) {
