@@ -8,7 +8,8 @@ public final class AgentServer: @unchecked Sendable {
     /// Port and token for the command line tool, readable by this user only.
     static var note: URL { Places.home.appendingPathComponent("agent.json") }
 
-    public let engine: CommandEngine
+    private let made: () -> CommandEngine
+    public var engine: CommandEngine { made() }
     /// The port it listens on, once it does.
     public private(set) var port: UInt16?
     /// Called on the main thread with each command that arrives: who sent it, what it was, whether it worked.
@@ -31,22 +32,29 @@ public final class AgentServer: @unchecked Sendable {
     private var before: Data?
     private let lock = NSLock()
 
-    public init(engine: CommandEngine) { self.engine = engine }
+    public init(engine: CommandEngine) { made = { engine } }
+    /// For a program without a window. Its engine is made with the first command.
+    public init(_ router: Router) { made = { router.local } }
     deinit { stop() }
 
     /// macOS lets an app nap that nobody sees. It hardly gets a turn then while other programs keep the Mac busy: a command that takes 10 ms took
     /// seconds. So it is awake from when one arrives until half a minute after the last. (The Mac itself may go to sleep.)
     private final class Awake: @unchecked Sendable {
         private let lock = NSLock()
-        private var activity: NSObjectProtocol?, busy = 0, turns = 0
+        private var activity: NSObjectProtocol?, busy = 0, turns = 0, worked: Date?
+        /// Seconds since the last command. nil while one runs, and when there was none.
+        var rested: Double? { lock.withLock { busy > 0 ? nil : worked.map { Date().timeIntervalSince($0) } } }
+        func forget() { lock.withLock { worked = nil } }
         func begin() {
             lock.lock(); defer { lock.unlock() }
             busy += 1; turns += 1
             if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Working for an agent") }
         }
-        func end() {
+        /// - Parameter isWork: a command, and not somebody who only asks whether we are here.
+        func end(_ isWork: Bool = true) {
             lock.lock(); defer { lock.unlock() }
             busy -= 1
+            if isWork { worked = Date() }
             guard busy == 0 else { return }
             let mine = turns
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30) { [self] in
@@ -59,8 +67,36 @@ public final class AgentServer: @unchecked Sendable {
     }
     private let awake = Awake()
 
+    // MARK: Memory is given back
+
+    private struct Bag: Luggage { let port: UInt16, token: String; var notes: CommandEngine.Notes? }
+
+    /// Whether agent.json is ours. An app that was opened beside us puts in its own, and gives ours back when it quits: until then nobody would find us again.
+    private var isNoted: Bool { (try? Data(contentsOf: AgentServer.note)).flatMap { try? JSON.parse($0) }?["pid"]?.int == Int(getpid()) }
+    /// Nobody is in the middle of saying something.
+    private var isQuiet: Bool { let all = lock.withLock { Array(lines.values) }; return queue.sync { all.allSatisfy(\.isQuiet) } }
+
+    /// For a program without a window, to be asked now and then: when no command came for two minutes, this starts anew (see `Afresh`), at the same address
+    /// and with the same token. (Who knocks in those thirty milliseconds finds nobody.)
+    public func rest(_ router: Router) {
+        guard let s = awake.rested, s > Afresh.pause, !router.isBusy, Afresh.isDue, isNoted, isQuiet else { return }
+        lock.lock(); let at = port ?? AgentServer.defaultPort, mine = token; lock.unlock()
+        Afresh.begin(Bag(port: at, token: mine, notes: router.notes))
+        // (It may not. That is asked again after the next command.)
+        awake.forget()
+    }
+
+    /// Starts listening, where the one before it stopped if this one goes on in its place.
+    /// - Returns: whether it does.
+    public func goOn(_ router: Router) throws -> Bool {
+        let bag = Afresh.bag(Bag.self)
+        router.notes = bag?.notes
+        try start(from: bag?.port ?? AgentServer.defaultPort, token: bag?.token)
+        return bag != nil
+    }
+
     /// Starts listening (on this port or, when it is taken, one of the next) and writes agent.json (port, token) for the command line tool.
-    public func start(from first: UInt16 = AgentServer.defaultPort) throws {
+    public func start(from first: UInt16 = AgentServer.defaultPort, token kept: String? = nil) throws {
         guard listener == nil else { return }
         let end = first > .max - 39 ? .max : first + 39
         var last: Error?
@@ -71,7 +107,7 @@ public final class AgentServer: @unchecked Sendable {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { stop(); throw CommandError("The agent server could not make a token.") }
         lock.lock()
-        token = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        token = kept ?? Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         let note: JSON = ["port": .num(Int(port)), "token": .string(token), "pid": .num(Int(getpid())), "version": .string(About.version)]
         lock.unlock()
         before = (try? Data(contentsOf: AgentServer.note)).flatMap { AgentServer.isRunning($0) ? $0 : nil }
@@ -125,7 +161,7 @@ public final class AgentServer: @unchecked Sendable {
 
     private func accept(_ c: NWConnection) {
         // (The tool first asks whether somebody is here. By the time its command comes, this app is wide awake.)
-        awake.begin(); awake.end()
+        awake.begin(); awake.end(false)
         lock.lock()
         // Somebody who only holds connections open doesn't keep the agents out.
         if lines.count >= AgentServer.most, let old = lines.values.filter({ !$0.isKnown }).min(by: { $0.since < $1.since }) {
@@ -238,6 +274,8 @@ public final class AgentServer: @unchecked Sendable {
         let since = DispatchTime.now()
         /// It has shown the token.
         private(set) var isKnown = false
+        /// Nothing was said that isn't answered. (To be asked on the queue.)
+        var isQuiet: Bool { !busy && reader.isEmpty }
 
         init(_ c: NWConnection, _ s: AgentServer, _ q: DispatchQueue) {
             self.c = c; server = s; queue = q

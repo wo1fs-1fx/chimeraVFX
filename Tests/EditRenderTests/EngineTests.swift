@@ -866,6 +866,18 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(kept < 200 << 20, "\(kept >> 20) MB")
     }
 
+    /// While a viewer stands still for long, finished pictures are let go. What effects remember of earlier frames stays, and the next frame is the same.
+    @Test func whatStandsStillTakesLittle() throws {
+        var k = solid("a", "#FF8000", ["scale": 60])
+        k.effects = [Effect(id: "e", type: "trails")]
+        let p = project([k, solid("b", "#2040FF", lane: 1, ["scale": 30, "blur": 4])], width: 960, height: 540), before = try shot(p, 0.5).data
+        #expect(engine.pictures.bytes > 0 && engine.memory.bytes > 0)
+        let memory = engine.memory.bytes
+        engine.calm()
+        #expect(engine.pictures.bytes == 0 && engine.pool.idle == 0 && engine.memory.bytes == memory)
+        #expect(try shot(p, 0.5).data == before)
+    }
+
     @Test func editsDontPileUpTrails() throws {
         var k = solid("a", "#FFFFFF", ["scale": 60])
         k.effects = [Effect(id: "e", type: "trails")]

@@ -24,8 +24,8 @@ public final class RenderEngine: @unchecked Sendable {
     /// How many seconds a frame waits at most for what can take long to find out: how the camera moved in footage that is to be steadied. What was
     /// found before is there within one. With `hurry` it doesn't wait.
     public var patience = 1.0
-    /// An export: frames are drawn in order, so what the last ones didn't use isn't needed again.
-    var passes = false { didSet { pictures.passes = passes; pool.passes = passes } }
+    /// An export, or single pictures: what the last ones didn't use isn't needed again.
+    public var passes = false { didSet { pictures.passes = passes; pool.passes = passes } }
     /// What the steadied clips of each composition ask for, for one state of the project.
     var steady: (project: Int, wishes: [ID: [ID: Steadying.Wish]]) = (0, [:])
 
@@ -184,6 +184,13 @@ public final class RenderEngine: @unchecked Sendable {
         pool.drain()
         // (See `GPUQueue`. What is still under way in the old one keeps its own textures.)
         queue = gpu.device.makeCommandQueue() ?? queue
+    }
+
+    /// Lets go of finished pictures only. (What effects remember of the frames before can take half a second to make again.)
+    public func calm() {
+        turn.lock(); defer { turn.unlock() }
+        pictures.clear()
+        pool.drain()
     }
 
     // MARK: Effects drawn by Swift code

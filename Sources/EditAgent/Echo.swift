@@ -31,8 +31,10 @@ struct Echo: Codable {
         struct Kept: Codable { let from: Double, to: Double, at: Int }
         struct Next: Codable { let call: String, at: Int }
         struct Back: Codable { let steps: Int, clips: Bool, when: Double }
-        /// The number of the last call that was about it, the changes so far, and the call that made the last one.
+        /// The number of the last call that was about it, the changes so far, and the call that made the last one. (That is to be found among what was asked
+        /// lately, which doesn't go along. It can be a whole film's captions.)
         var call = 0, changes = 0, latest: String?, step: Step?
+        private enum CodingKeys: String, CodingKey { case call, changes, step, kept, next, back }
         /// What the last trim kept, as long as nothing else was changed.
         var kept: Kept?
         /// The call that is to follow after an undo, as long as nothing else was changed. The other way round to the trim: a small model took its fade

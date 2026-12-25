@@ -1,3 +1,4 @@
+import EditAgent
 import EditCore
 import Foundation
 
@@ -23,7 +24,7 @@ public enum Tool {
     /// services of its own. For a server, which waits most of the time, that is more than all the rest. So it starts itself once more: the same process, a few
     /// milliseconds later.
     private static func thrifty() {
-        let word = "MallocSpaceEfficient"
+        let word = Afresh.thrift
         // (It is read when a program starts. Those that this one starts, to convert a video for example, are to work as usual.)
         guard getenv(word) == nil else { unsetenv(word); return }
         guard CommandLine.arguments.dropFirst().contains(where: { $0 == "mcp" || $0 == "serve" }) else { return }

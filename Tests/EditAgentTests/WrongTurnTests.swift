@@ -631,6 +631,23 @@ import Testing
         #expect(try JSONDecoder().decode(Echo.self, from: JSONEncoder().encode(Echo())).project == nil)
     }
 
+    /// The same for its engine: what was taken out of a video on purpose isn't asked for again, and what a file shows isn't looked up twice.
+    @Test func whatWasFoundOutGoesAlong() throws {
+        let b = try Bench.trip(), check: JSON = ["op": "check", "project": "trip"], look: JSON = ["op": "analyze_media", "project": "trip", "media": "m1", "find": "content"]
+        b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.sunset.path)]])
+        b.ok(["op": "delete_clips", "clip": .string(b.ok(["op": "add_clip", "media": "m1, m2"]).clips.last ?? "")])
+        b.ok(look)
+        func next(_ n: CommandEngine.Notes?) throws -> CommandEngine {
+            let e = CommandEngine(host: FileHost(store: b.store))
+            if let n { e.notes = try JSONDecoder().decode(CommandEngine.Notes.self, from: JSONEncoder().encode(n)) }
+            return e
+        }
+        let new = try next(b.engine.notes), other = try next(nil)
+        #expect(!b.ok(check).all.contains("isn't in the video") && !new.run(check, who: "tester").all.contains("isn't in the video") && other.run(check, who: "tester").all.contains("isn't in the video"))
+        #expect(new.tools.found.seen.count == b.engine.tools.found.seen.count && other.tools.found.seen.isEmpty)
+        #expect(new.run(look, who: "tester").message == b.ok(look).message)
+    }
+
     @Test func aForgottenProject() throws {
         let b = try Bench.colors(), t = Talk(b)
         try b.store.create(Project(id: "later", name: "Later", width: 100, height: 100, fps: 30))

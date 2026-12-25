@@ -22,6 +22,8 @@ final class Tools: @unchecked Sendable {
         let s = Kit(pool: pool, mixer: mixer, subjects: subjects, engine: RenderEngine(media: pool, sound: mixer, subjects: subjects))
         // Longer than that no agent waits for an answer without a word.
         s.engine.patience = 15
+        // (Otherwise it keeps the last finished picture of every clip: up to 1.5 GB.)
+        s.engine.passes = true
         kept = s
         tidyLater()
         return s
@@ -95,15 +97,21 @@ final class Tools: @unchecked Sendable {
         return (try? data(i, type, 0.92)) ?? d
     }
 
-    private var seen: [String: (stamp: ProjectStore.Stamp, footage: Analysis.Footage)] = [:]
+    /// What took long to find out about files, as they were then.
+    struct Found: Codable {
+        struct Seen: Codable { let stamp: ProjectStore.Stamp, footage: Analysis.Footage }
+        struct Heard: Codable { let stamp: ProjectStore.Stamp, words: [Captions.Word] }
+        var seen: [String: Seen] = [:], heard: [String: Heard] = [:]
+    }
+    private var known = Found()
+    var found: Found { get { lock.withLock { known } } set { lock.withLock { known = newValue } } }
 
     /// What a file shows, and its best moments. That takes seconds, so the same file is only looked through once.
     func footage(of m: MediaItem, project: ID) throws -> Analysis.Footage {
         guard let url = Places.file(m, project: project), let stamp = ProjectStore.Stamp(url) else { return try Analysis.describe(m, project: project) }
-        lock.lock(); let known = seen[url.path]; lock.unlock()
-        if let known, known.stamp == stamp { return known.footage }
+        if let known = found.seen[url.path], known.stamp == stamp { return known.footage }
         let f = try Analysis.describe(m, project: project)
-        lock.lock(); seen[url.path] = (stamp, f); lock.unlock()
+        lock.withLock { known.seen[url.path] = .init(stamp: stamp, footage: f) }
         return f
     }
 
@@ -111,16 +119,14 @@ final class Tools: @unchecked Sendable {
 
     /// Writes down what is said in a file. Tests put in ears of their own.
     var listen: @Sendable (MediaItem, ID, String?) throws -> Captions = { try Analysis.transcribe($0, project: $1, language: $2) }
-    private var heard: [String: (stamp: ProjectStore.Stamp, words: [Captions.Word])] = [:]
 
     /// The words in a file with their times. It takes a while, so the same file is only listened to once.
     func words(in m: MediaItem, project: ID, language: String?) throws -> [Captions.Word] {
         guard let url = Places.file(m, project: project), let stamp = ProjectStore.Stamp(url) else { throw CommandError("The file of \(m.label) is gone: \(m.path). Say where it is now with relink_media.") }
         let key = "\(url.path)|\(language ?? "")"
-        lock.lock(); let known = heard[key]; lock.unlock()
-        if let known, known.stamp == stamp { return known.words }
+        if let known = found.heard[key], known.stamp == stamp { return known.words }
         let words = try listen(m, project, language).cues.flatMap(\.words)
-        lock.lock(); heard[key] = (stamp, words); lock.unlock()
+        lock.withLock { known.heard[key] = .init(stamp: stamp, words: words) }
         return words
     }
 

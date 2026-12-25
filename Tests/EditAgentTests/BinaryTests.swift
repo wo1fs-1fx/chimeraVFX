@@ -349,6 +349,51 @@ import Testing
 
     // MARK: With the web API
 
+    /// The web API without the app rests in the same way, at the same address: who has its token goes on with it.
+    @Test func aRestingServerKeepsItsAddress() throws {
+        let note = home.appendingPathComponent("agent.json"), s = try Run(["serve"], home: home, ["CHIMERAEDIT_REST": "700"]), out = home.appendingPathComponent("server.mp4").path, picture = home.appendingPathComponent("a.jpg").path
+        #expect(s.hears("Serving http://127.0.0.1:"))
+        let ours = try JSON.parse(Data(contentsOf: note))
+        #expect(try tool("create_project", "Trip").code == 0 && tool("add_generator", "trip", "generator=aurora", "duration=1").code == 0)
+        #expect(try tool("render_frame", "trip", "at=0.5", "--picture", picture).code == 0 && tool("export_video", "trip", "file=\(out)").code == 0)
+        #expect(megabytes(s) > 40)
+        for _ in 0..<200 where megabytes(s) > 40 { Thread.sleep(forTimeInterval: 0.1) }
+        #expect(s.p.isRunning && (0..<40).contains(megabytes(s)), "\(megabytes(s)) MB")
+        #expect(try tool("export_status").out.contains(out) && tool("render_frame", "trip", "at=0.5", "--picture", picture).code == 0)
+        #expect(try JSON.parse(Data(contentsOf: note)) == ours && ours["pid"]?.int == Int(s.p.processIdentifier))
+        // The app was opened beside it, and its note is there now. Starting anew would write over that.
+        let theirs = Data("{\"port\": 9, \"token\": \"theirs\", \"pid\": \(getpid()), \"version\": \"1\"}".utf8)
+        try theirs.write(to: note)
+        Thread.sleep(forTimeInterval: 2)
+        #expect(try Data(contentsOf: note) == theirs)
+        try ours.data().write(to: note)
+        for _ in 0..<200 where megabytes(s) > 40 { Thread.sleep(forTimeInterval: 0.1) }
+        let more = try tool("add_solid", "trip", "duration=1")
+        #expect(more.out.contains("Added c3"), "\(more)")
+        kill(s.p.processIdentifier, SIGTERM)
+        let e = s.end()
+        #expect(e.code == 0 && e.err.components(separatedBy: "Serving").count == 2 && !FileManager.default.fileExists(atPath: note.path), "\(e)")
+    }
+
+    /// What another program makes for the library is there at once for one that has run for hours.
+    @Test func effectsOfOthers() throws {
+        let r = try Run(["mcp"], home: home)
+        #expect(ask(r, 1, "create_project", "{\"name\": \"Trip\"}").contains("trip") && ask(r, 2, "add_solid", "{\"duration\": 1}").contains("c1"))
+        #expect(try tool("create_effect", #"definition={"name": "Half Red", "shader": "float4 effect(FX fx, P p) { return float4(0.5, 0.0, 0.0, 1.0); }"}"#).code == 0)
+        #expect(ask(r, 3, "add_effect", "{\"clip\": \"c1\", \"effect\": \"halfRed\"}").contains("Half Red"))
+        #expect(try r.end().code == 0 && project.mainComp.clips.first?.effects.map(\.type) == ["halfRed"])
+    }
+
+    /// Pictures that nobody gave a place don't pile up. What the app puts beside them stays.
+    @Test func picturesOfYesterdayGo() throws {
+        let place = home.appendingPathComponent("shown", isDirectory: true), fm = FileManager.default, old = ["old.jpg", "old.png", "old.txt", "dragged.jpg/old.jpg", "dragged.jpg"]
+        try fm.createDirectory(at: place.appendingPathComponent("dragged.jpg"), withIntermediateDirectories: true)
+        for n in old.dropLast() + ["new.jpg"] { try Data([1]).write(to: place.appendingPathComponent(n)) }
+        for n in old { try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90_000)], ofItemAtPath: place.appendingPathComponent(n).path) }
+        CommandLineTool.tidy(place.path + "/")
+        #expect(try fm.subpathsOfDirectory(atPath: place.path).sorted() == ["dragged.jpg", "dragged.jpg/old.jpg", "new.jpg", "old.txt"])
+    }
+
     @Test func aRunningServerGetsTheCommands() throws {
         try tool("create_project", "Trip")
         let note = home.appendingPathComponent("agent.json"), s = try Run(["serve"], home: home)

@@ -121,6 +121,7 @@ public final class Router: @unchecked Sendable {
         if let engine { return engine }
         let e = CommandEngine(host: FileHost(store: projects))
         e.patience = patience
+        if let brought { e.notes = brought }
         engine = e
         return e
     }
@@ -133,7 +134,7 @@ public final class Router: @unchecked Sendable {
         return app
     }
 
-    private var hasExports: Bool { lock.lock(); defer { lock.unlock() }; return engine?.exports.all.isEmpty == false }
+    private var hasExports: Bool { lock.withLock { (engine?.exports.all ?? brought?.exports)?.isEmpty == false } }
 
     public func run(_ command: JSON, who: String, progress: @escaping CommandEngine.Progress = { _, _ in }) -> CommandResult {
         // Exports that began here go on here, also when the app was opened since.
@@ -153,11 +154,12 @@ public final class Router: @unchecked Sendable {
     /// Exports that still run in this process.
     public var isBusy: Bool { lock.lock(); let e = engine; lock.unlock(); return e?.exports.busy ?? false }
 
-    /// The exports that ran here, for a server that starts anew.
-    var past: [Exports.Job] {
-        get { lock.lock(); let e = engine; lock.unlock(); return e?.exports.all ?? [] }
-        set { if !newValue.isEmpty { local.exports.remember(newValue) } }
+    /// What the engine of this process knows, for a server that starts anew. The new one makes its own with the first command, which gets it then.
+    var notes: CommandEngine.Notes? {
+        get { lock.withLock { engine?.notes ?? brought } }
+        set { lock.withLock { brought = newValue; if let engine, let newValue { engine.notes = newValue } } }
     }
+    private var brought: CommandEngine.Notes?
 
     /// Waits for them, telling how far they are.
     public func finish(news: @escaping (Double, String) -> Void = { _, _ in }) -> [CommandResult] {

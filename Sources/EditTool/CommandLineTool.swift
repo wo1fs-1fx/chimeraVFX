@@ -172,6 +172,7 @@ final class CommandLineTool: @unchecked Sendable {
         var r = result, file: String?, exports: [JSON] = []
         if r.picture != nil {
             let ending = r.pictureType == "image/png" ? "png" : "jpg"
+            if picture == nil { CommandLineTool.tidy(NSTemporaryDirectory() + "chimeraedit/") }
             let to = picture.map { p in let s = (p as NSString).expandingTildeInPath; return s.hasPrefix("/") ? s : folder + "/" + s } ?? NSTemporaryDirectory() + "chimeraedit/\(r.project ?? "picture")-\(op)-\(Int(Date().timeIntervalSince1970 * 1000) % 100_000_000).\(ending)"
             do {
                 let p = r.picture(for: to), u = try Exporter.picture(URL(fileURLWithPath: to), keep: { ProjectStore().user(of: $0) != nil }) { if let p { try Files.write(p, to: $0, lasting: false) } }, wanted = (to as NSString).lastPathComponent
@@ -193,6 +194,16 @@ final class CommandLineTool: @unchecked Sendable {
         if let file { say("Picture: \(file)") }
         for w in r.warnings { note("Note: \(w)") }
         return r.ok ? 0 : 1
+    }
+
+    /// Pictures that nobody gave a place are only to be looked at once: those from the days before go. (The app puts what is dragged into it beside them, each in
+    /// a folder of its own. That stays.)
+    static func tidy(_ folder: String) {
+        let fm = FileManager.default
+        for n in Places.names(in: URL(fileURLWithPath: folder)) where n.hasSuffix(".jpg") || n.hasSuffix(".png") {
+            guard let a = try? fm.attributesOfItem(atPath: folder + n), a[.type] as? FileAttributeType == .typeRegular, let d = a[.modificationDate] as? Date, d.timeIntervalSinceNow < -86_400 else { continue }
+            try? fm.removeItem(atPath: folder + n)
+        }
     }
 
     private func help(_ name: String) -> Int32 {
@@ -250,11 +261,13 @@ final class CommandLineTool: @unchecked Sendable {
     private func serve(_ rest: [String]) -> Int32 {
         if let w = rest.first { return fail("serve doesn't take “\(w)”.") }
         if let app = AgentClient.find() { return fail("The app is running and serves the API already (version \(app.version)).") }
-        let server = AgentServer(engine: router.local)
-        router.local.patience = 20
-        do { try server.start() } catch { return fail("\(error)") }
-        note("Serving http://127.0.0.1:\(server.port ?? 0)/v1/ (port and token are in \(Places.home.appendingPathComponent("agent.json").path)). Ctrl-C ends it.")
-        end.wait()
+        router.patience = 20
+        let server = AgentServer(router)
+        do {
+            // (Whoever reads this has read it when it goes on in its own place.)
+            if try !server.goOn(router) { note("Serving http://127.0.0.1:\(server.port ?? 0)/v1/ (port and token are in \(Places.home.appendingPathComponent("agent.json").path)). Ctrl-C ends it.") }
+        } catch { return fail("\(error)") }
+        while end.wait(timeout: .now() + min(15, max(0.1, Afresh.pause / 4))) == .timedOut { server.rest(router) }
         server.stop()
         router.cancel()
         return 0

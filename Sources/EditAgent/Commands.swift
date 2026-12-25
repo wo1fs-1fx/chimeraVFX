@@ -2,6 +2,7 @@ import EditCore
 import EditEffects
 import EditRender
 import Foundation
+import os
 
 /// The answer to a command.
 public struct CommandResult: Sendable {
@@ -78,6 +79,17 @@ public final class CommandEngine: @unchecked Sendable {
     func dropped(_ media: [ID], of project: ID) { lock.withLock { gone[project, default: []].formUnion(media) } }
     func dropped(of project: ID) -> Set<ID> { lock.withLock { gone[project] ?? [] } }
 
+    /// What a server that starts anew takes along of all this, with the last exports, and what took long to find out about files.
+    struct Notes: Codable { var folders: [ID: [String]], gone: [ID: Set<ID>], exports: [Exports.Job], found: Tools.Found? }
+    var notes: Notes {
+        get { let done = exports.all.suffix(20), found = tools.found; return lock.withLock { Notes(folders: folders, gone: gone, exports: Array(done), found: found) } }
+        set {
+            lock.withLock { folders = newValue.folders; gone = newValue.gone }
+            exports.remember(newValue.exports)
+            if let f = newValue.found { tools.found = f }
+        }
+    }
+
     public init(host: CommandHost) {
         self.host = host
         _ = CommandEngine.library
@@ -88,15 +100,24 @@ public final class CommandEngine: @unchecked Sendable {
         Fonts.register(Places.resources)
         if EffectRegistry.shared.all.isEmpty { EffectLibrary.install() }
         ChimeraFX.install()
+        refresh()
+    }()
+
+    private static let read = OSAllocatedUnfairLock<[ProjectStore.Stamp?]?>(initialState: nil)
+    /// Reads the person's own effects and stacks. Another program may have made some since the last time: then the date of their folder is another.
+    private static func refresh() {
+        let now = [CustomEffects.folder, CustomStacks.folder].map { ProjectStore.Stamp($0) }
+        guard read.withLock({ old in defer { old = now }; return old != now }) else { return }
         CustomEffects.load()
         CustomStacks.load()
-    }()
+    }
 
     /// One command: `{"op": "add_text", "project": "…", …}`. Never throws: errors come back as results.
     public func run(_ command: JSON, who: String) -> CommandResult { run(command, who: who) { _, _ in } }
 
     /// The same, with news about long work (0…1 and a few words) while it goes on.
     public func run(_ command: JSON, who: String, progress: @escaping Progress) -> CommandResult {
+        CommandEngine.refresh()
         var r: CommandResult
         do {
             guard command.fits(24) else { throw CommandError("Lists and objects lie in each other more than 24 deep here, and no command needs that. Several clips are written as \"clip\": \"c1, c2\".") }
