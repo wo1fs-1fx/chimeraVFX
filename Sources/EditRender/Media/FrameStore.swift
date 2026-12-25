@@ -230,17 +230,17 @@ final class FrameStore: @unchecked Sendable {
 
     private var footage: [Footage] { owners.values.compactMap { $0.it as? Footage } }
 
-    /// Counts how often a decoder was asked for a picture.
-    var looked = 0
+    /// Counts how often a decoder was asked for a picture, and how many samples decoders are done with.
+    var looked = 0, arrivals = 0
     var decoderCount: Int { footage.reduce(0) { $0 + $1.decoders.count } }
 
     /// How many decoders are at work now, and the memory they need in all.
     private var working: (count: Int, room: Int) {
         let now = CACurrentMediaTime()
         if now - crowd.at > 0.1 {
-            let all = footage.flatMap(\.decoders).filter { $0.isAtWork(now) }, room = all.reduce(0) { $0 + $1.room }, more = footage.reduce(0) { $0 + $1.between }
-            // (Only a part of what is between them is of no use: then each has to decode all of it by itself.)
-            crowd = (max(1, all.count), room + (room + more <= most ? more : 0), now)
+            let all = footage.flatMap(\.decoders).filter { $0.isAtWork(now) }, room = all.reduce(0) { $0 + $1.room }, shared = footage.map(\.between), more = shared.reduce(0) { $0 + $1.bytes }
+            // (Between clips that go equally fast a part of it is of no use: then each has to decode all of it by itself. For others it is worth all there is.)
+            crowd = (max(1, all.count), room + more <= most || shared.contains { $0.bytes > 0 && !$0.isAll } ? room + more : room, now)
         }
         return (crowd.count, crowd.room)
     }
@@ -274,7 +274,7 @@ final class FrameStore: @unchecked Sendable {
     /// Ends the decoders of clips that are over.
     func end(_ viewers: Set<ID>) {
         lock.lock(); defer { lock.unlock() }
-        for f in footage { for d in f.decoders where d.asked.isEmpty && viewers.contains(d.viewer) { f.end(d) } }
+        for f in footage { f.end(viewers) }
         needsChanged()
         calm()
     }

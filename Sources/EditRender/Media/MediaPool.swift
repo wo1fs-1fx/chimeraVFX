@@ -17,6 +17,8 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         /// The latest wish to get ready, until somebody takes it.
         var upcoming: (@Sendable () -> Void)?
         var isPreparing = false
+        /// An export has begun, and nobody has looked yet at what is on screen in its first frame.
+        var isNew = false
         /// In an export: how many frames it has begun, and in which of them each clip was needed last.
         var round = 0, needed: [ID: Int] = [:]
     }
@@ -117,13 +119,26 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     /// Gets files ready that come on screen within the next moments, so that playback doesn't hesitate at cuts. Returns at once.
     /// Call it for every frame while playing.
-    /// - Parameters:
-    ///   - ahead: how many seconds to look ahead. Less than 0 when playing backwards.
-    ///   - isFirst: nothing has been shown yet, so what is on screen at this time is needed, too. (Those that run backwards had better know it from the beginning.)
-    public func prepare(_ project: Project, comp: ID, at t: Double, ahead: Double = 1, isFirst: Bool = false) {
-        // Looking through a large project takes a moment, so not here. When it takes longer than a frame, only the latest call counts.
+    /// - Parameter ahead: how many seconds to look ahead. Less than 0 when playing backwards.
+    public func prepare(_ project: Project, comp: ID, at t: Double, ahead: Double = 1) {
+        soon { [self] in if let c = project.comp(comp) { prepare(project, c, from: t, to: t + ahead, isNew: false) } }
+    }
+
+    /// The same for a frame of an export. That needs what is on screen in the first one, too (what runs backwards had better know it from the beginning), and as it goes
+    /// through to its end, it is known what each clip will still show.
+    func prepare(_ project: Project, _ plan: ExportPlan, frame n: Int) {
+        if n == 0 { state.withLockUnchecked { $0.isNew = true } }
+        let t = plan.time(n), rest = MediaPool.sparing ? Rest(end: plan.time(plan.frames), rate: plan.rate.value) : nil
+        soon { [self] in
+            let isNew = state.withLockUnchecked { s in defer { s.isNew = false }; return s.isNew }
+            if let c = project.comp(plan.comp.id) { prepare(project, c, from: t, to: t + 1, isNew: isNew, rest: rest) }
+        }
+    }
+
+    /// Looking through a large project takes a moment, so not here. When it takes longer than a frame, only the latest call counts.
+    private func soon(_ work: @escaping @Sendable () -> Void) {
         let isBusy = state.withLockUnchecked { s in
-            s.upcoming = { [self] in if let c = project.comp(comp) { prepare(project, c, from: t, to: t + ahead, isNew: isFirst) } }
+            s.upcoming = work
             defer { s.isPreparing = true }
             return s.isPreparing
         }
@@ -137,11 +152,15 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// When an export is over, in the time of a composition, and how many frames it makes of each second of that.
+    private struct Rest { var end: Double, rate: Double }
+
     /// - Parameters:
     ///   - isNew: the composition isn't on screen yet itself, so what it begins with is needed too.
+    ///   - rest: how it goes on after that, when it is known.
     ///   - scale: how large it is drawn.
     ///   - outside: how many seconds effects need at a time that work on all of it.
-    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, scale: Double = 1, outside: Double = 0, depth: Int = 0) {
+    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, rest: Rest? = nil, scale: Double = 1, outside: Double = 0, depth: Int = 0) {
         guard depth < 6 else { return }
         let back = to < from, first = min(from, to), last = max(from, to)
         // Transitions show a clip before it starts and after it ends. Finding those of a whole film takes long, so only the ones close by.
@@ -168,6 +187,8 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
             // The moment of the clip that shows first, and the last one that matters now.
             let enters = (back ? min(from, end - comp.frame) : max(from, start)) - clip.start
             let leaves = (back ? max(to, start) : min(to, end)) - clip.start
+            // The last one that shows at all, unless it goes to and fro.
+            let final = rest.map { (back ? max($0.end, start) : min($0.end, end) - 1 / $0.rate) - clip.start }.map { back ? min(enters, $0) : max(enters, $0) }.flatMap { e.goesOneWay(clip, from: enters, to: $0) ? $0 : nil }
             switch clip.kind {
             case .video, .image:
                 guard isComing, let item = project.item(clip.media) else { continue }
@@ -182,14 +203,18 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                     let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
                     // (With somebody watching there is room for it anyway.)
                     let recall = MediaPool.sparing ? e.longestPast(of: clip, outside: outside) : 0
+                    let until = final.map { (time: e.pictureTime(clip, at: $0), frames: abs($0 - enters) * (rest?.rate ?? 0)) }
                     DispatchQueue.global(qos: .userInitiated).async {
-                        if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward, recall: recall) }
+                        if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward, recall: recall, until: until) }
                     }
                 }
             case .comp:
                 guard let inner = project.comp(clip.comp) else { continue }
                 let large = size(inner.width, inner.height, clip) / Double(max(inner.width, inner.height, 1))
-                prepare(project, inner, from: e.sourceTime(clip, at: enters), to: e.sourceTime(clip, at: leaves), isNew: isComing, scale: large,
+                let begin = e.sourceTime(clip, at: enters)
+                var within: Rest?
+                if let rest, let final, case let frames = abs(final - enters) * rest.rate + 1, case let end = e.sourceTime(clip, at: back ? final : final + 1 / rest.rate), end != begin { within = Rest(end: end, rate: frames / abs(end - begin)) }
+                prepare(project, inner, from: begin, to: e.sourceTime(clip, at: leaves), isNew: isComing, rest: within, scale: large,
                         outside: MediaPool.sparing ? e.longestPast(of: clip, outside: outside) : 0, depth: depth + 1)
             default: break
             }

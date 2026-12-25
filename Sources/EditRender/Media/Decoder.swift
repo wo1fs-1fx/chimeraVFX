@@ -22,6 +22,8 @@ class Decoder: @unchecked Sendable {
     var turn = 0
     /// How far back what comes by on the way is kept, because effects will ask for it.
     var span = 0 { didSet { if span != oldValue { store.needsChanged() } } }
+    /// Where the clip goes that it works for, when that is known.
+    var way: Footage.Way?
     /// How many before it, one after the other, delivered nothing and were replaced by the next.
     var tries = 0
     /// Another one that tries, while this one does without the video hardware, whether that works again.
@@ -33,6 +35,7 @@ class Decoder: @unchecked Sendable {
     /// The picture that leads, and which way things go.
     private(set) var front = -1
     private var forward = true
+    var isForward: Bool { forward }
     /// The last pictures looked at. Several can belong to one moment, as effects show earlier ones too (echoes): up to nine.
     private var looks: [Int] = []
     /// Moves in a row in one direction: up counts forward, down backward.
@@ -57,7 +60,7 @@ class Decoder: @unchecked Sendable {
     /// away as fast as they come.
     private var fuel = 0
     private var awake = false
-    private var frameBytes = 4 << 20 { didSet { if frameBytes != oldValue { store.needsChanged() } } }
+    private(set) var frameBytes = 4 << 20 { didSet { if frameBytes != oldValue { store.needsChanged() } } }
 
     init(_ footage: Footage, viewer: ID, isSafe: Bool = false) {
         self.footage = footage
@@ -160,8 +163,13 @@ class Decoder: @unchecked Sendable {
     /// It has gone on by the same number of pictures each time. (60 a second in a film of 24 go by two and three in turns.)
     private var isSteady: Bool { looks.count > 3 && zip(looks, looks.dropFirst()).allSatisfy { $1 - $0 == stride } }
 
-    /// Nobody will ask for it: it lies between two of those steps, or behind.
-    private func isPassed(_ picture: Int) -> Bool { forward && stride > 1 && isSteady && !asked.contains(picture) && (picture < front || (picture - front) % stride != 0) }
+    /// Nobody will ask for it: it lies between two of those steps, or behind, or after the end of the clip. (An effect may still want what it looks back or ahead to.)
+    private func isPassed(_ picture: Int) -> Bool {
+        if asked.contains(picture) { return false }
+        if isBeyond(picture) || way != nil && (forward ? front - picture : picture - front) > max(span, trail, 2) { return true }
+        return forward && stride > 1 && isSteady && (picture < front || (picture - front) % stride != 0)
+    }
+    private func isBeyond(_ picture: Int) -> Bool { way.map { ($0.pace < 0 ? $0.last - picture : picture - $0.last) > span + 1 } ?? false }
 
     /// It takes its turn with the others: all of them are on screen together.
     private var takesTurns: Bool { store.looked - lookNumber <= 2 * store.decoderCount }
@@ -171,10 +179,10 @@ class Decoder: @unchecked Sendable {
     func isAtWork(_ now: Double) -> Bool { now - used < 1 || store.sparing && takesTurns }
 
     /// It gets to this picture some time and shows it, for another clip than the one that has decoded it.
-    func awaits(_ picture: Int) -> Bool { forward && takesTurns && picture >= front && !isPassed(picture) }
+    func awaits(_ picture: Int) -> Bool { takesTurns && (forward ? picture >= front : way != nil && picture <= front) && !isPassed(picture) }
 
-    /// It goes forward side by side with others.
-    var isInStep: Bool { forward && !single && takesTurns }
+    /// It is at work side by side with others.
+    var isInStep: Bool { !single && takesTurns }
     /// The memory for all that it will show until it is where that one is now, when both go equally fast. None if that is more than a second away and they haven't
     /// been at it for that long: then it is most likely a transition from one place of the film to another, and over before one gets to where the other was.
     func room(to other: Decoder) -> Int {
@@ -200,7 +208,7 @@ class Decoder: @unchecked Sendable {
         if single { return Double(abs(picture - front)) / max(Double(span), table.rate) }
         let ahead = forward ? picture - front : front - picture
         // What was just shown is needed later than what comes next, if at all. (In thrift what nobody asks for any more makes room for what somebody does.)
-        return (store.sparing && isPassed(picture) ? 60 : 0) + Double(ahead >= 0 ? ahead : -ahead <= trail ? 1 : -2 * ahead) / table.rate
+        return (store.sparing && isPassed(picture) ? 60 : 0) + Double(ahead >= 0 ? ahead : -ahead <= max(trail, span) ? 1 : -2 * ahead) / table.rate / max(0.1, way?.pace.magnitude ?? 1)
     }
 
     /// How many samples have to be decoded before this picture is there.
@@ -246,7 +254,8 @@ class Decoder: @unchecked Sendable {
         guard fuel > 0, front >= 0 else { return nil }
         for k in 0...reach {
             let p = front + (forward ? k : -k) * stride
-            guard p >= 0, p < table.count else { break }
+            // (In thrift not beyond the end of the clip, unless another one goes on there.)
+            guard p >= 0, p < table.count, !store.sparing || !isBeyond(p) || footage?.isAwaited(p) == true else { break }
             if isMissing(p) { fuel -= 1; return p }
         }
         return nil
@@ -301,7 +310,7 @@ class Decoder: @unchecked Sendable {
             frameBytes = max(1, frame.bytes)
             troubles = 0
             // (In thrift only what will be asked for is kept: the rest would push that out.)
-            let p = Int(table.pictures[sample]), isIdle = store.sparing && isPassed(p) && footage?.decoders.contains { $0.awaits(p) } != true
+            let p = Int(table.pictures[sample]), isIdle = store.sparing && isPassed(p) && footage?.isAwaited(p) != true
             footage?.took(sample, frame, self, keep: single ? !job.onTheWay : !isIdle)
         } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
             // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
@@ -326,6 +335,7 @@ class Decoder: @unchecked Sendable {
     /// A sample is done.
     private func cameBack() {
         arrivals += 1
+        store.arrivals += 1
         if flying.isEmpty { busy += CACurrentMediaTime() - busyFrom }
     }
 

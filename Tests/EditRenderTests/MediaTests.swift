@@ -553,25 +553,52 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
         defer { MediaPool.sparing = false; store.lock.withLock { store.most = usual } }
         store.lock.withLock { store.most = 1200 << 20 }
-        /// How many pictures were decoded and kept, and the most memory there was for them.
-        func export(_ sparing: Bool) throws -> (count: Int, room: Int) {
-            MediaPool.sparing = sparing
-            forgetPictures()
-            var room = 0
-            let before = store.lock.withLock { store.poured }
-            let r = try Exporter.export(p, to: stage.file("out.mp4"), ExportSettings(), media: MediaPool(.export), sound: Mixer(), subjects: nil) { _ in room = max(room, store.lock.withLock { store.limit }); return true }
-            #expect(r.problems.isEmpty, "\(r.problems)")
-            return ((store.lock.withLock { store.poured } - before) / 12_440_000, room)
-        }
-        let all = try export(false), few = try export(true)
+        let all = try cost(p, sparing: false), few = try cost(p, sparing: true)
         #expect(few.count <= all.count + 6 && few.count <= n, "\(way): \(few.count) instead of \(all.count)")
         #expect(all.room == 1200 << 20 && few.room < 900 << 20, "\(way): \(few.room >> 20) MB")
+    }
+
+    /// How many samples are decoded for an export, and the most memory there is for its pictures.
+    private func cost(_ p: Project, sparing: Bool) throws -> (count: Int, room: Int) {
+        let store = FrameStore.shared, before = store.lock.withLock { store.arrivals }
+        MediaPool.sparing = sparing
+        forgetPictures()
+        var room = 0
+        let r = try Exporter.export(p, to: stage.file("out.mp4"), ExportSettings(), media: MediaPool(.export), sound: Mixer(), subjects: nil) { _ in room = max(room, store.lock.withLock { store.limit }); return true }
+        #expect(r.problems.isEmpty, "\(r.problems)")
+        return (store.lock.withLock { store.arrivals } - before, room)
+    }
+
+    /// Clips of an export that show the same film: elsewhere, faster, slower, backwards. As it is known where each of them goes, there is room for just what one brings and
+    /// another needs later, and nothing is decoded beyond where they end. (In front of the colon: where it begins, after it: how fast. One line after the other, or both at once.)
+    @Test(arguments: ["0:1", "0:1/2:1", "0:1/0:1", "0:1/0:2", "0:1/0:-1", "0:1/0:0.3", "0:1/0:2/0:3", "0:1/0.3:1/0.6:1", "0:1|1.2:1"]) func clipsOfOneFilm(_ way: String) async throws {
+        let store = FrameStore.shared, usual = store.most, n = 110, long = 1.2
+        let m = try await stage.film("large.mov", .hevc, times: beat(n), group: n, more: [AVVideoWidthKey: 3840, AVVideoHeightKey: 2160], compression: [AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 20_000_000])
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30)
+        p.media = [m]
+        let isRow = way.contains("|")
+        for (i, s) in way.split(whereSeparator: { "/|".contains($0) }).enumerated() {
+            let x: [Double] = s.split(separator: ":").map { Double($0) ?? 0 }
+            var c = Clip(id: "c\(i)", kind: .video, name: "c", lane: isRow ? 0 : i, start: isRow ? Double(i) * long : 0, duration: long)
+            c.media = m.id
+            c.sourceIn = x[0]
+            c.speed = abs(x[1])
+            c.reversed = x[1] < 0
+            p.edit("main") { $0.clips.append(c) }
+        }
+        defer { MediaPool.sparing = false; store.lock.withLock { store.most = usual } }
+        store.lock.withLock { store.most = 1200 << 20 }
+        let all = try cost(p, sparing: false), few = try cost(p, sparing: true)
+        #expect(few.count <= all.count, "\(way): \(few.count) instead of \(all.count)")
+        // (Backwards takes more: two seconds.)
+        #expect(all.room == 1200 << 20 && (few.room < 700 << 20 || way.contains("-")), "\(way): \(few.room >> 20) MB")
+        if isRow { #expect(few.count < 80 && few.room == 256 << 20) }
     }
 
     /// Clips that show the same film at different times: the first one decodes it, and the others find what they need, although that one shows other pictures.
     @Test func layersOfOneFilm() async throws {
         try await thrift(["s1"], 420, room: 60) { films in
-            let m = films[0], f = try #require(footage(m)), stats = { FrameStore.shared.lock.withLock { (f.decoders.map(\.arrivals), f.between) } }
+            let m = films[0], f = try #require(footage(m)), stats = { FrameStore.shared.lock.withLock { (f.decoders.map(\.arrivals), f.between.bytes) } }
             for k in 0..<70 {
                 for (i, v) in ["a", "b", "c"].enumerated() { #expect(numbers(m, [(Double(k * 4 + i * 39) + 0.5) / 30], v) == [k * 4 + i * 39]) }
             }
@@ -584,7 +611,7 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
         // A transition from one place of a film to another is no reason to keep all that lies between them. Only when it goes on and on.
         try await thrift(["s2"], 420, room: 60) { films in
-            let f = try #require(footage(films[0])), between = { FrameStore.shared.lock.withLock { f.between } }
+            let f = try #require(footage(films[0])), between = { FrameStore.shared.lock.withLock { f.between.bytes } }
             for k in 0..<40 {
                 for (i, v) in ["a", "b"].enumerated() { #expect(numbers(films[0], [(Double(k + i * 200) + 0.5) / 30], v) == [k + i * 200]) }
                 #expect(k < 30 ? between() == 0 : between() > 200 * 90_000, "\(k): \(between())")

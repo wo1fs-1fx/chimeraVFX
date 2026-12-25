@@ -244,6 +244,14 @@ public final class Evaluator: @unchecked Sendable {
         }
     }
 
+    /// Whether a clip shows its source in one direction only, from one of its moments to another: what has been shown then doesn't come back. (With a time remap that is
+    /// looked up at forty moments.)
+    public func goesOneWay(_ clip: Clip, from a: Double, to b: Double) -> Bool {
+        guard clip.props["timeRemap"] != nil else { return true }
+        let s = (0...40).map { sourceTime(clip, at: a + (b - a) * Double($0) / 40) }, steps = zip(s, s.dropFirst()).map { $1 - $0 }
+        return !steps.contains { $0 > 1e-6 } || !steps.contains { $0 < -1e-6 }
+    }
+
     /// How many seconds of its film effects need at a time at most while a clip shows, those of adjustments above it included. Some look back only now and then.
     /// (Looked up at forty moments, as it only tells how much to keep.)
     /// - Parameter outside: how many those need that work on the whole composition.
