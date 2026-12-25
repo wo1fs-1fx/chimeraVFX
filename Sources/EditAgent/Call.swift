@@ -161,10 +161,15 @@ final class Call {
             .replacingOccurrences(of: #"(?i)^\s*(\d+(\.\d+)?\s*%)\s+(of\s+)?([^,;%]+?)\s*$"#, with: "$4 $1", options: .regularExpression))
     }
 
+    /// (Made once: that takes longer than most commands need for all the rest.)
+    nonisolated(unsafe) private static let twoTimes: Regex<AnyRegexOutput>? = {
+        let t = #"(\d+(?:\.\d+)?|(?:\d+:)?\d+:\d\d(?:\.\d+)?)\s*(s|secs?|seconds?|ms|f|frames?|min|minutes?|%)?"#
+        return try? Regex(#"(?i)^\s*(?:from\s+)?"# + t + #"\s*(?:–|—|-|\bto\b|\buntil\b|\.\.\.?|…)\s*"# + t + #"\s*$"#)
+    }()
+
     /// "2–4.5 s" is how the answers write a stretch, and "2-4.5" is one as well: "5-2" can be reckoned out, but nothing is at −2.5 seconds.
     static func stretch(_ j: JSON?) -> (from: String, to: String)? {
-        let t = #"(\d+(?:\.\d+)?|(?:\d+:)?\d+:\d\d(?:\.\d+)?)\s*(s|secs?|seconds?|ms|f|frames?|min|minutes?|%)?"#
-        guard case .string(let s)? = j, let r = try? Regex(#"(?i)^\s*(?:from\s+)?"# + t + #"\s*(?:–|—|-|\bto\b|\buntil\b|\.\.\.?|…)\s*"# + t + #"\s*$"#), let m = try? r.wholeMatch(in: s) else { return nil }
+        guard case .string(let s)? = j, let m = try? twoTimes?.wholeMatch(in: s) else { return nil }
         let p = (1...4).map { m.output[$0].substring.map(String.init) ?? "" }, a = p[0] + (p[1].isEmpty && !p[0].contains(":") ? p[3] : p[1]), b = p[2] + p[3]
         func second(_ x: String) -> Double { TimeText.read(.string(x), rate: FrameRate(30), length: 100) ?? 0 }
         return second(a) < second(b) ? (a, b) : nil

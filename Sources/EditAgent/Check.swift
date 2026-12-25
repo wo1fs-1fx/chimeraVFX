@@ -262,8 +262,8 @@ enum Check {
             if k.duration < need, n > 3 { out.append(Item(text: "\(k.label) shows for only \(Show.seconds(k.duration)), too short to read \(n) letters. \(Show.seconds((need * 1.5 * 10).rounded(.up) / 10)) would do.", clips: [k.id], time: k.start)) }
         }
         var told: Set<String> = []
-        for k in list.prefix(200) {
-            for o in crossing(k, p, c, except: []) where told.insert([k.id, o.id].sorted().joined(separator: "+")).inserted {
+        for (i, k) in list.prefix(200).enumerated() {
+            for o in crossing(k, p, c, except: [], among: list[(i + 1)...]) where told.insert([k.id, o.id].sorted().joined(separator: "+")).inserted {
                 if says(k) == says(o) {
                     let new = (Int(k.id.dropFirst()) ?? 0) > (Int(o.id.dropFirst()) ?? 0) ? k : o
                     out.append(Item(text: "\(k.label) and \(o.label) say the same at the same time, one over the other. Only one of them is needed.", clips: [k.id, o.id], time: max(k.start, o.start), fix: ["op": "delete_clips", "project": .string(p.id), "clip": .string(new.id)]))
@@ -300,11 +300,11 @@ enum Check {
         return out.isEmpty ? [] : ["\(k.label) sticks out of the frame at the \(Read.list(out.map { "\($0.0) (by \(Int($0.1.rounded(.up))) px)" })). Make it smaller, move it, or let it break into lines with “wrap”."]
     }
 
-    /// Other text a text lies on.
-    static func crossing(_ k: Clip, _ p: Project, _ c: Comp, except: Set<ID>) -> [Clip] {
+    /// Other text a text lies on, of all or of `some`.
+    static func crossing(_ k: Clip, _ p: Project, _ c: Comp, except: Set<ID>, among some: ArraySlice<Clip>? = nil) -> [Clip] {
         guard isText(k, c) else { return [] }
-        return c.clips.filter { o in
-            guard o.id != k.id, !except.contains(o.id), isText(o, c), o.link == nil || o.link != k.link, min(k.end, o.end) - max(k.start, o.start) > 0.15 else { return false }
+        return (some ?? c.clips[...]).filter { o in
+            guard min(k.end, o.end) - max(k.start, o.start) > 0.15, o.id != k.id, !except.contains(o.id), isText(o, c), o.link == nil || o.link != k.link else { return false }
             return shared(k, o, p, c) > 0.12 && !apart(k, o, p, c)
         }
     }
