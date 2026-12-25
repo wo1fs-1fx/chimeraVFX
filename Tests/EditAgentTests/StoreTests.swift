@@ -26,6 +26,21 @@ import Testing
         #expect(throws: (any Error).self) { try s.create(project("")) }
     }
 
+    /// A file that was changed is another one, also where dates are coarse or numbers of files come again (sticks, servers).
+    @Test func whatIsInTheFileCounts() throws {
+        let s = store()
+        try s.create(project("a", "One"))
+        #expect(try s.load("a").name == "One")
+        let f = s.file("a"), before = try FileManager.default.attributesOfItem(atPath: f.path), was = ProjectStore.Stamp(f)
+        let text = try String(contentsOf: f, encoding: .utf8), h = try FileHandle(forWritingTo: f)
+        #expect(text.contains("\"One\""))
+        try h.write(contentsOf: Data(text.replacingOccurrences(of: "\"One\"", with: "\"Uno\"").utf8))
+        try h.close()
+        var t = [timespec(tv_sec: was!.seconds, tv_nsec: was!.nanoseconds), timespec(tv_sec: was!.seconds, tv_nsec: was!.nanoseconds)]
+        #expect(utimensat(AT_FDCWD, f.path, &t, 0) == 0 && ProjectStore.Stamp(f) == was && before[.size] as? Int == text.utf8.count)
+        #expect(try s.load("a").name == "Uno")
+    }
+
     /// The next program knows what is in the files that haven't changed, without reading them.
     @Test func theListIsKept() throws {
         let folder = Bench.home.appendingPathComponent(UUID().uuidString, isDirectory: true), index = folder.appendingPathComponent("index/Projects.json")
@@ -47,6 +62,16 @@ import Testing
         // Nonsense in it does no harm.
         try Data("[1, 2".utf8).write(to: index)
         #expect(next().list().map(\.name) == ["Three"])
+    }
+
+    /// What somebody works on right now isn't written to that list after every step. When it has been left alone, it is.
+    @Test func theListTakesInWhatRests() throws {
+        let folder = Bench.home.appendingPathComponent(UUID().uuidString, isDirectory: true), index = folder.appendingPathComponent("index/Projects.json"), fm = FileManager.default
+        func next() -> ProjectStore { ProjectStore(folder: folder, index: index) }
+        try next().create(project("a", "One"))
+        #expect(next().list().count == 1 && !fm.fileExists(atPath: index.path))
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -120)], ofItemAtPath: next().file("a").path)
+        #expect(next().list().count == 1 && fm.fileExists(atPath: index.path))
     }
 
     /// Agents can work for weeks without anybody opening the app. What can be made again and nobody needs goes all the same, once a day.

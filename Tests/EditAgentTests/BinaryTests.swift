@@ -100,6 +100,13 @@ import Testing
         #expect(try tool("create_project", "Trip", more: ["CHIMERAEDIT_HOME": "", "CHIMERAVFX_HOME": old.path]).code == 0)
         #expect(try FileManager.default.contentsOfDirectory(atPath: all.path) == ["chimeraVFX"])
         try FileManager.default.createSymbolicLink(at: command, withDestinationURL: Run.tool)
+        // Who only asks what this is and what it can do has nothing moved for that. (A server is started with every chat of an agent, wanted or not.)
+        let theirs = ["CHIMERAEDIT_HOME": "", "HOME": user.path, "CFFIXED_USER_HOME": user.path]
+        for words in [[], ["--version"], ["--help"], ["help", "set"], ["ops"], ["docs"], ["completion"], ["set", "--help"], ["--nonsense"]] { _ = try Run(words, home: home, theirs, start: command).end() }
+        let server = try Run(["mcp"], home: home, theirs, start: command)
+        server.write("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {}}\n{\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"tools/list\"}\n")
+        #expect(server.hears("add_clip") && server.end().code == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: all.path) == ["chimeraVFX"])
         for _ in 0..<2 {
             let r = try Run(["read_project"], home: home, ["CHIMERAEDIT_HOME": "", "CHIMERAVFX_PROJECT": "trip", "HOME": user.path, "CFFIXED_USER_HOME": user.path], start: command).end()
             #expect(r.code == 0 && r.out.contains("Trip"), "\(r)")

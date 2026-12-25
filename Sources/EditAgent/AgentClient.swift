@@ -109,15 +109,17 @@ public final class Router: @unchecked Sendable {
     /// Seconds this process waits for an export of its own.
     public var patience = 20.0
 
-    /// The projects, for whoever asks this process about them.
-    public let store: ProjectStore
-    public init(offline: Bool = false, store: ProjectStore = ProjectStore()) { self.offline = offline; self.store = store }
+    /// The projects, for whoever asks this process about them. They are looked for when somebody does: whoever only wants to know the version, or what
+    /// a command takes, has nothing of theirs opened or moved for that.
+    public var store: ProjectStore { lock.withLock { projects } }
+    private lazy var projects = ProjectStore()
+    public init(offline: Bool = false) { self.offline = offline }
 
     /// The engine of this process, made when it is needed.
     public var local: CommandEngine {
         lock.lock(); defer { lock.unlock() }
         if let engine { return engine }
-        let e = CommandEngine(host: FileHost(store: store))
+        let e = CommandEngine(host: FileHost(store: projects))
         e.patience = patience
         engine = e
         return e

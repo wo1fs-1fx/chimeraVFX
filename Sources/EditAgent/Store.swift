@@ -90,21 +90,22 @@ public final class ProjectStore: @unchecked Sendable {
     }
 
     /// The project that was read last, as its file was then. A command looks at its project several times, and the next command is mostly about the same one.
-    private struct Kept { let id: ID, stamp: Stamp, project: Project, data: Data, hash: String, notes: [String] }
+    private struct Kept { let id: ID, project: Project, data: Data, hash: String, notes: [String] }
     private var kept: Kept?
 
-    /// A project as its file is now.
-    private func newest(_ id: ID, _ stamp: Stamp?) throws -> (project: Project, data: Data, hash: String, notes: [String]) {
-        lock.lock(); let k = kept; lock.unlock()
-        if let k, k.id == id, k.stamp == stamp { return (k.project, k.data, k.hash, k.notes) }
+    /// A project as its file is now. Read every time, which takes microseconds: when a file was written doesn't tell on every disk whether it is another one
+    /// now. To understand it is what takes long, and done only when there is something else in it.
+    private func newest(_ id: ID) throws -> (project: Project, data: Data, hash: String, notes: [String]) {
         let data: Data
         do { data = try Data(contentsOf: file(id)) } catch { throw CommandError("Can't read \(file(id).path): \(error.localizedDescription)") }
+        lock.lock(); let k = kept; lock.unlock()
+        if let k, k.id == id, k.data == data { return (k.project, k.data, k.hash, k.notes) }
         let notes = ReadingNotes()
         var p = try ProjectFile.decode(data, name: "\(id).json", notes: notes)
         // The file name is the id, also when someone copied or renamed the file.
         p.id = id
         let hash = History.hash(data)
-        if let stamp { lock.lock(); kept = Kept(id: id, stamp: stamp, project: p, data: data, hash: hash, notes: notes.lines); lock.unlock() }
+        lock.lock(); kept = Kept(id: id, project: p, data: data, hash: hash, notes: notes.lines); lock.unlock()
         return (p, data, hash, notes.lines)
     }
 
@@ -154,19 +155,19 @@ public final class ProjectStore: @unchecked Sendable {
             lock.unlock()
             if let known, known.stamp == stamp { out.append(known.info); continue }
             do {
-                var info = ProjectInfo(try newest(id, stamp).project)
+                var info = ProjectInfo(try newest(id).project)
                 // Undo brings back old files with old dates inside; when the file was written is what counts.
                 info.modified = stamp.date
                 lock.lock(); infos[id] = Known(stamp: stamp, info: info); lock.unlock()
                 out.append(info)
-                isNew += 1
+                // (One alone that was written a moment ago is what somebody works on: every command reads that anyway, so its line isn't written after each of them.)
+                isNew += stamp.date.timeIntervalSinceNow < -60 ? 2 : 1
             } catch {
                 let e = error as? Unreadable ?? Unreadable(name: n, isNewer: false, why: Show.error(error))
                 let last = History(history(id)).list().last
                 bad.append(ProjectProblem(id: id, name: e.name == n ? last?.head.name ?? id : e.name, isNewer: e.isNewer, why: e.why, modified: stamp.date, last: last))
             }
         }
-        // (One alone is the project somebody works on right now: every command reads that anyway, so its line isn't written after each of them.)
         if isNew > 1, let index {
             let ids = Set(out.map(\.id))
             lock.lock()
@@ -190,7 +191,7 @@ public final class ProjectStore: @unchecked Sendable {
     func read(_ id: ID) throws -> (project: Project, data: Data) {
         guard exists(id) else { throw ProjectMissing(id: id) }
         let stamp = Stamp(file(id))
-        let now = try newest(id, stamp)
+        let now = try newest(id)
         lock.lock(); seen[id] = stamp.map { ($0, now.hash) }; last[id] = nil; left[id] = now.notes.isEmpty ? nil : (now.notes, false); lock.unlock()
         return (now.project, now.data)
     }
