@@ -147,7 +147,8 @@ extension Op {
             let q = try call.text("query")?.trimmingCharacters(in: .whitespaces) ?? "", k = Easing.key(q), all = try call.engine.host.projects(), open = call.engine.host.open?.project
             // (A name can be nothing but signs.)
             let list = q.isEmpty ? all : all.filter { p in [p.name, p.id].contains { k.isEmpty ? $0.contains(q) : Easing.key($0).contains(k) } }
-            let bad = call.engine.host.store.problems().map(\.text)
+            var bad = call.engine.host.store.problems().map(\.text)
+            if let u = Places.leftBehind { bad.append("There are more projects in \(u.path), from when this app was called \(OldName.app). They don't show here. To use one, drag its .json file onto the start screen of the app: that makes a copy here.") }
             guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q)” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
             let lines = list.prefix(40).map { p in "\(p.id)\(alike(p.id, p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),

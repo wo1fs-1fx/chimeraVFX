@@ -115,6 +115,18 @@ import Testing
         }
     }
 
+    /// Their folder comes from a backup or another Mac when the new app has been opened already. As long as nothing was made with that one it makes
+    /// room; otherwise both stay as they are, and whoever asks for the projects hears of the others.
+    @Test(arguments: [false, true]) func projectsThatComeLater(works: Bool) throws {
+        let user = home.appendingPathComponent("user"), all = user.appendingPathComponent("Library/Application Support"), old = all.appendingPathComponent("chimeraVFX"), theirs = ["CHIMERAEDIT_HOME": "", "HOME": user.path, "CFFIXED_USER_HOME": user.path]
+        try FileManager.default.createDirectory(at: all.appendingPathComponent("chimeraEDIT/Projects"), withIntermediateDirectories: true)
+        if works { #expect(try tool("create_project", "New", more: theirs).code == 0) }
+        #expect(try tool("create_project", "Trip", more: ["CHIMERAEDIT_HOME": "", "CHIMERAVFX_HOME": old.path]).code == 0)
+        let r = try tool("list_projects", more: theirs), told = (r.out + r.err).contains("more projects in \(old.path)/Projects")
+        #expect(r.code == 0 && told == works && r.out.contains("trip 1920") == !works && r.out.contains("new 1920") == works, "\(r)")
+        #expect(FileManager.default.fileExists(atPath: old.appendingPathComponent("Projects/trip.json").path))
+    }
+
     /// A copy of the app from before the new name, used once more after the move, makes a folder for its caches again. It goes a week after its last use.
     @Test(arguments: [6.0, 8.0]) func cachesOfTheOldName(days: Double) throws {
         let user = home.appendingPathComponent("user"), all = user.appendingPathComponent("Library/Caches"), old = all.appendingPathComponent("engineering.chimera.vfx"), sound = old.appendingPathComponent("Sound"), fm = FileManager.default

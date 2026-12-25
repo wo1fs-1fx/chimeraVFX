@@ -57,6 +57,19 @@ final class OldNameTests {
         #expect(move() == "new" && read("new/a") == "1" && link("old") == "new")
     }
 
+    /// The app was opened once before the folder came back from a backup, and Finder looked in.
+    @Test func whatTheAppMakesByItselfMakesRoom() throws {
+        try write("old/a", "1")
+        try write("new/.DS_Store", "x")
+        try write("new/Projects/.DS_Store", "x")
+        #expect(move() == "new" && read("new/a") == "1" && link("old") == "new")
+        // One project is enough to stay.
+        try fm.removeItem(at: at("old"))
+        try write("old/a", "2")
+        try write("new/Projects/mine.json", "{}")
+        #expect(move() == "new" && read("new/Projects/mine.json") == "{}" && read("old/a") == "2" && read("new/a") == "1")
+    }
+
     /// Somebody keeps the folder on another disk, with a link to it.
     @Test func aLinkElsewhereComesAlong() throws {
         try write("disk/a", "1")
@@ -65,6 +78,26 @@ final class OldNameTests {
         // The disk isn't there now: nothing changes.
         try fm.moveItem(at: at("disk"), to: at("gone"))
         #expect(move() == "new" && link("new") == at("disk").path)
+    }
+
+    /// And the disk isn't connected when the new app is opened for the first time.
+    @Test func theDiskIsNotThereYet() throws {
+        try write("disk/a", "1")
+        try fm.createSymbolicLink(atPath: at("old").path, withDestinationPath: at("disk").path)
+        try fm.moveItem(at: at("disk"), to: at("gone"))
+        #expect(move() == "old" && names == ["gone", "old"])
+        try fm.moveItem(at: at("gone"), to: at("disk"))
+        #expect(move() == "new" && read("new/a") == "1" && link("old") == "new")
+    }
+
+    /// Both are there, and the old one may not be opened (a sandbox, or its permissions): the new one is ours all the same.
+    @Test func theOldOneIsClosed() throws {
+        try write("old/a", "old")
+        try write("new/a", "new")
+        chmod(at("old").path, 0)
+        #expect(move() == "new" && read("new/a") == "new")
+        chmod(at("old").path, 0o755)
+        #expect(move() == "new" && read("old/a") == "old" && read("new/a") == "new")
     }
 
     @Test func interruptedHalfway() throws {

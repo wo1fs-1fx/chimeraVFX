@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Only a program that was started from a terminal has to ask.
         if getppid() != 1 { NSApp.activate(ignoringOtherApps: true) }
         DispatchQueue.global(qos: .background).async { [store = model.store] in store.emptyTrash() }
-        model.offerHead()
+        model.tellWhatIsLeft()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }

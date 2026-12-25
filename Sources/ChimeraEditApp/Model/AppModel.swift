@@ -65,7 +65,7 @@ final class AppModel {
         didSet {
             guard seen != oldValue else { return }
             player.screen.setVisible(seen); start.posters.visible = seen
-            if seen { offerHead() }
+            if seen { tellWhatIsLeft() }
         }
     }
     private func sum() {

@@ -23,6 +23,13 @@ public enum Places {
     private static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     private static let usual = OldName.folder("chimeraEDIT", was: OldName.app, in: support)
 
+    /// Projects from when the app was called chimeraVFX that don't show here: their folder came back from a backup or another Mac when there was a new one already.
+    public static var leftBehind: URL? {
+        let old = support.appendingPathComponent(OldName.app, isDirectory: true), projects = old.appendingPathComponent("Projects", isDirectory: true)
+        guard own == nil, old.resolvingSymlinksInPath().path != home.resolvingSymlinksInPath().path else { return nil }
+        return names(in: projects).contains { $0.hasSuffix(".json") && !$0.hasPrefix(".") } ? projects : nil
+    }
+
     /// One JSON file for each project, and a folder with the files it owns.
     public static var projects: URL { home.appendingPathComponent("Projects", isDirectory: true) }
     public static func assets(_ project: ID) -> URL { projects.appendingPathComponent("\(project).assets", isDirectory: true) }
@@ -37,19 +44,25 @@ public enum Places {
     public static var chimera: URL { (own ?? support).appendingPathComponent("Chimera", isDirectory: true) }
 
     /// Where ChimeraFX keeps what people make with it: a folder for each program that it works in. Ours is `chimeraEDIT`.
-    public static var chimeraFX: URL { own?.appendingPathComponent("ChimeraFX", isDirectory: true) ?? usualLooks }
-    private static let usualLooks: URL = {
-        let all = support.appendingPathComponent("ChimeraFX", isDirectory: true)
+    public static var chimeraFX: URL { own.map(looks) ?? usualLooks }
+    private static let usualLooks = looks(in: support)
+    private static func looks(in folder: URL) -> URL {
+        let all = folder.appendingPathComponent("ChimeraFX", isDirectory: true)
         // (Without a link: it would be one more program there.)
         _ = OldName.folder("chimeraEDIT", was: OldName.app, in: all, link: false)
         return all
-    }()
+    }
 
     /// How a project writes down where a file is: its full path, or "asset:<name>" for one in the project's own folder, which goes wherever
     /// the project goes. The reverse of `file`.
-    public static func path(_ file: URL, project: ID) -> String {
-        let own = assets(project).standardized.path + "/", path = file.standardized.path
-        return path.hasPrefix(own) ? "asset:" + path.dropFirst(own.count) : path
+    public static func path(_ file: URL, project: ID) -> String { name(of: file, in: assets(project)).map { "asset:" + $0 } ?? file.standardized.path }
+
+    /// What a file is called inside a folder, if it is in there, by whatever way it is named: the folder's place from before is a link to it.
+    public static func name(of file: URL, in folder: URL) -> String? {
+        // (Nothing is looked up for all the files elsewhere: a server that doesn't answer makes everybody wait.)
+        guard file.path.contains("/\(folder.lastPathComponent)/") else { return nil }
+        let own = folder.resolvingSymlinksInPath().path + "/", path = file.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(file.lastPathComponent).path
+        return path.hasPrefix(own) ? String(path.dropFirst(own.count)) : nil
     }
 
     /// The file itself, or a copy that stays, in the project's own folder: what lies in a folder for temporary things is gone in a few days, or

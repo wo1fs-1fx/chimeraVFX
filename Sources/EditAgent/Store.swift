@@ -435,7 +435,7 @@ public final class ProjectStore: @unchecked Sendable {
     /// stays as it is. One that is a project here already is just that one.
     public func take(_ u: URL) throws -> Project {
         let name = "“\(u.lastPathComponent)”", id = u.deletingPathExtension().lastPathComponent, there = ProjectStore(folder: u.deletingLastPathComponent())
-        if there.folder.standardizedFileURL.path == folder.standardizedFileURL.path { return try load(id) }
+        if there.folder.resolvingSymlinksInPath().path == folder.resolvingSymlinksInPath().path { return try load(id) }
         let data: Data
         data = try Places.read(u, most: 500_000_000)
         guard let top = try? JSONSerialization.jsonObject(with: data) as? [String: Any], top["comps"] != nil else { throw CommandError("\(name) is not a chimeraEDIT project.") }
@@ -452,8 +452,8 @@ public final class ProjectStore: @unchecked Sendable {
 
     /// Before a project is copied: files in its own folder that were written down with their full paths would still be looked for there.
     func ownFiles(_ p: inout Project) {
-        let own = assets(p.id).path + "/"
-        for i in p.media.indices where p.media[i].path.hasPrefix(own) { p.media[i].path = "asset:" + p.media[i].path.dropFirst(own.count) }
+        let own = assets(p.id)
+        for i in p.media.indices where p.media[i].path.hasPrefix("/") { if let n = Places.name(of: URL(fileURLWithPath: p.media[i].path, isDirectory: false), in: own) { p.media[i].path = "asset:" + n } }
     }
 
     /// After that. When it can't be done (a full disk), the copy goes again: one without its pictures is worse than none.

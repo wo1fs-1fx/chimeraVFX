@@ -397,19 +397,31 @@ struct ShellTests {
         try #"{"id": "chimeravfx", "name": "chimeraVFX", "version": "1.0.0"}"#.write(to: old.appendingPathComponent("plugin.json"), atomically: true, encoding: .utf8)
         // Not to a window that nobody sees, and once.
         m.seen = false
-        m.offerHead(head, after: 0)
+        m.tellWhatIsLeft(head, after: 0)
         try await Task.sleep(for: .milliseconds(50))
         #expect(m.toast == nil && Saved.text("headOffered", "").isEmpty)
         m.seen = true
-        m.offerHead(head, after: 0)
+        m.tellWhatIsLeft(head, after: 0)
         #expect(await ModelBench.until { m.toast?.buttons.first?.title == "Update" })
         m.toast?.buttons.first?.run()
         #expect(head.state == .ready && m.toast?.bad == false && m.toast?.buttons.isEmpty == true)
         m.endToast()
         try FileManager.default.removeItem(at: head.folder.appendingPathComponent("run.py"))
-        m.offerHead(head, after: 0)
+        m.tellWhatIsLeft(head, after: 0)
         try await Task.sleep(for: .milliseconds(50))
         #expect(head.state == .older && m.toast == nil)
+        // Projects that came later than the new app are more important, and no other message is taken away.
+        Saved.set("headOffered", nil)
+        m.say("Something else")
+        m.tellWhatIsLeft(head, projects: chimera, after: 0)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.toast?.text == "Something else")
+        m.endToast()
+        m.tellWhatIsLeft(head, projects: chimera, after: 0)
+        #expect(await ModelBench.until { m.toast?.text.contains("more projects in the folder “chimeraVFX”") == true && m.toast?.buttons.first?.title == "Show in Finder" })
+        m.endToast()
+        m.tellWhatIsLeft(head, projects: chimera, after: 0)
+        #expect(await ModelBench.until { m.toast?.buttons.first?.title == "Update" })
     }
 
     @Test func exportsOfAgentsShowInTheApp() async throws {

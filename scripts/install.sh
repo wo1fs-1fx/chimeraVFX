@@ -42,7 +42,7 @@ OLD=/Applications/chimeraVFX.app
 TOOL=/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit
 if [ "$(defaults read "$OLD/Contents/Info" CFBundleIdentifier 2>/dev/null)" = engineering.chimera.vfx ]; then
 	rm -rf "$OLD"
-	echo "removed $OLD, which this replaces. An agent that was set up with a path in there needs the new one. Claude Code: claude mcp remove chimeravfx; claude mcp add chimeraedit -- $TOOL mcp"
+	echo "removed $OLD, which this replaces. Start agents that are open now again: what they draw needs files that were in there. An agent that was set up with a path in there needs the new one. Claude Code: claude mcp remove chimeravfx; claude mcp add chimeraedit -- $TOOL mcp"
 fi
 mkdir -p "$HOME/.local/bin"
 ln -sf "$TOOL" "$HOME/.local/bin/chimeraedit"

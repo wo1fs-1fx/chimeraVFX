@@ -122,12 +122,22 @@ private struct AddToChimera: View {
 }
 
 extension AppModel {
-    /// Chimera runs a copy of the Head that an update of this app leaves as it is, and one from before version 0.2 looks for chimeraVFX. Whoever is there to
-    /// read it hears of it once for each version.
-    func offerHead(_ head: ChimeraHead = ChimeraHead(), after wait: Double = 2) {
-        guard seen, Saved.text("headOffered", "") != About.version else { return }
+    private static var toldOfOthers = false
+
+    /// What an update of the app can't do by itself, as soon as somebody is there to read it and no other message is.
+    ///
+    /// Chimera runs a copy of the Head that stays as it is, and one from before version 0.2 looks for chimeraVFX: once for each version of the app.
+    /// Projects by the old name that came later than the new app are not touched: once whenever it is opened.
+    func tellWhatIsLeft(_ head: ChimeraHead = ChimeraHead(), projects: URL? = Places.leftBehind, after wait: Double = 2) {
+        let others = AppModel.toldOfOthers ? nil : projects
+        guard seen, others != nil || Saved.text("headOffered", "") != About.version else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            guard let self, self.seen, Saved.text("headOffered", "") != About.version else { return }
+            guard let self, self.seen, self.toast == nil else { return }
+            if let others {
+                AppModel.toldOfOthers = true
+                return self.say("There are more projects in the folder “\(OldName.app)”. To use them, drag them onto the start screen.", [.init(title: "Show in Finder") { Finder.show([others]) }])
+            }
+            guard Saved.text("headOffered", "") != About.version else { return }
             Saved.set("headOffered", About.version)
             guard head.state == .older else { return }
             self.say("Chimera has an older version of the Head that makes videos with this app.", [.init(title: "Update") { [weak self] in

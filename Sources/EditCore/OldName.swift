@@ -12,14 +12,17 @@ public enum OldName {
         let new = parent.appendingPathComponent(name, isDirectory: true), before = parent.appendingPathComponent(old, isDirectory: true)
         // What is there under the old name: a folder, or a link of the person's own to one elsewhere. Not the link that this leaves behind.
         func waits() -> Bool {
+            guard OldName.link(before) != name else { return false }
             var s = stat()
-            return stat(before.path, &s) == 0 && s.st_mode & S_IFMT == S_IFDIR && OldName.link(before) != name
+            if stat(before.path, &s) == 0 { return s.st_mode & S_IFMT == S_IFDIR }
+            // A link to a disk that isn't connected now. Beginning anew here would leave behind what is on it.
+            return lstat(before.path, &s) == 0
         }
         guard waits() else { return new }
         // Programs that start at the same time wait here for the first one, and then find it done.
         let f = open(before.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         defer { if f >= 0 { close(f) } }
-        guard f >= 0, flock(f, LOCK_EX) == 0 else { return before }
+        guard f >= 0, flock(f, LOCK_EX) == 0 else { return FileManager.default.fileExists(atPath: new.path) ? new : before }
         guard waits() else { return new }
         guard link else {
             if renamex_np(before.path, new.path, UInt32(RENAME_EXCL)) == 0 { return new }
@@ -27,6 +30,8 @@ public enum OldName {
         }
         // The link comes first, in the new place and naming itself. Then the two change places. (It may be there from a time when this was interrupted. An empty folder makes room.)
         if OldName.link(new) != name {
+            // The app makes an empty folder for projects as soon as it is opened, and Finder leaves its notes: that is nobody's work.
+            for n in ["Projects/.DS_Store", "Projects", ".DS_Store"] { remove(new.path + "/" + n) }
             rmdir(new.path)
             guard symlink(name, new.path) == 0 else { return FileManager.default.fileExists(atPath: new.path) ? new : before }
         }

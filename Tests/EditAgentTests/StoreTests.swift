@@ -249,6 +249,28 @@ import Testing
         #expect(!b.store.exists("three") && !FileManager.default.fileExists(atPath: b.store.assets("three").path))
     }
 
+    /// The place from before the new name is a link to ours: what somebody names by it is what lies here. The same goes for any other link.
+    @Test func theOldPlaceIsTheSame() throws {
+        let b = try Bench.trip(), fm = FileManager.default, place = fm.temporaryDirectory.appendingPathComponent("chimeraedit-places-\(UUID().uuidString)"), file = place.appendingPathComponent("trip.assets/x.png")
+        defer { try? fm.removeItem(at: place) }
+        for folder in [Places.projects, b.store.folder] {
+            try fm.createDirectory(at: folder.appendingPathComponent("trip.assets"), withIntermediateDirectories: true)
+            try? fm.removeItem(at: place)
+            try fm.createSymbolicLink(at: place, withDestinationURL: folder)
+            try Data("x".utf8).write(to: file)
+            #expect(Places.path(file, project: "trip") == (folder == Places.projects ? "asset:x.png" : file.path) && Places.path(file, project: "a") == file.path)
+        }
+        try b.engine.host.edit("trip", who: "t") { p in p.media = [MediaItem(id: "m1", name: "x", kind: .image, path: file.path)]; return ((), "Import") }
+        #expect(try b.store.duplicate("trip", name: "One").media.map(\.path) == ["asset:x.png"])
+        let n = b.store.list().count
+        #expect(try b.store.take(place.appendingPathComponent("trip.json")).id == "trip" && b.store.list().count == n)
+        // What was made with ChimeraFX is still one's own, also in a folder that somebody chose for it all.
+        let looks = Places.home.appendingPathComponent("ChimeraFX", isDirectory: true)
+        try? fm.removeItem(at: looks)
+        try fm.createDirectory(at: looks.appendingPathComponent("chimeraVFX"), withIntermediateDirectories: true)
+        #expect(fm.fileExists(atPath: Places.chimeraFX.appendingPathComponent("chimeraEDIT").path) && !fm.fileExists(atPath: looks.appendingPathComponent("chimeraVFX").path))
+    }
+
     /// A project file from another Mac or a backup, with the folder of its files beside it.
     @Test func takesInAProjectFromElsewhere() throws {
         let there = store(), here = store()
