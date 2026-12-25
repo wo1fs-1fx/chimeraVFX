@@ -930,6 +930,9 @@ import Testing
         for (more, name) in [(["output_dir": .string(b.folder.path), "filename": "Two words"], "Two words.mp4"), (["folder": .string(b.folder.path + "/")], "trip.mp4")] as [([String: JSON], String)] {
             #expect(b.ok(.object(["op": "export_video", "to": 0.1].merging(more) { $1 })).data["file"]?.text == b.folder.path + "/" + name)
         }
+        // "poster.jpg" was a folder of that name.
+        let still = b.ok(["op": "export_video", "file": .string(b.folder.path + "/poster.jpg"), "to": 0.1])
+        #expect(still.data["file"]?.text == b.folder.path + "/poster" && still.warnings.count == 1 && still.warnings[0].contains("One picture alone: render_frame {") && still.warnings[0].contains("/poster.jpg\""), "\(still.all)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)

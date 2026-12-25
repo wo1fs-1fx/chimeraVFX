@@ -386,7 +386,11 @@ enum Output {
         let end = Exporter.ending(s.format)
         var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, call)
         let own = url.pathExtension.lowercased(), isEnding = Exporter.endings.contains(own)
-        if s.format == .png { if isEnding { url.deletePathExtension() } } else if own != end {
+        if s.format == .png {
+            let isPhoto = ["jpg", "jpeg"].contains(own)
+            if isEnding || isPhoto { url.deletePathExtension() }
+            if isPhoto { call.onceDone("Every frame is a png of its own, in this folder. One picture alone: \(Show.call("render_frame", ["project": .string(p.id), "at": 1, "file": .string(path ?? "")])).") }
+        } else if own != end {
             url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end)
             if isEnding { call.onceDone("The file ends in .\(end) instead of .\(own), to fit what is in it.") }
         }
