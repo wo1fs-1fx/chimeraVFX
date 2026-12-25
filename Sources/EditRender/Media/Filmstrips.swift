@@ -276,7 +276,7 @@ public final class Filmstrips: @unchecked Sendable {
             }
             // It gives up on files that our own decoders can handle: where groups of pictures lean on the one before, for example.
             guard !open.isEmpty, let footage else { return }
-            for t in open { if let i = footage.frame(at: t, viewer: "thumbnails", patience: 5)?.image(item, height: height) { take(t, i) } }
+            for t in open { if let i = footage.frame(at: t, viewer: "thumbnails", patience: 5, single: true)?.image(item, height: height) { take(t, i) } }
         }
         // The last grid point can lie at the very end, where no picture is any more.
         let end = max(0, item.duration - 0.05)

@@ -79,7 +79,7 @@ public enum MediaProbe {
             let codec = videoName(file)
             // Some files say they can be decoded and can't: only a try tells. When it just takes long, or the file changes meanwhile, it isn't to blame.
             // (Longer than `silence`: with stuck video hardware the next ones, and whoever wants to see this one, then do without it at once.)
-            guard footage.frame(at: 0, viewer: "import", patience: 6) != nil || !footage.isHopeless || footage.isClosed else { throw foreign(url, "macOS can't decode the \(codec) in \(quoted(url))") }
+            guard footage.frame(at: 0, viewer: "import", patience: 6, single: true) != nil || !footage.isHopeless || footage.isClosed else { throw foreign(url, "macOS can't decode the \(codec) in \(quoted(url))") }
             let sounds = playable(file.asset)
             let soundEnd = sounds.compactMap { ($0.now("timeRange") as NSValue?)?.timeRangeValue.end.seconds }.filter(\.isFinite).max() ?? 0
             // Sound often ends a little after the last picture; only a real difference counts.

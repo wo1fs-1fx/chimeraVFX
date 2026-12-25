@@ -114,6 +114,7 @@ public final class Exporter: @unchecked Sendable {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
             engine.patience = .infinity
+            engine.passes = true
             let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
             defer { stop() }
             // The last bit is for closing the file.

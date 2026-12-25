@@ -83,7 +83,7 @@ final class Exports: @unchecked Sendable {
             do {
                 // Its own decoders and mixer, so pictures for agents don't wait for it.
                 let mixer = Mixer()
-                let r = try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(), sound: mixer, subjects: SubjectFinder(), over: over) { k in
+                let r = try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(.export), sound: mixer, subjects: SubjectFinder(), over: over) { k in
                     self.change(id) { if $0.progress == 0, k > 0 { $0.moving = Date() }; $0.progress = k.clamped(0, 1) }
                     let now = ProcessInfo.processInfo.systemUptime
                     if now - told > 0.1 { told = now; tell(.running(k.clamped(0, 1))) }

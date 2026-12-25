@@ -122,7 +122,7 @@ final class ExportQueue {
             let mixer = Mixer()
             var told = 0.0
             let r = Result {
-                try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(), sound: mixer, subjects: SubjectFinder()) { x in
+                try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(.export), sound: mixer, subjects: SubjectFinder()) { x in
                     let now = CACurrentMediaTime()
                     if now - told > 0.1 || x >= 1 {
                         told = now
@@ -192,7 +192,7 @@ private final class LiveFrame: @unchecked Sendable {
     private let queue = DispatchQueue(label: "chimeraedit.export.picture", qos: .userInitiated)
     private let lock = NSLock()
     private var busy = false, last = 0.0
-    private lazy var engine = RenderEngine(media: MediaPool(), sound: Mixer(), subjects: SubjectFinder())
+    private lazy var engine = RenderEngine(media: MediaPool(.stills), sound: Mixer(), subjects: SubjectFinder())
 
     init(_ p: Project, _ c: ID) {
         project = p; comp = c

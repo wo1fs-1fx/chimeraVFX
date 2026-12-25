@@ -150,20 +150,35 @@ final class Screen: @unchecked Sendable {
         let s = shown, start = v && wanted != nil && plan == nil && !busy
         if start { busy = true }
         lock.unlock()
+        if v { MediaPool.sparing = false }
         if start { work.async { self.drain() } }
-        if v { present(s); wake() } else { work.asyncAfter(deadline: .now() + Screen.restsAfter) { [weak self] in self?.rest() } }
+        if v { present(s); wake() } else { restLater() }
     }
 
     /// How many seconds nobody has seen the window before what can be made again is let go. Who only looks at something else for a moment finds everything as it was.
     static let restsAfter = 10.0
 
+    private var willRest = false
+
+    private func restLater() {
+        lock.lock(); defer { lock.unlock() }
+        guard !visible, !willRest else { return }
+        willRest = true
+        work.asyncAfter(deadline: .now() + Screen.restsAfter) { [weak self] in self?.rest() }
+    }
+
     /// That time is over. The picture that shows stays, and is there at once when the window is.
     private func rest() {
         lock.lock()
-        let idle = !visible && plan == nil && !busy
-        if idle { for s in slots where s !== shown { s.texture = nil; s.ready = false; s.frame = .min } }
+        willRest = false
+        let hidden = !visible, idle = plan == nil && !busy
+        if hidden, idle { for s in slots where s !== shown { s.texture = nil; s.ready = false; s.frame = .min } }
         lock.unlock()
-        if idle { engine.forget(); MediaPool.rest() }
+        guard hidden else { return }
+        // (While it plays, somebody listens.)
+        guard idle else { return restLater() }
+        engine.forget()
+        MediaPool.sparing = true
     }
 
     /// How many pictures of the viewer's size it keeps.

@@ -115,6 +115,8 @@ final class FrameStore: @unchecked Sendable {
     private(set) var bytes = 0
     /// How much may be kept, and how much of that while the Mac is short of memory.
     var most = FrameStore.usualLimit
+    /// See `MediaPool.sparing`.
+    private(set) var sparing = false
     private var squeeze = (share: 1.0, until: 0.0)
     private var pressure: DispatchSourceMemoryPressure?
     private var crowd = (count: 1, at: 0.0)
@@ -145,7 +147,11 @@ final class FrameStore: @unchecked Sendable {
         pressure = p
     }
 
-    var limit: Int { CACurrentMediaTime() < squeeze.until ? Int(Double(most) * squeeze.share) : most }
+    var limit: Int {
+        // (Decoders that are at work together need a few pictures each, or they decode the same ones again and again.)
+        let most = sparing ? min(self.most, max(256 << 20, working * 80 << 20)) : self.most
+        return CACurrentMediaTime() < squeeze.until ? Int(Double(most) * squeeze.share) : most
+    }
 
     func join(_ owner: FrameOwner) -> Int { lastID += 1; owners[lastID] = Weak(it: owner); return lastID }
 
@@ -210,6 +216,22 @@ final class FrameStore: @unchecked Sendable {
         return true
     }
 
+    /// (A command that shows no pictures doesn't wake up the graphics processor for this.)
+    func spare(_ on: Bool) {
+        lock.lock()
+        let less = on && !sparing && holds
+        sparing = on
+        lock.unlock()
+        if less { tidy() }
+    }
+    private var holds: Bool { bytes > 0 || footage.contains { !$0.decoders.isEmpty } }
+
+    /// Ends the decoders of clips that are over.
+    func end(_ viewers: Set<ID>) {
+        lock.lock(); defer { lock.unlock() }
+        for f in footage { for d in f.decoders where d.asked.isEmpty && viewers.contains(d.viewer) { f.end(d) } }
+    }
+
     /// Each decoder holds memory of its own (up to 200 MB for 4K), so there shouldn't be more than are useful.
     func makeRoomForDecoder() {
         var count = footage.reduce(0) { $0 + $1.decoders.count }
@@ -236,9 +258,10 @@ final class FrameStore: @unchecked Sendable {
         DecodedFrame.flush()
     }
 
-    /// Ends decoders nobody has used for some seconds, and forgets pictures nobody has looked at for minutes.
-    func tidy(decoders: Double = 6, pictures: Double = 120) {
+    /// Ends decoders nobody has used for some seconds, and forgets pictures nobody has looked at for minutes (or seconds, when nobody watches).
+    func tidy(decoders: Double? = nil, pictures: Double? = nil) {
         lock.lock()
+        let decoders = decoders ?? (sparing ? 2 : 6), pictures = pictures ?? (sparing ? 5 : 120)
         while closeOldest(idle: decoders) {}
         for e in waits() { if e.wait > pictures { remove(e.owner, e.index) } else { break } }
         lock.unlock()
@@ -254,7 +277,7 @@ final class FrameStore: @unchecked Sendable {
             tidy()
             lock.lock()
             willTidy = false
-            if bytes > 0 || footage.contains(where: { !$0.decoders.isEmpty }) { tidyLater() }
+            if holds { tidyLater() }
             lock.unlock()
         }
     }

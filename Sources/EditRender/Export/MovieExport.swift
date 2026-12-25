@@ -19,7 +19,9 @@ class FrameMaker {
     func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (LostFrame?) -> Void) throws {
         try autoreleasepool {
             // Files that show within the next second are opened now, not when it is their turn.
-            (engine.media as? MediaPool)?.prepare(project, comp: plan.comp.id, at: plan.time(n), ahead: 1)
+            let media = engine.media as? MediaPool
+            media?.next(after: Int(plan.rate.value) + 8)
+            media?.prepare(project, comp: plan.comp.id, at: plan.time(n), ahead: 1)
             let o = try engine.render(project, comp: plan.comp.id, at: plan.time(n), scale: plan.scale, into: canvas, transparent: plan.transparent, wait: false)
             problems.merge(o.problems) { first, _ in first }
             // The same queue runs everything in order, so the canvas can be used again right away.
@@ -207,7 +209,7 @@ final class MovieWriter: @unchecked Sendable {
     init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, safe: Bool = false, deaf: Bool = false, mix: @escaping (Int, Int) -> [Float]) throws {
         self.plan = plan
         self.mix = mix
-        most = min(16, max(6, 400_000_000 / max(1, plan.width * plan.height * MovieExport.layout(plan).bits / 8)))
+        most = min(16, max(8, 100_000_000 / max(1, plan.width * plan.height * MovieExport.layout(plan).bits / 8)))
         writer = try AVAssetWriter(outputURL: url, fileType: type)
         // Fine enough for whole frames and whole samples alike.
         let scale = MovieWriter.common(plan.rate.num, Int(Mixer.rate))

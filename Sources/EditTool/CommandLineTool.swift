@@ -42,6 +42,7 @@ final class CommandLineTool: @unchecked Sendable {
         self.who = who.isEmpty ? "terminal" : who
         router = Router(offline: offline)
         router.patience = .infinity
+        MediaPool.sparing = true
     }
 
     // MARK: Output

@@ -17,14 +17,42 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         /// The latest wish to get ready, until somebody takes it.
         var upcoming: (@Sendable () -> Void)?
         var isPreparing = false
+        /// In an export: how many frames it has begun, and in which of them each clip was needed last.
+        var round = 0, needed: [ID: Int] = [:]
     }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
-    /// Single pictures are wanted from it, here and there, and not what follows them: posters, what an agent looks at.
-    public let stills: Bool
-    public init(stills: Bool = false) { self.stills = stills }
-    /// A picture is finished. (Called by the engine.)
-    func settle() { if stills { FrameStore.shared.settle() } }
+    /// Who watches or edits looks at pictures one after another, in either direction. Stills are single ones here and there, and not what
+    /// follows them: posters, what an agent looks at. An export goes forward once.
+    public enum Use: Sendable { case watching, stills, export }
+    private let use: Use
+    /// Decoders go by the names of clips. Those of stills and exports have names of their own, so that they don't take the viewer's.
+    private let mark: String
+    public init(_ use: Use = .watching) { self.use = use; mark = use == .watching ? "" : "\(UUID().uuidString)/" }
+
+    deinit { if use == .export { FrameStore.shared.end(state.withLockUnchecked { Set($0.needed.keys) }) } }
+
+    private func named(_ viewer: ID) -> ID {
+        let v = mark + viewer
+        if use == .export { state.withLockUnchecked { $0.needed[v] = $0.round } }
+        return v
+    }
+
+    /// A still picture is finished. (Called by the engine.)
+    func settle() { if use == .stills { FrameStore.shared.settle() } }
+
+    /// An export begins its next frame. The decoders of clips that weren't needed for so many frames are ended: each holds up to 200 MB.
+    func next(after frames: Int) {
+        guard use == .export else { return }
+        let over = state.withLockUnchecked { s -> Set<ID> in
+            s.round += 1
+            guard s.round % 4 == 0 else { return [] }
+            let old = Set(s.needed.filter { s.round - $0.value > frames }.keys)
+            for k in old { s.needed[k] = nil }
+            return old
+        }
+        if !over.isEmpty { FrameStore.shared.end(over) }
+    }
 
     /// How many bytes of decoded pictures are kept, by all pools together. nil goes back to what suits this Mac.
     public static var memory: Int? {
@@ -33,8 +61,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     }
     public static let usualMemory = FrameStore.usualLimit
 
-    /// Nobody watches any more: pictures and decoders that nobody uses right now go at once, not in some minutes.
-    public static func rest() { FrameStore.shared.tidy(decoders: 1, pictures: 5) }
+    /// Whether nobody watches, as in a program that only works for agents: then only pictures that are needed next are at hand, and not for long.
+    public static var sparing: Bool {
+        get { let s = FrameStore.shared; s.lock.lock(); defer { s.lock.unlock() }; return s.sparing }
+        set { FrameStore.shared.spare(newValue) }
+    }
 
     /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner.
     public var scrubbing: Bool {
@@ -50,11 +81,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     }
 
     public func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
-        let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived : nil }
+        let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived : nil }, viewer = named(viewer)
         for _ in 0..<3 {
             guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
             switch file {
-            case .footage(let f): if let r = f.frame(at: time, viewer: viewer, tell: tell, single: stills) { return r }
+            case .footage(let f): if let r = f.frame(at: time, viewer: viewer, tell: tell, single: use == .stills) { return r }
             case .still(let s): if let r = s.frame(longSide: longSide, tell: tell) { return r }
             }
             // Replaced by a new version just now: then that one is asked.
@@ -75,7 +106,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     public func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame? {
         guard item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project), f.table.times.indices.contains(number) else { return nil }
-        return f.frame(at: f.table.times[number], viewer: viewer, single: stills)
+        return f.frame(at: f.table.times[number], viewer: named(viewer), single: use == .stills)
     }
 
     /// Gets files ready that come on screen within the next moments, so that playback doesn't hesitate at cuts. Returns at once.
@@ -130,8 +161,9 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
             let leaves = (back ? max(to, start) : min(to, end)) - clip.start
             switch clip.kind {
             case .video, .image:
-                let viewer = "\(comp.id).\(clip.id)"
-                guard isComing, let item = project.item(clip.media), isDue(viewer) else { continue }
+                guard isComing, let item = project.item(clip.media) else { continue }
+                let viewer = named("\(comp.id).\(clip.id)")
+                guard isDue(viewer) else { continue }
                 if clip.kind == .image {
                     let longSide = Int(min(8192, size(item.width, item.height, clip)).rounded(.up))
                     DispatchQueue.global(qos: .userInitiated).async {

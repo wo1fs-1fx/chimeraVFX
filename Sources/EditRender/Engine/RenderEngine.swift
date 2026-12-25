@@ -24,6 +24,8 @@ public final class RenderEngine: @unchecked Sendable {
     /// How many seconds a frame waits at most for what can take long to find out: how the camera moved in footage that is to be steadied. What was
     /// found before is there within one. With `hurry` it doesn't wait.
     public var patience = 1.0
+    /// An export: frames are drawn in order, so what the last ones didn't use isn't needed again.
+    var passes = false { didSet { pictures.passes = passes; pool.passes = passes } }
     /// What the steadied clips of each composition ask for, for one state of the project.
     var steady: (project: Int, wishes: [ID: [ID: Steadying.Wish]]) = (0, [:])
 
@@ -290,12 +292,14 @@ final class PictureCache: @unchecked Sendable {
     private var list: [String: Entry] = [:]
     private var clock = 0
     private(set) var bytes = 0
+    /// See `RenderEngine.passes`.
+    var passes = false
     private let limit = max(256, min(1536, Int(ProcessInfo.processInfo.physicalMemory / 1_048_576 / 24))) * 1_048_576
 
     /// Called for every frame.
     func tick() {
         clock += 1
-        if clock % 30 == 0 { for (k, e) in list where clock - e.used > 600 { drop(k) } }
+        if passes || clock % 30 == 0 { for (k, e) in list where clock - e.used > (passes ? 2 : 600) { drop(k) } }
     }
 
     func get(_ slot: String, _ key: Int, draft: Bool) -> Entry? {

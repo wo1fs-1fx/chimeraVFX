@@ -27,6 +27,8 @@ final class TexturePool: @unchecked Sendable {
     private var bytes = 0
     private var frame = 0
     private var watched = false
+    /// See `RenderEngine.passes`.
+    var passes = false
     private var short = false
     /// For tests: there is no memory for pictures of a size it says yes to.
     var isFull: ((_ width: Int, _ height: Int) -> Bool)?
@@ -102,7 +104,7 @@ final class TexturePool: @unchecked Sendable {
 
     /// With the lock held.
     private func trim() {
-        while let f = free.first, frame - f.frame > 60 || (bytes > limit && frame - f.frame > 2) { bytes -= f.bytes; free.removeFirst() }
+        while let f = free.first, frame - f.frame > (passes ? 4 : 60) || (bytes > limit && frame - f.frame > 2) { bytes -= f.bytes; free.removeFirst() }
     }
 
     func drain() { lock.lock(); free = []; bytes = 0; lock.unlock() }

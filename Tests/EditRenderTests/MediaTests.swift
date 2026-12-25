@@ -667,6 +667,74 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(abs(store.lock.withLock { store.bytes } - 1024 * 683 * 4) < 100_000)
     }
 
+    // MARK: What pictures are for
+
+    private func here(_ f: Footage) -> [Int] { FrameStore.shared.lock.withLock { (0..<f.table.count).filter { f.isHere($0) } } }
+    /// Who has a decoder at work on it, without the names that pools add.
+    private func viewers(_ f: Footage) -> [ID] { FrameStore.shared.lock.withLock { f.decoders.map { $0.viewer.components(separatedBy: "/").last ?? "" }.sorted() } }
+
+    /// For a poster, or for an agent that looks at a moment, only that one picture is made ready and kept.
+    @Test func singlePicturesLeaveNothingBehind() async throws {
+        let m = try await stage.film("single.mp4", times: beat(240)), f = try #require(footage(m)), stills = MediaPool(.stills)
+        forgetPictures()
+        func look(_ i: Int, _ viewer: ID = "s") -> Int { Stage.number(stills.frame(m, project: "p", at: (Double(i) + 0.5) / 30, viewer: viewer, longSide: 0)) }
+        for i in [150, 60, 61, 233, 5] {
+            #expect(look(i) == i)
+            try await Task.sleep(for: .milliseconds(60))
+            // (The one before it may still be there: two clips of one frame can show the same file.)
+            #expect(Set(here(f)).isSubset(of: [150, 60, 61, 233, 5]) && here(f).contains(i))
+            stills.settle()
+            stills.settle()
+            #expect(here(f).isEmpty || here(f) == [i])
+        }
+        // Who watches gets what follows, too.
+        #expect(numbers(m, [2.01]) == [60])
+        #expect(try await soon { here(f).contains(64) })
+    }
+
+    /// The small picture of a running export, say, comes from the same place as the export itself, which must not begin anew because of it.
+    @Test func singlePicturesDisturbNobody() async throws {
+        let m = try await stage.film("busy.mp4", times: beat(300)), f = try #require(footage(m)), out = MediaPool(.export), stills = MediaPool(.stills)
+        forgetPictures()
+        for i in 90..<96 { #expect(Stage.number(out.frame(m, project: "p", at: (Double(i) + 0.5) / 30, viewer: "e", longSide: 0)) == i) }
+        let mine = try #require(FrameStore.shared.lock.withLock { f.decoders.first })
+        for i in [95, 96, 94] { #expect(Stage.number(stills.frame(m, project: "p", at: (Double(i) + 0.5) / 30, viewer: "s", longSide: 0)) == i) }
+        FrameStore.shared.lock.withLock { #expect(f.decoders.count == 1 && f.decoders[0] === mine && !mine.single && mine.viewer.hasSuffix("/e") && mine.front == 95) }
+        // Somewhere else it has one of its own, even for a clip of the same name.
+        #expect(Stage.number(stills.frame(m, project: "p", at: 8.01, viewer: "e", longSide: 0)) == 240)
+        FrameStore.shared.lock.withLock { #expect(f.decoders.count == 2 && f.decoders[0] === mine && !mine.single && mine.front == 95) }
+    }
+
+    /// An export goes forward once: the decoders of clips that are over go, and those of others stay.
+    @Test func anExportEndsItsDecoders() async throws {
+        let m = try await stage.film("export.mp4", times: beat(300)), f = try #require(footage(m))
+        // (Finding out what it is takes one picture, and nothing is read ahead for that.)
+        #expect(viewers(f) == ["import"] && here(f) == [0])
+        forgetPictures()
+        var out: MediaPool? = MediaPool(.export)
+        _ = out?.frame(m, project: "p", at: 1, viewer: "a", longSide: 0)
+        _ = pool.frame(m, project: "p", at: 5, viewer: "a", longSide: 0)
+        _ = out?.frame(m, project: "p", at: 8, viewer: "b", longSide: 0)
+        #expect(viewers(f) == ["a", "a", "b"])
+        for i in 0..<48 { out?.next(after: 38); _ = out?.frame(m, project: "p", at: 8 + Double(i) / 30, viewer: "b", longSide: 0) }
+        #expect(viewers(f) == ["a", "b"])
+        // When it is done or was stopped, the rest go too.
+        out = nil
+        #expect(viewers(f) == ["a"])
+    }
+
+    /// A program that only works for agents keeps little, and not for long.
+    @Test func littleStaysWhenNobodyWatches() async throws {
+        let m = try await stage.film("spare.mp4", times: beat(240)), f = try #require(footage(m)), store = FrameStore.shared
+        #expect(numbers(m, [1.01]) == [30] && !viewers(f).isEmpty)
+        MediaPool.sparing = true
+        defer { MediaPool.sparing = false }
+        store.lock.withLock { #expect(store.limit <= max(256 << 20, store.working * 80 << 20) && store.limit <= store.most) }
+        #expect(numbers(m, [2.01]) == [60])
+        #expect(try await soon(12) { viewers(f).isEmpty && here(f).isEmpty })
+        #expect(numbers(m, [2.01, 3.01]) == [60, 90])
+    }
+
     // MARK: Files that come and go
 
     @Test func missingMovedAndReplaced() async throws {

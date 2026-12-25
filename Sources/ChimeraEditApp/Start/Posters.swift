@@ -139,7 +139,7 @@ final class Posters {
 /// Draws the posters with an engine of its own, one after another.
 private final class Painter: @unchecked Sendable {
     let queue = DispatchQueue(label: "chimeraedit.posters")
-    private lazy var engine: RenderEngine = { let m = Mixer(); return RenderEngine(media: MediaPool(stills: true), sound: m, subjects: SubjectFinder()) }()
+    private lazy var engine: RenderEngine = { let m = Mixer(); return RenderEngine(media: MediaPool(.stills), sound: m, subjects: SubjectFinder()) }()
 
     /// A frame of the project at a telling moment. nil when there is nothing to see in it.
     func poster(_ p: Project) -> CGImage? {

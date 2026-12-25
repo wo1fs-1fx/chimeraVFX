@@ -218,6 +218,7 @@ class Decoder: @unchecked Sendable {
 
     private func isUnwanted(_ s: Int, toward picture: Int) -> Bool {
         let p = Int(table.pictures[s])
+        if single { return p != picture && !asked.contains(p) }
         // A few before it come along, for a step back.
         return p < 0 || p < picture - (forward ? (stride > 1 ? 0 : 6) : reach) || footage?.isHere(p) != false
     }

@@ -50,7 +50,7 @@ enum MediaReading {
         func at(_ t: Double) -> CGImage? {
             if let c = make(t) { return c }
             Thread.sleep(forTimeInterval: 0.15)
-            return make(t) ?? film(item, project)?.frame(at: max(0, t), viewer: viewer, patience: 20)?.image(item, height: item.width > item.height ? size * item.height / item.width : size)
+            return make(t) ?? film(item, project)?.frame(at: max(0, t), viewer: viewer, patience: 20, single: true)?.image(item, height: item.width > item.height ? size * item.height / item.width : size)
         }
 
         /// (Asked for like this, it can be left behind when it never answers.)

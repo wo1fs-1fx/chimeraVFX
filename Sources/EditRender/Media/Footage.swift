@@ -88,6 +88,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// - Parameters:
     ///   - tell: given while scrubbing. A picture near the right one is fine then, and this is called when the right one has come.
     ///   - patience: how many seconds to wait at most, even when the decoder is still busy.
+    ///   - single: only this one is wanted, and nothing that follows it.
     func frame(at time: Double, viewer: ID, tell: (@Sendable () -> Void)? = nil, patience: Double = .infinity, single: Bool = false) -> SourceFrame? {
         store.lock.lock()
         let wanted = table.picture(at: time), began = CACurrentMediaTime()
@@ -184,6 +185,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
             }
             free = idle.min { ($0.viewer == viewer ? 0 : 1, $0.used) < ($1.viewer == viewer ? 0 : 1, $1.used) }
         }
+        // Who wants a single picture gets it from a decoder that is at work there, too, but doesn't change what that one is up to.
+        if single, let free, !free.single, free.viewer != viewer, now - free.used < 1 { return free }
         let d: Decoder
         if let free { d = free } else {
             store.makeRoomForDecoder()
