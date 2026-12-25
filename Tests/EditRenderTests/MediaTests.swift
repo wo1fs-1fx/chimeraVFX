@@ -722,6 +722,27 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         if isRow { #expect(few.count < 80 && few.room == 256 << 20) }
     }
 
+    /// A slow clip gets to its pictures late, and a fast one of the same film needs others sooner. But backwards they are the dearest: for each that made room for those, decoding would
+    /// begin at the key frame again.
+    @Test func slowAndBackwards() async throws {
+        let store = FrameStore.shared, usual = store.most, n = 150
+        let m = try await stage.film("large.mov", .hevc, times: beat(n), group: n, more: [AVVideoWidthKey: 3840, AVVideoHeightKey: 2160], compression: [AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 20_000_000])
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 60)
+        p.media = [m]
+        for (i, x) in [(from: 0.2, speed: 2.0), (from: 4, speed: -0.3)].enumerated() {
+            var c = Clip(id: "c\(i)", kind: .video, name: "c", lane: i, duration: 2.4)
+            c.media = m.id
+            c.sourceIn = x.from
+            c.speed = abs(x.speed)
+            c.reversed = x.speed < 0
+            p.edit("main") { $0.clips.append(c) }
+        }
+        defer { MediaPool.sparing = false; store.lock.withLock { store.most = usual } }
+        store.lock.withLock { store.most = 500 << 20 }
+        let all = try cost(p, sparing: false), few = try cost(p, sparing: true)
+        #expect(few.count <= all.count + 6, "\(few.count) instead of \(all.count)")
+    }
+
     /// What an export knows beforehand has to be true. A clip shows longer when a transition leads to the next one, which is still far away when a long clip comes on screen, and a
     /// group can be in use twice at once, at different places. (A picture that was taken for one that nobody needs any more was decoded anew from the beginning of the film.)
     @Test(arguments: ["a transition", "a transition backwards", "a group twice", "a group in a group twice"]) func whatIsKnownBeforehand(_ way: String) async throws {

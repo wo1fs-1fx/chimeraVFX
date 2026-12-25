@@ -218,8 +218,11 @@ class Decoder: @unchecked Sendable {
         // Effects ask for all that is no further away than `span`, and before long. (Drawing the first of them can take a second.)
         if single { return Double(abs(picture - front)) / max(Double(span), table.rate) }
         let ahead = forward ? picture - front : front - picture
+        // A slow clip gets to it late. But for what it has ready, decoding would begin at the key frame again, and most of what others need sooner comes by for them anyway.
+        var pace = max(0.1, way?.pace.magnitude ?? 1)
+        if pace < 1, ahead >= 0, !forward || ahead <= reach * stride { pace = 1 }
         // What was just shown is needed later than what comes next, if at all. (In thrift what nobody asks for any more makes room for what somebody does.)
-        return (store.sparing && isPassed(picture) ? 60 : 0) + Double(ahead >= 0 ? ahead : -ahead <= max(trail, span) ? 1 : -2 * ahead) / table.rate / max(0.1, way?.pace.magnitude ?? 1)
+        return (store.sparing && isPassed(picture) ? 60 : 0) + Double(ahead >= 0 ? ahead : -ahead <= max(trail, span) ? 1 : -2 * ahead) / table.rate / pace
     }
 
     /// How many samples have to be decoded before this picture is there.
