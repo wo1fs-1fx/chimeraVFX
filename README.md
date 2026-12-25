@@ -118,9 +118,10 @@ They all run the same commands as the app. **[AGENTS.md](AGENTS.md)** has them a
 `chimeraedit serve` runs). It only listens on this Mac, needs a token only you can read, and refuses requests from web pages. The token, and the port
 in case that one was taken, are in `~/Library/Application Support/chimeraEDIT/agent.json`.
 
-**Quiet in the background.** A server that waits takes about 5 MB of memory and no processor time. When it has looked at pictures or exported a video,
-it gives the memory back within seconds. The app draws nothing while nobody can see its window, and stays awake only as long as somebody works with
-it. For many edits in a row one open server (`mcp` or `serve`) is about ten times cheaper than single commands.
+**Quiet in the background.** A server that waits takes about 5 MB of memory and no processor time. What it needed to look at pictures or to export a
+video it gives back: most of it within seconds, the rest when nobody has asked for anything for two minutes. The app draws nothing while nobody can
+see its window, and stays awake only as long as somebody works with it. For many edits in a row one open server (`mcp` or `serve`) is about ten times
+cheaper than single commands.
 
 How tool calls of small local models are understood here, and a harness that tests them with a model of yours: [docs/TOOL-CALLS.md](docs/TOOL-CALLS.md).
 
