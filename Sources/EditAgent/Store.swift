@@ -270,6 +270,11 @@ public final class ProjectStore: @unchecked Sendable {
         SoundStore.shared.clean(now: true)
         let posters = Places.caches.appendingPathComponent("Posters", isDirectory: true)
         for n in Places.names(in: posters) where !exists((n as NSString).deletingPathExtension) { try? fm.removeItem(at: posters.appendingPathComponent(n)) }
+        // A copy of the app from before the new name, used once more after the move, has made a folder of its own again. When it is gone, nobody else cleans up there.
+        guard Places.own == nil else { return }
+        let old = Places.caches.deletingLastPathComponent().appendingPathComponent(OldName.id, isDirectory: true)
+        let used = ([old] + Places.names(in: old).map { old.appendingPathComponent($0) }).compactMap { Stamp($0)?.date }.max()
+        if let used, used < Date() - 7 * 86400 { try? fm.removeItem(at: old) }
     }
 
     private func aside(_ name: String, _ ending: String = "") -> URL { Files.aside(name, ending, in: trash) }

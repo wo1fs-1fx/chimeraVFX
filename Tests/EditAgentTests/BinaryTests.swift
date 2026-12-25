@@ -115,6 +115,17 @@ import Testing
         }
     }
 
+    /// A copy of the app from before the new name, used once more after the move, makes a folder for its caches again. It goes a week after its last use.
+    @Test(arguments: [6.0, 8.0]) func cachesOfTheOldName(days: Double) throws {
+        let user = home.appendingPathComponent("user"), all = user.appendingPathComponent("Library/Caches"), old = all.appendingPathComponent("engineering.chimera.vfx"), sound = old.appendingPathComponent("Sound"), fm = FileManager.default
+        for f in [sound, old.appendingPathComponent("Library"), all.appendingPathComponent("engineering.chimera.edit")] { try fm.createDirectory(at: f, withIntermediateDirectories: true) }
+        try Data("x".utf8).write(to: sound.appendingPathComponent("a.pcm"))
+        for (f, d) in [(old.appendingPathComponent("Library"), 20), (sound, days), (old, 20)] { try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86400 * d)], ofItemAtPath: f.path) }
+        #expect(try tool("create_project", "Trip", more: ["CHIMERAEDIT_HOME": "", "HOME": user.path, "CFFIXED_USER_HOME": user.path]).code == 0)
+        #expect(fm.fileExists(atPath: user.appendingPathComponent("Library/Application Support/chimeraEDIT/Projects/trip.json").path))
+        #expect(fm.fileExists(atPath: sound.appendingPathComponent("a.pcm").path) == (days < 7) && fm.fileExists(atPath: old.path) == (days < 7))
+    }
+
     // MARK: Words
 
     @Test func aVideoFromAFewLines() throws {

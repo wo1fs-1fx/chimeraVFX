@@ -178,7 +178,11 @@ public final class AgentServer: @unchecked Sendable {
         let paths = ["/v1/health": "GET", "/v1/ops": "GET", "/v1/projects": "GET", "/v1/command": "POST"], path = r.path.hasSuffix("/") && r.path.count > 1 ? String(r.path.dropLast()) : r.path
         guard let method = paths[path] else { return no(404, "There is nothing at \(r.path). There are GET /v1/health, GET /v1/ops, GET /v1/projects and POST /v1/command.") }
         guard r.method == method else { return no(405, "Use \(method) for \(path).") }
-        if path == "/v1/health" { return done(.json(200, ["ok": true, "app": "chimeraEDIT", "version": .string(About.version), "pid": .num(Int(getpid()))])) }
+        if path == "/v1/health" {
+            // (A command from before the new name knows the app by the old one only. It would take it for closed, and work on the files behind it.)
+            let isOld = r.headers["user-agent"]?.lowercased().hasPrefix(OldName.tool) == true
+            return done(.json(200, ["ok": true, "app": .string(isOld ? OldName.app : "chimeraEDIT"), "version": .string(About.version), "pid": .num(Int(getpid()))]))
+        }
         guard knows(r) else { return no(AgentServer.stranger.status, AgentServer.stranger.message) }
         awake.begin()
         work.addOperation { [self] in

@@ -112,7 +112,10 @@ import Testing
             #expect(mode == 0o600)
             #expect(token.count >= 40)
             let health = try raw(port, "GET /v1/health HTTP/1.1\r\nHost: localhost:\(port)\r\nConnection: close\r\n\r\n")
-            #expect(health.hasPrefix("HTTP/1.1 200") && health.contains("chimeraEDIT") && !health.contains(token))
+            #expect(health.hasPrefix("HTTP/1.1 200") && health.contains("\"chimeraEDIT\"") && !health.contains(token))
+            // The command of version 0.1, in a server that an agent has kept open since before an update, looks for the app by its old name.
+            let old = try raw(port, "GET /v1/health HTTP/1.1\r\nHost: localhost:\(port)\r\nUser-Agent: chimeravfx (unknown version) CFNetwork/3860.500.112 Darwin/25.5.0\r\nConnection: close\r\n\r\n")
+            #expect(old.hasPrefix("HTTP/1.1 200") && old.contains("\"chimeraVFX\""), "\(old)")
             #expect(try raw(port, post(list, token)).hasPrefix("HTTP/1.1 200"))
             #expect(try raw(port, post(list, nil)).hasPrefix("HTTP/1.1 401"))
             #expect(try raw(port, post(list, token + "x")).hasPrefix("HTTP/1.1 401"))
