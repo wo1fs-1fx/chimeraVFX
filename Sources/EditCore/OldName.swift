@@ -30,8 +30,11 @@ public enum OldName {
         }
         // The link comes first, in the new place and naming itself. Then the two change places. (It may be there from a time when this was interrupted. An empty folder makes room.)
         if OldName.link(new) != name {
-            // The app makes an empty folder for projects as soon as it is opened, and Finder leaves its notes: that is nobody's work.
-            for n in ["Projects/.DS_Store", "Projects", ".DS_Store"] { remove(new.path + "/" + n) }
+            // The app makes an empty folder for projects as soon as it is opened, and Finder leaves its notes: that is nobody's work. (A link to projects elsewhere is.)
+            if Set(Places.names(in: new)).isSubset(of: ["Projects", ".DS_Store"]), OldName.link(new.appendingPathComponent("Projects")) == nil {
+                for n in ["Projects/.DS_Store", ".DS_Store"] { unlink(new.path + "/" + n) }
+                rmdir(new.path + "/Projects")
+            }
             rmdir(new.path)
             guard symlink(name, new.path) == 0 else { return FileManager.default.fileExists(atPath: new.path) ? new : before }
         }

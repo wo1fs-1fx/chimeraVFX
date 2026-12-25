@@ -485,6 +485,8 @@ enum Check {
 
     /// Music or a grade for all of it that ends before the picture does: the video got longer since, or the song is short.
     static func short(_ k: Clip, _ p: Project, _ c: Comp) -> Item? {
+        // (Every clip comes by here, and to find the end of the picture all the others are looked at.)
+        guard [.audio, .adjustment].contains(k.kind) else { return nil }
         let end = pictureEnd(c, p), left = end - k.end, isSound = k.kind == .audio
         // (Two seconds of a song, and then ten without: it is the only one, and there is more of it.)
         let only = isSound && Timeline.handles(k, in: p).after > left - c.frame && !c.clips.contains { $0.kind == .audio && $0.id != k.id }

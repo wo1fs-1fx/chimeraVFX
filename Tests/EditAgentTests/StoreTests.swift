@@ -578,4 +578,20 @@ import Testing
         over.wait()
         try s.locked("a", limit: 0.2) {}
     }
+
+    /// Setting something to what it is makes no version. What counts is what the file says, where numbers have fewer places.
+    @Test func whatIsTheSameOnceItIsSaved() throws {
+        let b = try Bench.full(), p = try b.project
+        func with(_ change: (inout Comp) -> Void) -> Project { var q = p; q.edit("main", change); return q }
+        func written(_ p: Project) -> JSON { var q = p; (q.counter, q.modified, q.log) = (0, Date(timeIntervalSince1970: 0), []); return JSON.from(q) }
+        let i = try #require(p.mainComp.clips.firstIndex { !$0.effects.isEmpty })
+        for (n, isSame, q) in [("nothing", true, p), ("less than is written", true, with { $0.clips[i].start += 1e-11; $0.clips[i].props["opacity"] = 100.00000001 }), ("time", false, with { $0.clips[i].start += 0.01 }), ("effect", false, with { $0.clips[i].effects.removeAll() }),
+                               ("order", false, with { $0.clips.swapAt(0, 1) }), ("one less", false, with { $0.clips.removeLast() }), ("marker", false, with { $0.markers[0].t += 0.1 }), ("size", false, with { $0.width += 2 })] {
+            var was = p
+            if n == "less than is written" { was.edit("main") { $0.clips[i].props["opacity"] = 100 } }
+            #expect(q.isSaved(as: was) == isSame && (written(q) == written(was)) == isSame, "\(n)")
+        }
+        // The beats of a song, found once more: the same places, other ids.
+        #expect(p.mainComp.markers.contains { $0.kind == .beat } && with { c in for k in c.markers.indices where c.markers[k].kind == .beat { c.markers[k].id += "x" } }.isSaved(as: p))
+    }
 }

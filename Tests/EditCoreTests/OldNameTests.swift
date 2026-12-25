@@ -70,6 +70,15 @@ final class OldNameTests {
         #expect(move() == "new" && read("new/Projects/mine.json") == "{}" && read("old/a") == "2" && read("new/a") == "1")
     }
 
+    /// Somebody keeps their projects on another disk, and all that is in the new folder is the link to them. That is theirs.
+    @Test func aLinkOfTheirOwnStays() throws {
+        try write("old/a", "1")
+        try write("disk/mine.json", "{}")
+        try fm.createDirectory(at: at("new"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: at("new/Projects").path, withDestinationPath: at("disk").path)
+        for _ in 0..<2 { #expect(move() == "new" && link("new/Projects") == at("disk").path && read("new/Projects/mine.json") == "{}" && read("old/a") == "1") }
+    }
+
     /// Somebody keeps the folder on another disk, with a link to it.
     @Test func aLinkElsewhereComesAlong() throws {
         try write("disk/a", "1")

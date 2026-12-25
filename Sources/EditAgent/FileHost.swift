@@ -78,7 +78,11 @@ public final class FileHost: CommandHost, @unchecked Sendable {
 extension Project {
     /// The same once it is saved. (Times and values are rounded then, so what is set once more isn't quite what was read.)
     public func isSaved(as o: Project) -> Bool {
-        func like<T: Encodable & Equatable>(_ new: [T], _ old: [T], _ same: (T, T) -> Bool = { JSON.from($0) == JSON.from($1) }) -> Bool { new.count == old.count && zip(new, old).allSatisfy { $0 == $1 || same($0, $1) } }
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        func like<T: Encodable & Equatable>(_ new: [T], _ old: [T], _ same: (T, T) -> Bool = { _, _ in false }) -> Bool {
+            new.count == old.count && zip(new, old).allSatisfy { a, b in a == b || same(a, b) || (try? e.encode(a)).map { $0 == (try? e.encode(b)) } ?? false }
+        }
         guard comps.count == o.comps.count, like(media, o.media) else { return false }
         var x = self
         x.media = o.media
