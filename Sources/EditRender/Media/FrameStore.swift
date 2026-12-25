@@ -130,6 +130,8 @@ final class FrameStore: @unchecked Sendable {
     func settle() {
         lock.lock()
         for (owner, own) in frames { for (i, f) in own where f.isSingle && f.turn < turn { remove(owner, i) } }
+        // (And decoders that neither it nor the one before it needed: each holds up to 200 MB.)
+        for f in footage { for d in f.decoders where d.single && d.asked.isEmpty && d.turn < turn - 1 { f.end(d) } }
         turn += 1
         lock.unlock()
         DecodedFrame.flush()

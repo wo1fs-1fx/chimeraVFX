@@ -687,6 +687,10 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
             stills.settle()
             #expect(here(f).isEmpty || here(f) == [i])
         }
+        // Clips of the same file share a decoder, which ends when it isn't needed any more.
+        for (i, v) in [(10, "a"), (100, "b"), (200, "c")] { #expect(look(i, v) == i && viewers(f).count == 1) }
+        for _ in 0..<3 { stills.settle() }
+        #expect(viewers(f).isEmpty && look(20) == 20)
         // Who watches gets what follows, too.
         #expect(numbers(m, [2.01]) == [60])
         #expect(try await soon { here(f).contains(64) })

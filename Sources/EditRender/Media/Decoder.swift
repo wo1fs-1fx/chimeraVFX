@@ -18,6 +18,8 @@ class Decoder: @unchecked Sendable {
     // Only with the store's lock held:
     /// Who asks wants single pictures (a poster, a frame for an agent) and not what follows them: nothing is read ahead, and what is only on the way isn't kept.
     var single = false
+    /// While which single picture it was asked for something last (see `FrameStore.settle`).
+    var turn = 0
     /// How many before it, one after the other, delivered nothing and were replaced by the next.
     var tries = 0
     /// Another one that tries, while this one does without the video hardware, whether that works again.

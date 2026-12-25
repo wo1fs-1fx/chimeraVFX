@@ -179,6 +179,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
         if free == nil {
             // A jump. Somebody else may be showing the same clip at another time (an export), so busy ones are left alone.
             let idle = decoders.filter { d in
+                // Nothing follows a single picture, so its decoder is free as soon as it is there.
+                if single, d.single { return d.asked.isEmpty }
                 if d.viewer == viewer { return hurry || mine.count > 2 || now - d.used > 0.3 }
                 // Left over from a clip that is over.
                 return d.asked.isEmpty && now - d.used > 1
@@ -196,6 +198,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         }
         d.viewer = viewer
         d.single = single
+        d.turn = store.turn
         d.look(at: picture, now)
         return d.isSafe ? tryHardware(insteadOf: d, picture, now) : d
     }

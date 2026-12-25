@@ -1,4 +1,5 @@
 import EditCore
+import EditRender
 import Foundation
 
 /// The commands as tools of the Model Context Protocol: JSON lines over standard input and output.
@@ -290,6 +291,7 @@ public final class MCPServer: @unchecked Sendable {
             // (An export still runs. Its end isn't heard here, so it is looked at again.)
             guard !router.isBusy else { lock.withLock { answered = Date() }; continue }
             hasWorked = false
+            MediaPool.closeFiles()
             // (When the app was replaced, this one goes on as it is: the new one may be another version, or one that macOS still asks about.)
             guard MCPServer.footprint > 40 << 20, let program, program == ProjectStore.Stamp(URL(fileURLWithPath: Places.started)) else { return }
             let bag = Luggage(client: lock.withLock { client }, echo: work.sync { echo }, exports: Array(router.past.suffix(20)))
