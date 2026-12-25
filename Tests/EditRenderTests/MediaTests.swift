@@ -493,6 +493,38 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
     }
 
+    /// Thrift is for what doesn't cost time. A second of the past in every picture, backwards, fast, or many layers at once: whatever an export shows, hardly more is
+    /// decoded for it than with all the memory. (One picture of 4K takes 12 MB, and a film like this one has to be decoded from its beginning for each that is missing.)
+    @Test(arguments: ["past", "backwards", "back twice as fast", "back four times as fast", "rewind", "side by side"]) func thriftCostsNoTime(_ way: String) async throws {
+        let store = FrameStore.shared, usual = store.most, n = 110
+        let m = try await stage.film("large.mov", .hevc, times: beat(n), group: n, more: [AVVideoWidthKey: 3840, AVVideoHeightKey: 2160], compression: [AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 20_000_000])
+        let film = try #require(footage(m))
+        #expect(film.table.longestGroup == n)
+        /// The pictures that each frame of the video shows, and in which layer.
+        let frames: [[(Int, ID)]] = switch way {
+        case "past": (30..<90).map { k in (0...8).map { (k - $0 * 30 / 8, "a") } }
+        case "backwards": (0..<100).map { [(n - 2 - $0, "a")] }
+        case "back twice as fast": (0..<52).map { [(n - 2 - 2 * $0, "a")] }
+        case "back four times as fast": (0..<26).map { [(n - 2 - 4 * $0, "a")] }
+        // Goes on, back quickly over the last second, and on again from there.
+        case "rewind": (0..<4).flatMap { r in (0..<20).map { [(r * 15 + 30 + $0, "a")] } + (0..<8).map { [(r * 15 + 50 - 4 * $0, "a")] } }
+        default: (0..<50).map { k in [(k, "a"), (n - 2 - 2 * k, "b"), (min(n - 1, 2 * k), "c"), (k / 2 + 40, "d")] }
+        }
+        defer { MediaPool.sparing = false; store.lock.withLock { store.most = usual } }
+        store.lock.withLock { store.most = 1 << 30 }
+        func decoded(_ sparing: Bool) -> Int {
+            MediaPool.sparing = sparing
+            forgetPictures()
+            let p = MediaPool(.export)
+            for f in frames { for (k, v) in f { #expect(p.frame(m, project: "p", at: (Double(k) + 0.5) / 30, viewer: v, longSide: 0)?.place?.number == k) } }
+            return store.lock.withLock { film.decoders.reduce(0) { $0 + $1.arrivals } }
+        }
+        let all = decoded(false), few = decoded(true)
+        #expect(few <= all * 5 / 4 + n, "\(way): \(few) instead of \(all)")
+        // The next work is thrifty again.
+        store.lock.withLock { #expect(film.decoders.isEmpty && store.limit == 256 << 20) }
+    }
+
     /// 60 pictures a second in a video of 24 go by two and by three in turns. Pictures that no other is made from are left out on the way, but not the one that shows next.
     @Test func unevenSteps() async throws {
         let m = try await stage.film("uneven.mp4", times: beat(240, 60), group: 240), f = try #require(footage(m)), all = (0..<90).map { Int(Double($0) * 2.5 + 0.1) }

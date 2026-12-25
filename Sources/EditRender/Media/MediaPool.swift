@@ -117,11 +117,13 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     /// Gets files ready that come on screen within the next moments, so that playback doesn't hesitate at cuts. Returns at once.
     /// Call it for every frame while playing.
-    /// - Parameter ahead: how many seconds to look ahead. Less than 0 when playing backwards.
-    public func prepare(_ project: Project, comp: ID, at t: Double, ahead: Double = 1) {
+    /// - Parameters:
+    ///   - ahead: how many seconds to look ahead. Less than 0 when playing backwards.
+    ///   - isFirst: nothing has been shown yet, so what is on screen at this time is needed, too. (Those that run backwards had better know it from the beginning.)
+    public func prepare(_ project: Project, comp: ID, at t: Double, ahead: Double = 1, isFirst: Bool = false) {
         // Looking through a large project takes a moment, so not here. When it takes longer than a frame, only the latest call counts.
         let isBusy = state.withLockUnchecked { s in
-            s.upcoming = { [self] in if let c = project.comp(comp) { prepare(project, c, from: t, to: t + ahead, isNew: false) } }
+            s.upcoming = { [self] in if let c = project.comp(comp) { prepare(project, c, from: t, to: t + ahead, isNew: isFirst) } }
             defer { s.isPreparing = true }
             return s.isPreparing
         }

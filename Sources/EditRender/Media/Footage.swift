@@ -341,6 +341,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
         new.look(at: max(0, d.front), now)
     }
 
+    /// A decoder sets out for this picture.
+    func decodes(_ picture: Int) { store.decodes(id, Int(table.samples[picture])) }
+
     /// Here, or known to be damaged.
     func isHere(_ picture: Int) -> Bool { let s = Int(table.samples[picture]); return store[id, s] != nil || broken.contains(s) }
 

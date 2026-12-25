@@ -121,9 +121,12 @@ class Decoder: @unchecked Sendable {
     }
 
     /// From here on it goes backwards.
-    func turnBack() { if forward { forward = false; trend = -3; wake() } }
+    func turnBack() { if forward { forward = false; trend = -3; store.needsChanged(); wake() } }
 
     private func move(to picture: Int, by step: Int) {
+        let needed = forward ? 0 : stride
+        // (Backwards it needs much more, and at once: what is decoded in one go would be thrown out before it is shown.)
+        defer { if (forward ? 0 : stride) != needed { store.needsChanged() } }
         front = picture
         trend = step > 0 ? max(0, trend) + 1 : min(0, trend) - 1
         // One step back is a correction, several are playing backwards.
@@ -150,7 +153,7 @@ class Decoder: @unchecked Sendable {
     /// The memory it needs to get on well, in bytes. Forward that is a handful of pictures. Backwards it is twice the stretch that is decoded in one go, and for
     /// effects a little more than they look back: with less it would have to come from the beginning of each group again and again.
     var room: Int {
-        max(80 << 20, forward ? 0 : min(768 << 20, 2 * Int(min(120, table.rate)) * frameBytes), span == 0 ? 0 : (span + span / 8 + 12) * frameBytes)
+        max(80 << 20, forward ? 0 : min(store.most, 2 * Int(min(120, table.rate)) * stride * frameBytes), span == 0 ? 0 : (span + span / 8 + 12) * frameBytes)
     }
 
     /// It has gone on by the same number of pictures each time. (60 a second in a film of 24 go by two and three in turns.)
@@ -224,6 +227,7 @@ class Decoder: @unchecked Sendable {
     private func take() -> Job? {
         store.lock.lock(); defer { store.lock.unlock() }
         guard !closed, flying.count < most, let goal = goal() else { awake = false; return nil }
+        footage?.decodes(goal)
         let rest = restsUntil - CACurrentMediaTime()
         if rest > 0 { queue.asyncAfter(deadline: .now() + rest) { [weak self] in self?.work() }; return nil }
         let s = step(toward: goal)

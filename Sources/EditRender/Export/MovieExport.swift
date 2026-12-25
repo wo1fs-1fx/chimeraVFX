@@ -21,7 +21,7 @@ class FrameMaker {
             // Files that show within the next second are opened now, not when it is their turn.
             let media = engine.media as? MediaPool
             media?.next(after: Int(plan.rate.value) + 8)
-            media?.prepare(project, comp: plan.comp.id, at: plan.time(n), ahead: 1)
+            media?.prepare(project, comp: plan.comp.id, at: plan.time(n), ahead: 1, isFirst: n == 0)
             let o = try engine.render(project, comp: plan.comp.id, at: plan.time(n), scale: plan.scale, into: canvas, transparent: plan.transparent, wait: false)
             problems.merge(o.problems) { first, _ in first }
             // The same queue runs everything in order, so the canvas can be used again right away.

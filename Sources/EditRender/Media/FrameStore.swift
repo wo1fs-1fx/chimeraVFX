@@ -117,6 +117,10 @@ final class FrameStore: @unchecked Sendable {
     var most = FrameStore.usualLimit
     /// See `MediaPool.sparing`.
     private(set) var sparing = false
+    /// Thrift has cost time: something was decoded again that would still be here with the usual limit. So that one counts until all decoders are done.
+    private var isShort = false
+    /// How much ever came in, in bytes, and how much it was when a picture was thrown out for want of room.
+    private var poured = 0, thrown: [Int: [Int: Int]] = [:]
     private var squeeze = (share: 1.0, until: 0.0)
     private var pressure: DispatchSourceMemoryPressure?
     private var crowd = (count: 1, room: 0, at: 0.0)
@@ -153,16 +157,35 @@ final class FrameStore: @unchecked Sendable {
     }
 
     var limit: Int {
+        let usual = CACurrentMediaTime() < squeeze.until ? Int(Double(most) * squeeze.share) : most
+        guard sparing else { return usual }
         // (Decoders that are at work together need a few pictures each, or they decode the same ones again and again.)
         // In thrift that is as little as they can do with, also when the Mac is short of memory: they hold much more themselves, for as long as it takes.
-        if sparing { return min(most, max(256 << 20, working.room)) }
-        return CACurrentMediaTime() < squeeze.until ? Int(Double(most) * squeeze.share) : most
+        let least = min(most, max(256 << 20, working.room))
+        return isShort ? max(least, usual) : least
     }
+
+    /// The decoders make do with what they need. When that is more than there is, or wasn't enough, they share as if somebody watched.
+    var isLean: Bool { sparing && !isShort && working.room <= most }
+
+    /// This is decoded now. (An effect that shows a second of the past in every picture would have half of a film decoded for each, when there is no room for a second.)
+    func decodes(_ owner: Int, _ index: Int) {
+        guard sparing, !isShort, let then = thrown[owner]?[index], poured - then < most else { return }
+        isShort = true
+        thrown = [:]
+    }
+    private func throwOut(_ owner: Int, _ index: Int) {
+        if sparing, !isShort { thrown[owner, default: [:]][index] = poured }
+        remove(owner, index)
+    }
+    /// The next work begins in thrift again.
+    private func calm() { if isShort || !thrown.isEmpty, decoderCount == 0 { isShort = false; thrown = [:] } }
 
     func join(_ owner: FrameOwner) -> Int { lastID += 1; owners[lastID] = Weak(it: owner); return lastID }
 
     func leave(_ owner: Int) {
         owners[owner] = nil
+        thrown[owner] = nil
         if let gone = frames.removeValue(forKey: owner) { bytes -= gone.values.reduce(0) { $0 + $1.bytes } }
     }
 
@@ -173,6 +196,7 @@ final class FrameStore: @unchecked Sendable {
         guard owners[owner] != nil, frames[owner]?[index] == nil else { return }
         frames[owner, default: [:]][index] = f
         bytes += f.bytes
+        poured += f.bytes
         trim()
         tidyLater()
     }
@@ -186,7 +210,7 @@ final class FrameStore: @unchecked Sendable {
         guard bytes > limit else { return }
         for e in waits() where e.wait > 0.05 {
             guard bytes > limit - limit / 16 else { break }
-            remove(e.owner, e.index)
+            throwOut(e.owner, e.index)
         }
     }
 
@@ -224,7 +248,7 @@ final class FrameStore: @unchecked Sendable {
     func needsChanged() { crowd.at = 0 }
 
     /// The part of the memory that a decoder can count on. They share it evenly, or by what each needs when only that much is there.
-    func share(of d: Decoder) -> Int { sparing ? Int(Double(limit) * Double(d.room) / Double(max(d.room, working.room))) : limit / working.count }
+    func share(of d: Decoder) -> Int { isLean ? Int(Double(limit) * Double(d.room) / Double(max(d.room, working.room))) : limit / working.count }
 
     /// Ends the decoder that has been idle longest, unless all are in use.
     @discardableResult
@@ -250,6 +274,8 @@ final class FrameStore: @unchecked Sendable {
     func end(_ viewers: Set<ID>) {
         lock.lock(); defer { lock.unlock() }
         for f in footage { for d in f.decoders where d.asked.isEmpty && viewers.contains(d.viewer) { f.end(d) } }
+        needsChanged()
+        calm()
     }
 
     /// Each decoder holds memory of its own (up to 200 MB for 4K), so there shouldn't be more than are useful.
@@ -281,9 +307,11 @@ final class FrameStore: @unchecked Sendable {
     /// Ends decoders nobody has used for some seconds, and forgets pictures nobody has looked at for minutes (or seconds, when nobody watches, and single ones).
     func tidy(decoders: Double? = nil, pictures: Double? = nil) {
         lock.lock()
-        let decoders = decoders ?? (sparing ? 2 : 6), pictures = pictures ?? (sparing ? 5 : 120)
-        while closeOldest(idle: decoders) {}
-        for e in waits() where e.wait > (frames[e.owner]?[e.index]?.isSingle == true ? min(5, pictures) : pictures) { remove(e.owner, e.index) }
+        while closeOldest(idle: decoders ?? (sparing ? 2 : 6)) {}
+        calm()
+        let pictures = pictures ?? (sparing && !isShort ? 5 : 120)
+        for e in waits() where e.wait > (frames[e.owner]?[e.index]?.isSingle == true ? min(5, pictures) : pictures) { throwOut(e.owner, e.index) }
+        for (o, all) in thrown { thrown[o] = all.filter { poured - $0.value < most } }
         lock.unlock()
         DecodedFrame.flush()
     }
