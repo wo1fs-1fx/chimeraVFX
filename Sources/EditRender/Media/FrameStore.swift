@@ -119,7 +119,7 @@ final class FrameStore: @unchecked Sendable {
     private(set) var sparing = false
     private var squeeze = (share: 1.0, until: 0.0)
     private var pressure: DispatchSourceMemoryPressure?
-    private var crowd = (count: 1, at: 0.0)
+    private var crowd = (count: 1, room: 0, at: 0.0)
     private var willTidy = false
     /// The Mac's video hardware didn't answer lately: new decoders do without it until then, and nobody tries it again before `nextTrial`.
     var hardwareRests = 0.0, nextTrial = 0.0
@@ -149,7 +149,7 @@ final class FrameStore: @unchecked Sendable {
 
     var limit: Int {
         // (Decoders that are at work together need a few pictures each, or they decode the same ones again and again.)
-        let most = sparing ? min(self.most, max(256 << 20, working * 80 << 20)) : self.most
+        let most = sparing ? min(self.most, max(256 << 20, working.room)) : self.most
         return CACurrentMediaTime() < squeeze.until ? Int(Double(most) * squeeze.share) : most
     }
 
@@ -199,12 +199,18 @@ final class FrameStore: @unchecked Sendable {
 
     private var footage: [Footage] { owners.values.compactMap { $0.it as? Footage } }
 
-    /// How many decoders are at work now. They share the memory.
-    var working: Int {
+    /// How many decoders are at work now, and the memory they need in all.
+    private var working: (count: Int, room: Int) {
         let now = CACurrentMediaTime()
-        if now - crowd.at > 0.1 { crowd = (max(1, footage.reduce(0) { $0 + $1.decoders.filter { now - $0.used < 1 }.count }), now) }
-        return crowd.count
+        if now - crowd.at > 0.1 {
+            let all = footage.flatMap(\.decoders).filter { now - $0.used < 1 }
+            crowd = (max(1, all.count), all.reduce(0) { $0 + $1.room }, now)
+        }
+        return (crowd.count, crowd.room)
     }
+
+    /// The part of the memory that a decoder can count on. They share it evenly, or by what each needs when only that much is there.
+    func share(of d: Decoder) -> Int { sparing ? Int(Double(limit) * Double(d.room) / Double(max(d.room, working.room))) : limit / working.count }
 
     /// Ends the decoder that has been idle longest, unless all are in use.
     @discardableResult

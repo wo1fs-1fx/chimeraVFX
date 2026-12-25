@@ -19,8 +19,24 @@ public enum Tool {
         return !first.hasPrefix("-") || first.hasPrefix("--")
     }
 
+    /// macOS keeps what a program has freed at hand for it, some 80 MB after pictures were looked at, unless the program is started with this. For a server,
+    /// which waits most of the time, that is more than all the rest. So it starts itself once more: the same process, a few milliseconds later.
+    private static func thrifty() {
+        let word = "MallocSpaceEfficient"
+        // (It is read when a program starts. Those that this one starts, to convert a video for example, are to work as usual.)
+        guard getenv(word) == nil else { unsetenv(word); return }
+        guard CommandLine.arguments.dropFirst().contains(where: { $0 == "mcp" || $0 == "serve" }) else { return }
+        setenv(word, "1", 1)
+        var words = CommandLine.arguments.map { strdup($0) } + [nil]
+        execv(Places.started, &words)
+        // (Whoever fenced it in may not allow that. Then it goes on like this.)
+        words.forEach { free($0) }
+        unsetenv(word)
+    }
+
     /// Does what the words after its name say, and ends the program.
     public static func run() -> Never {
+        thrifty()
         signal(SIGPIPE, SIG_IGN)
         let tool = CommandLineTool(Array(CommandLine.arguments.dropFirst()))
         // Ctrl-C, or whoever started it stops it: a half-written export is taken away first. A server ends by itself.

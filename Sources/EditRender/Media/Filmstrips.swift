@@ -406,9 +406,10 @@ public final class Filmstrips: @unchecked Sendable {
             }
         }
         var total = all.reduce(0) { $0 + $1.size }
-        if total > diskLimit {
+        let most = SoundStore.room(diskLimit, in: folder, used: total)
+        if total > most {
             for f in all.sorted(by: { $0.date < $1.date }) {
-                guard total > diskLimit * 3 / 4 else { break }
+                guard total > most * 3 / 4 else { break }
                 if (try? FileManager.default.removeItem(at: f.url)) != nil { total -= f.size }
             }
         }

@@ -726,10 +726,11 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
     /// A program that only works for agents keeps little, and not for long.
     @Test func littleStaysWhenNobodyWatches() async throws {
         let m = try await stage.film("spare.mp4", times: beat(240)), f = try #require(footage(m)), store = FrameStore.shared
+        forgetPictures()
         #expect(numbers(m, [1.01]) == [30] && !viewers(f).isEmpty)
         MediaPool.sparing = true
         defer { MediaPool.sparing = false }
-        store.lock.withLock { #expect(store.limit <= max(256 << 20, store.working * 80 << 20) && store.limit <= store.most) }
+        store.lock.withLock { #expect(store.limit <= 256 << 20 && f.decoders.count == 1 && store.share(of: f.decoders[0]) == store.limit) }
         #expect(numbers(m, [2.01]) == [60])
         #expect(try await soon(12) { viewers(f).isEmpty && here(f).isEmpty })
         #expect(numbers(m, [2.01, 3.01]) == [60, 90])

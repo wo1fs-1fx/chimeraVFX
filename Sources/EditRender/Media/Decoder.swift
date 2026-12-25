@@ -130,9 +130,13 @@ class Decoder: @unchecked Sendable {
     /// How many pictures to have ready ahead: a quarter of a second, or a whole one when going backwards, as groups are decoded from
     /// their beginning for that. Less when memory is short.
     private var reach: Int {
-        let share = Double(store.limit / store.working / frameBytes)
+        let share = Double(store.share(of: self) / frameBytes)
         return forward ? Int(max(2, min(16, max(4, table.rate / 4), share / 3))) : Int(max(3, min(120, table.rate, share / 2)))
     }
+
+    /// The memory it needs to get on well, in bytes. Forward that is a handful of pictures. Backwards it is twice the stretch that is decoded in one go: with
+    /// less it would have to come from the beginning of each group again and again.
+    var room: Int { forward ? 80 << 20 : max(80 << 20, min(768 << 20, 2 * Int(min(120, table.rate)) * frameBytes)) }
 
     /// True when it gets to this picture soon by itself.
     func covers(_ picture: Int) -> Bool { forward && picture >= front && picture <= front + reach * stride && CACurrentMediaTime() - used < 1 }

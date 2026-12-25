@@ -66,6 +66,10 @@ public final class SoundStore: @unchecked Sendable {
 
     /// How much may stay: less than the limit when the disk is nearly full, at most a sixteenth of what would be free without these files.
     static func room(_ limit: Int, free: Int, used: Int) -> Int { min(limit, (max(0, free) + used) / 16) }
+    static func room(_ limit: Int, in folder: URL, used: Int) -> Int {
+        var disk = statfs()
+        return statfs(folder.path, &disk) == 0 ? room(limit, free: Int(disk.f_bavail) * Int(disk.f_bsize), used: used) : limit
+    }
 
     /// Removes the oldest files of a folder until it has no more than so many bytes, and all that are older than so many seconds.
     static func prune(_ folder: URL, to limit: Int, age: Double = .infinity, _ isFree: (URL) -> Bool) {
@@ -76,8 +80,8 @@ public final class SoundStore: @unchecked Sendable {
             return (u, v.totalFileAllocatedSize ?? 0, v.contentModificationDate ?? .distantPast)
         }
         list.sort { $0.date < $1.date }
-        var total = list.reduce(0) { $0 + $1.size }, disk = statfs()
-        let most = statfs(folder.path, &disk) == 0 ? room(limit, free: Int(disk.f_bavail) * Int(disk.f_bsize), used: total) : limit
+        var total = list.reduce(0) { $0 + $1.size }
+        let most = room(limit, in: folder, used: total)
         for f in list where (total > most || -f.date.timeIntervalSinceNow > age) && isFree(f.url) {
             try? FileManager.default.removeItem(at: f.url)
             total -= f.size
