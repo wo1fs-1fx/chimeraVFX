@@ -183,8 +183,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// Gets ready to show a time soon, and what follows it or, playing backwards, comes before it. Doesn't wait.
     /// - Parameters:
     ///   - recall: how many seconds of it effects will need at a time.
+    ///   - first: from when to when they need it for the first frame.
     ///   - until: the last moment of it that will show, and how many frames of the video later that is, when it goes straight there.
-    func prepare(_ time: Double, viewer: ID, backward: Bool = false, recall: Double = 0, until: (time: Double, frames: Double)? = nil) {
+    func prepare(_ time: Double, viewer: ID, backward: Bool = false, recall: Double = 0, first: ClosedRange<Double>? = nil, until: (time: Double, frames: Double)? = nil) {
         store.lock.lock(); defer { store.lock.unlock() }
         let p = table.picture(at: time)
         if !decoders.contains(where: { $0.viewer == viewer }) { recalls[viewer] = nil }
@@ -196,7 +197,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
         // Somebody else who is about to get there will bring it along. (Or ends right there: then this is the second part of a clip that was cut in two.)
         if CACurrentMediaTime() < hopelessUntil || decoders.contains(where: { $0.viewer != viewer && ($0.covers(p) || $0.way?.leads(to: p) == true) }) { return }
         used = CACurrentMediaTime()
-        if let d = attend(p, viewer, hurry: false), backward { d.turnBack() }
+        guard let d = attend(p, viewer, hurry: false) else { return }
+        if backward { d.turnBack() }
+        if let first { d.first = table.picture(at: first.lowerBound)...table.picture(at: first.upperBound) }
     }
 
     /// Tells the right decoder what is looked at now. It starts by itself when something is missing.

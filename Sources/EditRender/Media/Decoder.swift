@@ -24,6 +24,8 @@ class Decoder: @unchecked Sendable {
     var span = 0 { didSet { if span != oldValue { store.needsChanged() } } }
     /// Where the clip goes that it works for, when that is known.
     var way: Footage.Way?
+    /// What its first frame needs, as far as that wasn't decoded yet: effects may look back or ahead right away. It is done in one go, the oldest first.
+    var first: ClosedRange<Int>?
     /// How many before it, one after the other, delivered nothing and were replaced by the next.
     var tries = 0
     /// Another one that tries, while this one does without the video hardware, whether that works again.
@@ -169,7 +171,7 @@ class Decoder: @unchecked Sendable {
         if isBeyond(picture) || way != nil && (forward ? front - picture : picture - front) > max(span, trail, 2) { return true }
         return forward && stride > 1 && isSteady && (picture < front || (picture - front) % stride != 0)
     }
-    private func isBeyond(_ picture: Int) -> Bool { way.map { ($0.pace < 0 ? $0.last - picture : picture - $0.last) > span + 1 } ?? false }
+    private func isBeyond(_ picture: Int) -> Bool { way.map { ($0.pace < 0 ? $0.last - picture : picture - $0.last) > 2 } ?? false }
 
     /// It takes its turn with the others: all of them are on screen together.
     private var takesTurns: Bool { store.looked - lookNumber <= 2 * store.decoderCount }
@@ -250,6 +252,10 @@ class Decoder: @unchecked Sendable {
 
     /// The picture to work towards: one that somebody waits for, or else the first that is missing from here on.
     private func goal() -> Int? {
+        if let all = first {
+            if fuel > 0, let p = all.first(where: isMissing) { fuel -= 1; first = p...all.upperBound; return p }
+            first = nil
+        }
         if let p = asked.first(where: isMissing) { return p }
         guard fuel > 0, front >= 0 else { return nil }
         for k in 0...reach {
@@ -266,7 +272,7 @@ class Decoder: @unchecked Sendable {
         let goal = Int(table.samples[picture])
         var start = start(for: goal)
         // When effects will ask for something before that start, too, it is all done in one go. (What goes on has it already.)
-        if span > 0, single || origin < 0, case let oldest = max(0, picture - span), start > Int(table.samples[oldest]), let first = (oldest..<picture).first(where: isMissing) { start = self.start(for: Int(table.samples[first])) }
+        if span > 0, single, case let oldest = max(0, picture - span), start > Int(table.samples[oldest]), let first = (oldest..<picture).first(where: isMissing) { start = self.start(for: Int(table.samples[first])) }
         if origin < 0 || origin > start || next < start || next > goal { origin = start; next = start }
         while next < goal, canSkip(next, toward: picture) { next += 1 }
         defer { next += 1 }

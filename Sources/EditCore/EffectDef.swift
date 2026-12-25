@@ -152,20 +152,24 @@ public enum EffectMemory: Sendable {
     /// How many frames a feedback effect may ask to run first.
     public static let longest = 120
 
-    /// How many seconds ago the oldest picture is that it asks for.
+    /// How many seconds ago the oldest picture is that it asks for. Never less than 0: right where the next one is taken, rounding can put that a hair ahead of now.
     public func past(_ v: ParamValues, fps: Double, time: Double) -> Double {
         switch self {
         case .none: 0
-        case .held(let rate): rate(v) > 0 ? -EffectMemory.hold(rate(v), time) : 0
+        case .held(let rate): rate(v) > 0 ? max(0, -EffectMemory.hold(rate(v), time)) : 0
         case .previousFrame: 1 / fps
         case .frames(let f): max(0, -(f(v, fps, time).min() ?? 0))
         case .feedback(let warmup): Double(max(1, min(EffectMemory.longest, warmup(v))) + 1) / fps
         }
     }
 
-    /// How many seconds lie between the oldest and the newest picture that it asks for, with the one of now among them.
-    public func span(_ v: ParamValues, fps: Double, time: Double) -> Double {
-        if case .frames(let f) = self { past(v, fps: fps, time: time) + max(0, f(v, fps, time).max() ?? 0) } else { past(v, fps: fps, time: time) }
+    /// How many seconds from now the newest one is.
+    public func future(_ v: ParamValues, fps: Double, time: Double) -> Double {
+        switch self {
+        case .held(let rate): rate(v) > 0 ? max(0, EffectMemory.hold(rate(v), time)) : 0
+        case .frames(let f): max(0, f(v, fps, time).max() ?? 0)
+        default: 0
+        }
     }
 }
 

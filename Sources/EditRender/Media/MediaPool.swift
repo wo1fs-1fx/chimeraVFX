@@ -159,8 +159,8 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     ///   - isNew: the composition isn't on screen yet itself, so what it begins with is needed too.
     ///   - rest: how it goes on after that, when it is known.
     ///   - scale: how large it is drawn.
-    ///   - outside: how many seconds effects need at a time that work on all of it.
-    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, rest: Rest? = nil, scale: Double = 1, outside: Double = 0, depth: Int = 0) {
+    ///   - outside: how far before and after a moment effects need it that work on all of it.
+    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, rest: Rest? = nil, scale: Double = 1, outside: Evaluator.Reach = .init(), depth: Int = 0) {
         guard depth < 6 else { return }
         let back = to < from, first = min(from, to), last = max(from, to)
         // Transitions show a clip before it starts and after it ends. Finding those of a whole film takes long, so only the ones close by.
@@ -200,12 +200,13 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                         if case .still(let s)? = OpenFiles.shared.open(item, project: project.id) { s.prepare(longSide: longSide) }
                     }
                 } else {
-                    let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
-                    // (With somebody watching there is room for it anyway.)
-                    let recall = MediaPool.sparing ? e.longestPast(of: clip, outside: outside) : 0
-                    let until = final.map { (time: e.pictureTime(clip, at: $0), frames: abs($0 - enters) * (rest?.rate ?? 0)) }
+                    let isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
+                    // (With somebody watching there is room for it anyway.) What effects look ahead to is needed first.
+                    let near = MediaPool.sparing ? e.reach(of: clip, from: enters, shows: start - clip.start...end - clip.start, outside: outside) : .init(), ahead = isBackward ? near.most.lowerBound : near.most.upperBound
+                    let time = e.pictureTime(clip, at: enters), recall = near.most.upperBound - near.most.lowerBound, first = near.first == 0...0 ? nil : time + near.first.lowerBound...time + near.first.upperBound
+                    let until = final.map { (time: e.pictureTime(clip, at: $0) + ahead, frames: abs($0 - enters) * (rest?.rate ?? 0)) }
                     DispatchQueue.global(qos: .userInitiated).async {
-                        if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward, recall: recall, until: until) }
+                        if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time + ahead, viewer: viewer, backward: isBackward, recall: recall, first: first, until: until) }
                     }
                 }
             case .comp:
@@ -215,7 +216,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                 var within: Rest?
                 if let rest, let final, case let frames = abs(final - enters) * rest.rate + 1, case let end = e.sourceTime(clip, at: back ? final : final + 1 / rest.rate), end != begin { within = Rest(end: end, rate: frames / abs(end - begin)) }
                 prepare(project, inner, from: begin, to: e.sourceTime(clip, at: leaves), isNew: isComing, rest: within, scale: large,
-                        outside: MediaPool.sparing ? e.longestPast(of: clip, outside: outside) : 0, depth: depth + 1)
+                        outside: MediaPool.sparing ? e.reach(of: clip, from: enters, shows: start - clip.start...end - clip.start, outside: outside) : .init(), depth: depth + 1)
             default: break
             }
         }
