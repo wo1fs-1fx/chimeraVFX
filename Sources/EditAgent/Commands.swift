@@ -104,9 +104,10 @@ public final class CommandEngine: @unchecked Sendable {
     }()
 
     private static let read = OSAllocatedUnfairLock<[ProjectStore.Stamp?]?>(initialState: nil)
-    /// Reads the person's own effects and stacks. Another program may have made some since the last time: then the date of their folder is another.
+    /// Reads the person's own effects and stacks. Another program may have made some since the last time, or written into one: then the date of their folder
+    /// or of a file is another.
     private static func refresh() {
-        let now = [CustomEffects.folder, CustomStacks.folder].map { ProjectStore.Stamp($0) }
+        let now = [CustomEffects.folder, CustomStacks.folder].flatMap { f in [ProjectStore.Stamp(f)] + Places.names(in: f).map { ProjectStore.Stamp(f.appendingPathComponent($0)) } }
         guard read.withLock({ old in defer { old = now }; return old != now }) else { return }
         CustomEffects.load()
         CustomStacks.load()

@@ -110,8 +110,12 @@ public final class AgentServer: @unchecked Sendable {
         token = kept ?? Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         let note: JSON = ["port": .num(Int(port)), "token": .string(token), "pid": .num(Int(getpid())), "version": .string(About.version)]
         lock.unlock()
-        before = (try? Data(contentsOf: AgentServer.note)).flatMap { AgentServer.isRunning($0) ? $0 : nil }
-        do { try Files.write(note.data(pretty: true), to: AgentServer.note, mode: 0o600) } catch { stop(); throw error }
+        let ours = note.data(pretty: true), there = try? Data(contentsOf: AgentServer.note)
+        before = there.flatMap { AgentServer.isRunning($0) ? $0 : nil }
+        // (Who goes on in its own place finds its own note. To write the same again could fail, on a full disk, and end it. An app may also have been opened in
+        // this very moment: then its note stays.)
+        guard there != ours, kept == nil || before == nil else { return }
+        do { try Files.write(ours, to: AgentServer.note, mode: 0o600) } catch { stop(); throw error }
     }
 
     /// Whether a note is from another program that is still there.

@@ -56,7 +56,7 @@ only `guide`, `list_projects`, `create_project`, `update_project`, `read_project
 name of the client is the author of its changes.
 
 Keep one server open for a whole job. While it waits it takes no processor time, and two minutes after the last command only about 5 MB of memory. An
-edit takes it some milliseconds; on the command line every command starts the program anew, which costs ten times as much.
+edit takes it some milliseconds; on the command line every command starts the program anew, which costs several times as much.
 
 **HTTP.** While the app is open it listens on `127.0.0.1:47830`, or the next free port; `chimeraedit serve` does the same without the
 app. `~/Library/Application Support/chimeraEDIT/agent.json` holds the port and a token that only the user can read. Send commands to

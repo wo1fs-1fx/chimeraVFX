@@ -366,8 +366,13 @@ import Testing
         try theirs.write(to: note)
         Thread.sleep(forTimeInterval: 2)
         #expect(try Data(contentsOf: note) == theirs)
-        try ours.data().write(to: note)
+        try ours.data(pretty: true).write(to: note)
+        // Nothing can be written in this moment, as on a full disk. That is no reason to end.
+        let fm = FileManager.default
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: home.path)
         for _ in 0..<200 where megabytes(s) > 40 { Thread.sleep(forTimeInterval: 0.1) }
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: home.path)
+        #expect(s.p.isRunning && (0..<40).contains(megabytes(s)), "\(megabytes(s)) MB, with a folder it can't write in")
         let more = try tool("add_solid", "trip", "duration=1")
         #expect(more.out.contains("Added c3"), "\(more)")
         kill(s.p.processIdentifier, SIGTERM)
@@ -381,6 +386,9 @@ import Testing
         #expect(ask(r, 1, "create_project", "{\"name\": \"Trip\"}").contains("trip") && ask(r, 2, "add_solid", "{\"duration\": 1}").contains("c1"))
         #expect(try tool("create_effect", #"definition={"name": "Half Red", "shader": "float4 effect(FX fx, P p) { return float4(0.5, 0.0, 0.0, 1.0); }"}"#).code == 0)
         #expect(ask(r, 3, "add_effect", "{\"clip\": \"c1\", \"effect\": \"halfRed\"}").contains("Half Red"))
+        // An editor writes into the file that is there: then nothing about the folder changes.
+        try Data(#"{"name": "Half Red", "about": "Deeper now", "shader": "float4 effect(FX fx, P p) { return float4(0.4, 0.0, 0.0, 1.0); }"}"#.utf8).write(to: home.appendingPathComponent("Effects/halfRed.json"))
+        #expect(ask(r, 4, "describe_effect", "{\"effect\": \"halfRed\"}").contains("Deeper now"))
         #expect(try r.end().code == 0 && project.mainComp.clips.first?.effects.map(\.type) == ["halfRed"])
     }
 

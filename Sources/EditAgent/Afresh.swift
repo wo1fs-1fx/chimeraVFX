@@ -24,6 +24,10 @@ public enum Afresh {
     /// Starts the program once more in its own place. Comes back only when that can't be done.
     /// - Parameter out: where answers go, when that isn't standard output just now.
     static func begin(_ bag: some Luggage, out: Int32? = nil) {
+        // (Whoever ends it in this very moment is to be heard. What is ignored now would still be when the new one begins.)
+        let ends = [SIGINT, SIGTERM, SIGHUP]
+        ends.forEach { signal($0, SIG_DFL) }
+        defer { ends.forEach { signal($0, SIG_IGN) } }
         var bag = bag, d = try? JSONEncoder().encode(bag)
         // (There is room for a megabyte. What was found out about files can be found out again.)
         if d?.count ?? .max > 800_000 { bag.notes?.found = nil; d = try? JSONEncoder().encode(bag) }
@@ -33,13 +37,9 @@ public enum Afresh {
         // Of what is open only the three go along.
         for f in 3..<min(10_240, max(4, getdtablesize())) { _ = fcntl(f, F_SETFD, FD_CLOEXEC) }
         if let out { dup2(out, STDOUT_FILENO) }
-        // (Whoever ends it in this very moment is to be heard. What is ignored now would still be when the new one begins.)
-        let ends = [SIGINT, SIGTERM, SIGHUP]
-        ends.forEach { signal($0, SIG_DFL) }
         var words = CommandLine.arguments.map { strdup($0) } + [nil]
         execv(Places.started, &words)
         // (Whoever fenced it in may not allow that. Then it goes on like this.)
-        ends.forEach { signal($0, SIG_IGN) }
         if out != nil { dup2(STDERR_FILENO, STDOUT_FILENO) }
         words.forEach { free($0) }
         unsetenv(word); unsetenv(thrift)

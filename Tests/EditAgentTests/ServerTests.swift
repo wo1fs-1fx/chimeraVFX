@@ -212,6 +212,13 @@ import Testing
             s.stop()
             #expect((try? Data(contentsOf: note)) == (stays ? other(pid) : nil))
             try? FileManager.default.removeItem(at: note)
+            // One that goes on in its own place wrote its note long ago. What is there now is from an app that was opened in between.
+            try Files.write(other(pid), to: note, mode: 0o600)
+            try s.start(from: 48210, token: "kept")
+            #expect(try (Data(contentsOf: note) == other(pid)) == stays)
+            s.stop()
+            #expect((try? Data(contentsOf: note)) == (stays ? other(pid) : nil))
+            try? FileManager.default.removeItem(at: note)
         }
     }
 
