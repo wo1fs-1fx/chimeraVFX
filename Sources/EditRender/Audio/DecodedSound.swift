@@ -64,8 +64,9 @@ public final class SoundStore: @unchecked Sendable {
         }
     }
 
-    /// How much may stay: less than the limit when the disk is nearly full, at most a sixteenth of what would be free without these files.
-    static func room(_ limit: Int, free: Int, used: Int) -> Int { min(limit, (max(0, free) + used) / 16) }
+    /// How much may stay: less than the limit when the disk is nearly full, at most an eighth of what would be free without these files. (An hour takes 1.3 GB.
+    /// With less than that it would be decoded, and written, again and again.)
+    static func room(_ limit: Int, free: Int, used: Int) -> Int { min(limit, (max(0, free) + used) / 8) }
     static func room(_ limit: Int, in folder: URL, used: Int) -> Int {
         var disk = statfs()
         return statfs(folder.path, &disk) == 0 ? room(limit, free: Int(disk.f_bavail) * Int(disk.f_bsize), used: used) : limit
@@ -340,6 +341,9 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     }
 
     private func decode(_ c: Int) {
+        gate.lock(); let f = file; gate.unlock()
+        // (Another program may have done it since this one opened the file.)
+        if let done = f?.note(of: c) { return mark(c, done) }
         do {
             let u = try unpacker ?? Unpacker(url, isHard: isHard)
             unpacker = u
@@ -372,15 +376,20 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
             _ = m.write(part, at: start, count: n, once: isOne)
             full = m
         }
-        gate.lock()
-        if let full { file = full }
-        state[c] = isOne ? DecodedSound.one : DecodedSound.there
-        left -= 1
-        let now = state
-        gate.broadcast()
-        gate.unlock()
+        if let full { gate.lock(); file = full; gate.unlock() }
+        mark(c, isOne ? DecodedSound.one : DecodedSound.there)
+        // (What is only in memory isn't in the file.)
+        guard full == nil else { return }
         unsaved += 1
-        if unsaved >= 128 { f.save(now); unsaved = 0 }
+        if unsaved >= 128 { gate.lock(); let now = state; gate.unlock(); f.save(now); unsaved = 0 }
+    }
+
+    /// A chunk is there.
+    private func mark(_ c: Int, _ what: UInt8) {
+        gate.lock(); defer { gate.unlock() }
+        if state[c] == DecodedSound.missing { left -= 1 }
+        state[c] = what
+        gate.broadcast()
     }
 
     /// Recordings that stop in the middle of a wave would click where they end, and tightly cut ones where they start.
@@ -541,11 +550,22 @@ private final class SampleFile {
         memcpy(memory + head + plane + start * 4, o.right + start, count * 4)
     }
 
-    /// Notes which chunks are there. The samples have to reach the disk before their flags do.
+    /// Notes which chunks are there. The samples have to reach the disk before their flags do. Nothing is said about the others: another program may have
+    /// decoded and noted them in the meantime.
     func save(_ state: [UInt8]) {
         guard fd >= 0 else { return }
         if fcntl(fd, F_BARRIERFSYNC) == -1 { fsync(fd) }
-        let flags = state.map { [1, 3].contains($0) ? $0 : 0 }
-        pwrite(fd, flags, flags.count, 32)
+        var i = 0
+        while i < state.count {
+            let n = state[i...].prefix { $0 == 1 || $0 == 3 }.count
+            if n > 0 { pwrite(fd, Array(state[i..<i + n]), n, off_t(32 + i)) }
+            i += n + 1
+        }
+    }
+
+    /// What is noted of a chunk by now, by whichever program. nil when it isn't there.
+    func note(of c: Int) -> UInt8? {
+        var n: UInt8 = 0
+        return fd >= 0 && pread(fd, &n, 1, off_t(32 + c)) == 1 && (n == 1 || n == 3) ? n : nil
     }
 }

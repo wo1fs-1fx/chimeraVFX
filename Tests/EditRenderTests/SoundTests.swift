@@ -499,6 +499,37 @@ enum Studio {
         #expect(try there.peaks == Waveforms.make(later).peaks)
     }
 
+    /// An app and a server that have the same recording open: neither forgets, or does again, what the other one has done.
+    @Test func programsShareWhatIsDecoded() throws {
+        let place = Studio.folder.appendingPathComponent("Shared", isDirectory: true), f = try Studio.wav("shared", [Studio.noise(120, seed: 31), Studio.noise(120, seed: 32)])
+        let one = SoundStore { place }, first = try one.sound(f), begin = first.samples(from: 0, count: 4_800)
+        usleep(200_000)
+        // The other one has decoded all of it, while the first still has it open.
+        let two = SoundStore { place }, second = try two.sound(f)
+        #expect(second.samples(from: 0, count: 4_800) == begin)
+        second.goOn()
+        for _ in 0..<400 where !second.isComplete { usleep(10_000) }
+        #expect(second.isComplete && !first.isComplete)
+        let part = second.samples(from: 2_400_000, count: 48_000)
+        // It is taken from there: the recording itself is gone.
+        try FileManager.default.moveItem(at: f, to: f.appendingPathExtension("away"))
+        #expect(first.samples(from: 2_400_000, count: 48_000) == part && part.left != part.right)
+        try FileManager.default.moveItem(at: f.appendingPathExtension("away"), to: f)
+        // And what the first one writes down says nothing about the rest.
+        let long = try Studio.wav("shared too", [Studio.noise(120, seed: 33)])
+        let a = try one.sound(long)
+        _ = a.samples(from: 0, count: 4_800)
+        usleep(200_000)
+        let b = try two.sound(long)
+        // (Both have only the beginning. The other one adds the end, then the first one the middle.)
+        _ = b.samples(from: 5_600_000, count: 4_800)
+        usleep(200_000)
+        _ = a.samples(from: 2_800_000, count: 4_800)
+        usleep(200_000)
+        let file = try #require(try FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: nil).first { $0.lastPathComponent == a.key + ".pcm" }), notes = try FileHandle(forReadingFrom: file).read(upToCount: 32 + 44)
+        #expect(notes.map { d in [0, 2_800_000, 5_600_000].allSatisfy { d[32 + $0 / DecodedSound.chunk] != 0 } } == true)
+    }
+
     @Test func theCacheDropsTheOldest() throws {
         let place = Studio.folder.appendingPathComponent("Small", isDirectory: true), files = try (0..<3).map { try Studio.wav("part\($0)", [Studio.noise(3, seed: UInt32($0) + 20), Studio.noise(3, seed: UInt32($0) + 40)]) }
         // Room for two: each takes 1.2 MB.
@@ -517,7 +548,7 @@ enum Studio {
         store.waitForCleaning()
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasSuffix("pcm") }.count == 2)
         // On a disk that is nearly full there is less room for them.
-        #expect(SoundStore.room(4 << 30, free: 8 << 30, used: 0) == 512 << 20 && SoundStore.room(4 << 30, free: 400 << 30, used: 1) == 4 << 30)
+        #expect(SoundStore.room(4 << 30, free: 8 << 30, used: 0) == 1 << 30 && SoundStore.room(4 << 30, free: 400 << 30, used: 1) == 4 << 30)
     }
 }
 
