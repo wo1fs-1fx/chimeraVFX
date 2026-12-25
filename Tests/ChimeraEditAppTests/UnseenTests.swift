@@ -75,4 +75,27 @@ struct UnseenTests {
         m.player.seek(9)
         #expect(await ModelBench.until { m.player.screen.takeStills().shown > 0 })
     }
+
+    /// An agent has opened another project, or gone on to another composition, while nobody looked. Its first picture takes a moment: meanwhile the one from before isn't shown.
+    @Test func thePictureFromBefore() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 30)] }, s = m.player.screen
+        #expect(await ModelBench.until { s.takeStills().shown > 0 })
+        let first = try #require(s.picture)
+        // The same one at another time: that one stays until the next is there.
+        m.seen = false
+        m.player.seek(3)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(s.picture === first)
+        m.seen = true
+        #expect(s.picture != nil)
+        #expect(await ModelBench.until { s.takeStills().shown > 0 })
+        let second = try #require(s.picture)
+        m.seen = false
+        m.open(try ModelBench.saved("Other") { $0.mainComp.clips = [.plain("b", 0, 30)] })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(s.picture === second)
+        m.seen = true
+        #expect(s.picture !== second)
+        #expect(await ModelBench.until { s.picture != nil && s.takeStills().shown > 0 })
+    }
 }

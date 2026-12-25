@@ -132,7 +132,15 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         let on = window.occlusionState.contains(.visible) || window.pretends
         model.seen = on
         // (Ready before the first project is opened, and not at all in an app that only works for agents.)
-        if on, editor == nil { DispatchQueue.main.async { [weak self] in self?.makeEditor() } }
+        if on, editor == nil {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.editor == nil else { return }
+                self.makeEditor()
+                // (So that a project that opens in the same moment finds the timeline as wide as it is.)
+                self.window.layoutIfNeeded()
+                self.lookOver()
+            }
+        }
     }
     func windowDidChangeScreen(_ n: Notification) {
         if let d = window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID { model.player.screen.moved(to: d) }

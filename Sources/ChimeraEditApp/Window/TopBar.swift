@@ -220,7 +220,7 @@ private struct AgentPill: View {
         let a = model.agents, open = model.panels.over == .agents
         Button { model.panels.toggle(.agents) } label: {
             HStack(spacing: 5) {
-                AgentNode(state: a.lamp, pitch: 4.4, last: a.last)
+                AgentNode(state: a.lamp, pitch: 4.4, last: model.seen ? a.last : nil)
                 Text("Agents").font(Theme.font(12, 560).ui).foregroundStyle((over || open ? Theme.text : Theme.text2).ui)
             }
             .padding(.leading, 6).padding(.trailing, 11).frame(height: 24)

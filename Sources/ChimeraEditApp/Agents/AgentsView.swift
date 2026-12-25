@@ -43,7 +43,7 @@ struct AgentHeader: View {
         let a = model.agents
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 11) {
-                AgentNode(state: a.lamp, pitch: 7, last: a.last).padding(.leading, -3)
+                AgentNode(state: a.lamp, pitch: 7, last: model.seen ? a.last : nil).padding(.leading, -3)
                 VStack(alignment: .leading, spacing: 2.5) {
                     Text(title).font(Theme.font(13.5, 650).ui).foregroundStyle(Theme.text.ui)
                     Text(line).font(Theme.font(11.5, 450).ui).foregroundStyle(Theme.text2.ui).textSelection(.enabled)

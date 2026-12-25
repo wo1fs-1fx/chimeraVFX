@@ -38,7 +38,7 @@ final class Screen: @unchecked Sendable {
     }
 
     /// `failed`: it couldn't be drawn, and what is in it is an older frame. `turn`: which draw it was, to use the oldest next.
-    private final class Slot { var texture: MTLTexture?; var frame = Int.min; var revision = -1; var ready = false, failed = false; var time = 0.0, turn = 0 }
+    private final class Slot { var texture: MTLTexture?; var frame = Int.min; var revision = -1; var ready = false, failed = false; var time = 0.0, turn = 0, project = "", comp = "" }
 
     let layer = CAMetalLayer()
     let engine: RenderEngine
@@ -147,31 +147,42 @@ final class Screen: @unchecked Sendable {
     func setVisible(_ v: Bool) {
         lock.lock()
         visible = v
-        let s = shown, start = v && wanted != nil && plan == nil && !busy
+        if v { looks += 1 }
+        let start = v && wanted != nil && plan == nil && !busy
+        // (Agents have opened another project meanwhile: for a moment nothing shows, and not the one from before.)
+        let other = v && (wanted.map { !shows($0, shown) } ?? false)
+        if other { shown = nil }
         if start { busy = true }
+        let s = shown
         lock.unlock()
         if v { MediaPool.sparing = false }
         if start { work.async { self.drain() } }
-        if v { present(s); wake() } else { restLater() }
+        if v { present(s, blank: other); wake() } else { restLater() }
+    }
+
+    /// Whether this is a picture of what is wished for, of an earlier moment at most: the same composition, in the shape that it has now. (Lock held.)
+    private func shows(_ w: Shot, _ s: Slot?) -> Bool {
+        guard let s, let t = s.texture, let c = w.project.comp(w.comp), s.project == w.project.id, s.comp == w.comp else { return false }
+        return abs(t.width * c.height - t.height * c.width) <= max(c.width, c.height)
     }
 
     /// How many seconds nobody has seen the window before what can be made again is let go. Who only looks at something else for a moment finds everything as it was.
     static let restsAfter = 10.0
 
-    private var willRest = false
+    /// How often the window came into sight.
+    private var looks = 0
 
     private func restLater() {
         lock.lock(); defer { lock.unlock() }
-        guard !visible, !willRest else { return }
-        willRest = true
-        work.asyncAfter(deadline: .now() + Screen.restsAfter) { [weak self] in self?.rest() }
+        guard !visible else { return }
+        let mine = looks
+        work.asyncAfter(deadline: .now() + Screen.restsAfter) { [weak self] in self?.rest(mine) }
     }
 
     /// That time is over. The picture that shows stays, and is there at once when the window is.
-    private func rest() {
+    private func rest(_ mine: Int) {
         lock.lock()
-        willRest = false
-        let hidden = !visible, idle = plan == nil && !busy
+        let hidden = !visible && mine == looks, idle = plan == nil && !busy
         if hidden, idle { for s in slots where s !== shown { s.texture = nil; s.ready = false; s.frame = .min } }
         lock.unlock()
         guard hidden else { return }
@@ -183,6 +194,26 @@ final class Screen: @unchecked Sendable {
         // (Somebody may have come back this very moment.)
         lock.lock(); let isBack = visible; lock.unlock()
         if isBack { MediaPool.sparing = false }
+    }
+
+    /// The same picture has shown for so many seconds: then the finished pictures of all other clips are let go, up to 1.5 GB. The decoded ones they were made
+    /// from are gone by that time.
+    static let calmsAfter = 120.0
+    private var drew = 0.0, willCalm = false
+
+    /// (With the lock held.)
+    private func calmLater() {
+        guard !willCalm else { return }
+        willCalm = true
+        work.asyncAfter(deadline: .now() + Screen.calmsAfter) { [weak self] in
+            guard let self else { return }
+            lock.lock()
+            willCalm = false
+            let isStill = plan == nil && !busy && CACurrentMediaTime() - drew > Screen.calmsAfter - 1
+            if !isStill { calmLater() }
+            lock.unlock()
+            if isStill { engine.calm() }
+        }
     }
 
     /// How many pictures of the viewer's size it keeps.
@@ -215,7 +246,7 @@ final class Screen: @unchecked Sendable {
     private func drain() {
         while true {
             lock.lock()
-            guard let s = wanted, plan == nil, visible else { busy = false; lock.unlock(); return }
+            guard let s = wanted, plan == nil, visible else { busy = false; drew = CACurrentMediaTime(); calmLater(); lock.unlock(); return }
             wanted = nil
             unfinished = nil
             let slot = slots.first { $0 !== shown }!
@@ -249,6 +280,7 @@ final class Screen: @unchecked Sendable {
             slot.texture = engine.gpu.device.makeTexture(descriptor: d)
         }
         slot.time = s.time
+        slot.project = s.project.id; slot.comp = s.comp
         slot.failed = false
         do {
             let out = try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, hurry: true, into: slot.texture, transparent: checker)
@@ -257,13 +289,14 @@ final class Screen: @unchecked Sendable {
         } catch { slot.failed = true; return ([s.comp: "\(error)"], [:]) }
     }
 
-    private func present(_ slot: Slot?, again: Bool = true) {
+    /// - Parameter blank: nothing instead, when there is no picture.
+    private func present(_ slot: Slot?, again: Bool = true, blank: Bool = false) {
         glass.lock(); defer { glass.unlock() }
         lock.lock()
         let r = frame, size = layer.drawableSize, on = visible, tex = slot?.texture
         var blocky = pixelated, squares: Float = seeThrough ? Float(8 * layer.contentsScale) : 0
         lock.unlock()
-        guard on, let tex, r.width > 0, size.width >= 1, let d = layer.nextDrawable(), let b = queue.commands() else { return }
+        guard on, tex != nil || blank, r.width > 0, size.width >= 1, let d = layer.nextDrawable(), let b = queue.commands() else { return }
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = d.texture
         p.colorAttachments[0].loadAction = .clear
@@ -275,8 +308,10 @@ final class Screen: @unchecked Sendable {
         e.setVertexBytes(&q, length: 16, index: 0)
         e.setFragmentBytes(&blocky, length: 1, index: 0)
         e.setFragmentBytes(&squares, length: 4, index: 1)
-        e.setFragmentTexture(tex, index: 0)
-        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        if let tex {
+            e.setFragmentTexture(tex, index: 0)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
         e.endEncoding()
         b.present(d)
         // Lost on the way to the display. Nothing else may come for a long time when it stands still.

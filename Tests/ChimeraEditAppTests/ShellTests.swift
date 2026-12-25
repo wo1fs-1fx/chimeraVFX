@@ -412,16 +412,27 @@ struct ShellTests {
         #expect(head.state == .older && m.toast == nil)
         // Projects that came later than the new app are more important, and no other message is taken away.
         Saved.set("headOffered", nil)
+        let others = chimera.appendingPathComponent("Projects", isDirectory: true)
+        func late(_ n: String) throws { try FileManager.default.createDirectory(at: others, withIntermediateDirectories: true); try Data("{}".utf8).write(to: others.appendingPathComponent(n)) }
+        try late("late.json")
         m.say("Something else")
-        m.tellWhatIsLeft(head, projects: chimera, after: 0)
+        m.tellWhatIsLeft(head, projects: others, after: 0)
         try await Task.sleep(for: .milliseconds(50))
         #expect(m.toast?.text == "Something else")
         m.endToast()
-        m.tellWhatIsLeft(head, projects: chimera, after: 0)
+        m.tellWhatIsLeft(head, projects: others, after: 0)
         #expect(await ModelBench.until { m.toast?.text.contains("more projects in the folder “chimeraVFX”") == true && m.toast?.buttons.first?.title == "Show in Finder" })
         m.endToast()
-        m.tellWhatIsLeft(head, projects: chimera, after: 0)
+        m.tellWhatIsLeft(head, projects: others, after: 0)
         #expect(await ModelBench.until { m.toast?.buttons.first?.title == "Update" })
+        m.endToast()
+        // Whoever left them there has read it. When there are others it is news.
+        m.tellWhatIsLeft(head, projects: others, after: 0)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.toast == nil)
+        try late("later.json")
+        m.tellWhatIsLeft(head, projects: others, after: 0)
+        #expect(await ModelBench.until { m.toast?.text.contains("more projects") == true })
     }
 
     @Test func exportsOfAgentsShowInTheApp() async throws {

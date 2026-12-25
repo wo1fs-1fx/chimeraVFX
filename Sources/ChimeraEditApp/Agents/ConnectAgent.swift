@@ -122,19 +122,18 @@ private struct AddToChimera: View {
 }
 
 extension AppModel {
-    private static var toldOfOthers = false
-
     /// What an update of the app can't do by itself, as soon as somebody is there to read it and no other message is.
     ///
     /// Chimera runs a copy of the Head that stays as it is, and one from before version 0.2 looks for chimeraVFX: once for each version of the app.
-    /// Projects by the old name that came later than the new app are not touched: once whenever it is opened.
+    /// Projects by the old name that came later than the new app are not touched: once, and again when there are others.
     func tellWhatIsLeft(_ head: ChimeraHead = ChimeraHead(), projects: URL? = Places.leftBehind, after wait: Double = 2) {
-        let others = AppModel.toldOfOthers ? nil : projects
+        let names = projects.map { Places.names(in: $0).filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.sorted() } ?? []
+        let others = names == Saved.list("leftBehind") ? nil : projects
         guard seen, others != nil || Saved.text("headOffered", "") != About.version else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, self.seen, self.toast == nil else { return }
             if let others {
-                AppModel.toldOfOthers = true
+                Saved.set("leftBehind", names)
                 return self.say("There are more projects in the folder “\(OldName.app)”. To use them, drag them onto the start screen.", [.init(title: "Show in Finder") { Finder.show([others]) }])
             }
             guard Saved.text("headOffered", "") != About.version else { return }

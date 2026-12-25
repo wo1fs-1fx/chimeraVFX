@@ -134,7 +134,7 @@ private struct AgentStrip: View {
         let a = model.agents
         Button { model.panels.toggle(.agents) } label: {
             HStack(spacing: 10) {
-                AgentNode(state: a.lamp, pitch: 5, last: a.last)
+                AgentNode(state: a.lamp, pitch: 5, last: model.seen ? a.last : nil)
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(a.port != nil ? "AI agents can join in" : (a.failure != nil ? "AI agents can’t connect" : "AI agents are off")).font(Theme.font(12, 580).ui).foregroundStyle(Theme.text.ui)
                     Text(a.port != nil ? "Claude Code, scripts and local models" : (a.failure != nil ? "Something is in the way" : "No program can edit with you")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)

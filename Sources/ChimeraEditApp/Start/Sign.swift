@@ -218,7 +218,7 @@ struct SignBoard: NSViewRepresentable {
         override func layout() {
             super.layout()
             let k = window?.backingScaleFactor ?? 2
-            guard seen, bounds.width > 40, bounds.height > 40, drawn.size != bounds.size || drawn.scale != k else { return }
+            guard seen, !isHiddenOrHasHiddenAncestor, bounds.width > 40, bounds.height > 40, drawn.size != bounds.size || drawn.scale != k else { return }
             // While the window is being resized the old pictures move along; new ones are drawn when it is done.
             if inLiveResize, drawn.scale == k {
                 let from = SignBoard.fit(drawn.size).mark, to = SignBoard.fit(bounds.size).mark
@@ -247,6 +247,7 @@ struct SignBoard: NSViewRepresentable {
         }
         override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true }
         override func viewDidEndLiveResize() { super.viewDidEndLiveResize(); needsLayout = true }
+        override func viewDidUnhide() { super.viewDidUnhide(); needsLayout = true }
 
         /// Where a picture lies in a board of this size: nothing is lit below the sign, and the lamps are only the sign and its glow.
         private func home(_ l: CALayer, _ size: CGSize) -> CGRect {

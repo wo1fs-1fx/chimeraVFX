@@ -103,6 +103,8 @@ final class LivePreview {
     // MARK: On the card
 
     private func tick() {
+        // (A window that is hidden under the pointer doesn't always hear that it left.)
+        guard state.model.seen else { return leave() }
         // While something plays the viewer gets the machine.
         guard !player.playing else { began = CACurrentMediaTime(); face?.move(nil); return }
         draw()
