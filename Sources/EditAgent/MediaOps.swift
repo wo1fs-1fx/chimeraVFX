@@ -259,7 +259,7 @@ enum Media {
             if !more.isEmpty { call.warn("\(Read.list(more.map { "“\($0)”" })) \(more.count == 1 ? "belongs" : "belong") beside “\(call.op.args.first { [.media, .files].contains($0.kind) }?.name ?? "media")” and not into it, so only the file was taken from there.") }
             return all(v)
         }
-        return all(j)
+        return all(j).map(f.meant)
     }
 
     /// What an argument names: media of the project, or files that aren't in it yet (looked at, but not added).

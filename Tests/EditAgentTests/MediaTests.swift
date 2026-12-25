@@ -52,6 +52,25 @@ import Testing
         empty.no(["op": "look_at_media"], "no media yet")
     }
 
+    /// On the command line a word can also be a folder where one works, and many have a “Music” there. What the project has under that name comes first.
+    @Test func aWordIsNotAFolder() throws {
+        let b = try Bench.full(), here = FileManager.default.temporaryDirectory.appendingPathComponent("chimeraedit-words-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: here) }
+        for n in ["Music", "m3", "beach", "holiday"] { try FileManager.default.createDirectory(at: here.appendingPathComponent(n), withIntermediateDirectories: true) }
+        try FileManager.default.copyItem(at: Material.sunset, to: here.appendingPathComponent("holiday/lake.jpg"))
+        try FileManager.default.copyItem(at: Material.sunset, to: here.appendingPathComponent("street.jpg"))
+        func sent(_ word: String) -> JSON { .object(Reference.absolute(["op": "look_at_media", "media": .string(word)], from: here.path)) }
+        for (word, name) in [("music", "song.mp3"), ("m3", "street.mov"), ("beach", "beach.mov"), ("m1, m3", "beach.mov"), ("holiday", "lake"), ("street.jpg", "“street”")] {
+            #expect(b.ok(sent(word)).message.contains(name), "\(word)")
+        }
+        // Written as a path it is the folder.
+        for word in ["./Music", "Music/", here.appendingPathComponent("Music").path] { b.no(sent(word), "There is nothing in", "Music") }
+        // In a batch, too, and for files that come in with it.
+        let empty = try Bench.trip()
+        let r = empty.ok(.object(Reference.absolute(["op": "batch", "ops": [["op": "import_media", "files": .string(Material.song.path)], ["op": "add_clip", "media": "music"]]], from: here.path)))
+        #expect(r.message.contains("“song”"), "\(r.message)")
+    }
+
     // MARK: Sound
 
     @Test func musicAndSpeechAreToldApart() throws {

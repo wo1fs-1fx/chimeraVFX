@@ -660,6 +660,12 @@ final class Finder {
         return out
     }
 
+    /// “/where/one/works/./music” comes from the command line, when that folder has something called “music” in it. What the project has under that name comes first.
+    func meant(_ w: String) -> String {
+        guard let r = w.range(of: "/./", options: .backwards), case let s = String(w[r.upperBound...]), !s.isEmpty, !s.contains("/"), !item(s).isEmpty else { return w }
+        return s
+    }
+
     func item(_ name: String) -> [MediaItem] {
         let w = name.hasPrefix("asset:") ? String(name.dropFirst(6)) : name, all = project.media, k = Easing.key(w)
         func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }

@@ -50,7 +50,12 @@ public enum Reference {
             guard let a = op.arg(k) ?? op.meant(k, given: [:]) else { continue }
             switch a.kind {
             case .file: out[k] = each(v) { whole($0, always: true) }
-            case .files, .media: out[k] = each(v) { whole($0, always: false) }
+            case .files: out[k] = each(v) { whole($0, always: false) }
+            // Where there is a folder “Music”, “music” can still mean the songs of the project: by the “/./” one sees that it was only a word (see `Finder.meant`).
+            case .media: out[k] = each(v) { s in
+                let w = whole(s, always: false)
+                return w == s || s.contains("/") || s.hasPrefix("~") || MediaProbe.kind(ending: (s as NSString).pathExtension) != nil ? w : "\(folder)/./\(s)"
+            }
             case .value where op.name == "add_captions": out[k] = v.text.map { .string(whole($0, always: false)) } ?? v
             case .list where op.name == "batch": out[k] = .array((v.array ?? []).map { x in x.object.map { .object(absolute($0, from: folder)) } ?? x })
             default: break
