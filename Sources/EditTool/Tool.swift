@@ -19,8 +19,9 @@ public enum Tool {
         return !first.hasPrefix("-") || first.hasPrefix("--")
     }
 
-    /// macOS keeps what a program has freed at hand for it, some 80 MB after pictures were looked at, unless the program is started with this. For a server,
-    /// which waits most of the time, that is more than all the rest. So it starts itself once more: the same process, a few milliseconds later.
+    /// macOS keeps what a program has freed at hand for it, some 80 MB after pictures were looked at, unless the program is started with this, as it does with
+    /// services of its own. For a server, which waits most of the time, that is more than all the rest. So it starts itself once more: the same process, a few
+    /// milliseconds later.
     private static func thrifty() {
         let word = "MallocSpaceEfficient"
         // (It is read when a program starts. Those that this one starts, to convert a video for example, are to work as usual.)

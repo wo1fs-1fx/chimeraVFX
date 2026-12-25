@@ -47,7 +47,7 @@ Final Cut's timeline with After Effects' animation inside it.
 - **Built for agents.** Nearly everything a person can do to a video, an agent can do through MCP, the `chimeraedit` command or a local web API.
   With the app open you watch it happen, and one undo takes a whole change back. With it closed, agents edit the project files directly.
 
-It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 54 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
+It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 30 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
 and opens in a window when you ask for it.) Nothing leaves your Mac.
 
 ## Build it
@@ -118,6 +118,10 @@ They all run the same commands as the app. **[AGENTS.md](AGENTS.md)** has them a
 `chimeraedit serve` runs). It only listens on this Mac, needs a token only you can read, and refuses requests from web pages. The token, and the port
 in case that one was taken, are in `~/Library/Application Support/chimeraEDIT/agent.json`.
 
+**Quiet in the background.** A server that waits takes about 5 MB of memory and no processor time. When it has looked at pictures or exported a video,
+it gives the memory back within seconds. The app draws nothing while nobody can see its window, and stays awake only as long as somebody works with
+it. For many edits in a row one open server (`mcp` or `serve`) is about ten times cheaper than single commands.
+
 How tool calls of small local models are understood here, and a harness that tests them with a model of yours: [docs/TOOL-CALLS.md](docs/TOOL-CALLS.md).
 
 ### In Chimera
@@ -168,6 +172,7 @@ Chimera asks you before it does.
 
 - Until version 0.2 this app was called chimeraVFX. Projects, settings and looks from then come along by themselves when chimeraEDIT is first
   used, and a link stays in the old folder's place. The `chimeravfx` command and settings named `CHIMERAVFX_…` go on working where they were in use.
+  Videos that agents have exported stay where they are, in `Movies/chimeraVFX`. New ones go to `Movies/chimeraEDIT`.
 - Captions from speech use the Mac's own speech recognition. macOS asks for your permission the first time.
 - What sticks to something in a video holds best to things with clear edges. When it loses one (it turned round, left the picture or was covered
   for long), the app says where, and you can go on from there.
