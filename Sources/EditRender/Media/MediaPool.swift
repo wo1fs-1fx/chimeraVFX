@@ -96,9 +96,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         return nil
     }
 
+    /// (What is played or exported has been here a moment ago, and with somebody watching there is room for it.)
+    public var expecting: Expecting { use == .stills ? .single : MediaPool.sparing ? .film : .nothing }
+
     public func expect(_ item: MediaItem, project: ID, from: Double, to: Double, viewer: ID) {
-        // (What is played or exported has been here a moment ago, and with somebody watching there is room for it.)
-        guard use == .stills || MediaPool.sparing, item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return }
+        guard expecting != .nothing, item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return }
         f.expect(from: from, to: to, viewer: named(viewer), single: use == .stills)
     }
 
@@ -160,13 +162,19 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     ///   - rest: how it goes on after that, when it is known.
     ///   - scale: how large it is drawn.
     ///   - outside: how far before and after a moment effects need it that work on all of it.
-    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, rest: Rest? = nil, scale: Double = 1, outside: Evaluator.Reach = .init(), depth: Int = 0) {
+    ///   - path: the clips it is played by, as in `FrameContext.path`.
+    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, rest: Rest? = nil, scale: Double = 1, outside: Evaluator.Reach = .init(), path: String = "", depth: Int = 0) {
         guard depth < 6 else { return }
         let back = to < from, first = min(from, to), last = max(from, to)
         // Transitions show a clip before it starts and after it ends. Finding those of a whole film takes long, so only the ones close by.
         let longest = comp.clips.reduce(0) { max($0, $1.transitionIn?.duration ?? 0, $1.transitionOut?.duration ?? 0) }
         var near = comp
         near.clips = comp.clips.filter { $0.start < last + longest && $0.end > first - longest }
+        // To know how long a clip will show it takes the one it leads to as well, however far away that is.
+        if rest != nil, longest > 0 {
+            let edge = back ? first - longest : last + longest, ends = near.clips.filter { back ? $0.start < edge : $0.end > edge }.map { (lane: $0.lane, at: back ? $0.start : $0.end) }
+            if !ends.isEmpty { near.clips += comp.clips.filter { c in (back ? c.end <= edge : c.start >= edge) && ends.contains { $0.lane == c.lane && abs($0.at - (back ? c.end : c.start)) < comp.frame * 0.51 } } }
+        }
         var starts: [ID: Double] = [:], ends: [ID: Double] = [:]
         for w in Timeline.transitions(near) {
             if let id = w.to { starts[id] = min(starts[id] ?? w.start, w.start) }
@@ -174,6 +182,10 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         }
         let mattes = Set(comp.clips.compactMap { $0.matte?.clip }), solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
         let e = Evaluator(project: project, comp: comp)
+        // How many of its frames it goes on by with each of the video.
+        let step = rest.map { max(1, Int(min(120, comp.rate.value / $0.rate).rounded(.up))) } ?? 1
+        /// What effects need of a clip besides what it shows. (With somebody watching there is room for it anyway.)
+        func reach(_ clip: Clip, _ enters: Double, _ shows: ClosedRange<Double>) -> Evaluator.Reach { MediaPool.sparing ? e.reach(of: clip, step: step, from: enters, shows: shows, outside: outside) : .init() }
         /// Pixels for a picture of this size, along its long side. Enough for the largest the clip gets.
         func size(_ w: Int, _ h: Int, _ clip: Clip) -> Double {
             let s = Geometry.fitted(Double(w), Double(h), clip.fit, in: comp.size)
@@ -192,7 +204,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
             switch clip.kind {
             case .video, .image:
                 guard isComing, let item = project.item(clip.media) else { continue }
-                let viewer = named("\(comp.id).\(clip.id)")
+                let viewer = named("\(path)\(comp.id).\(clip.id)")
                 guard isDue(viewer) else { continue }
                 if clip.kind == .image {
                     let longSide = Int(min(8192, size(item.width, item.height, clip)).rounded(.up))
@@ -201,8 +213,8 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                     }
                 } else {
                     let isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
-                    // (With somebody watching there is room for it anyway.) What effects look ahead to is needed first.
-                    let near = MediaPool.sparing ? e.reach(of: clip, from: enters, shows: start - clip.start...end - clip.start, outside: outside) : .init(), ahead = isBackward ? near.most.lowerBound : near.most.upperBound
+                    // What effects look ahead to is needed first.
+                    let near = reach(clip, enters, start - clip.start...end - clip.start), ahead = isBackward ? near.most.lowerBound : near.most.upperBound
                     let time = e.pictureTime(clip, at: enters), recall = near.most.upperBound - near.most.lowerBound, first = near.first == 0...0 ? nil : (from: time + near.first.lowerBound, to: time + near.first.upperBound)
                     let until = final.map { (time: e.pictureTime(clip, at: $0) + ahead, frames: abs($0 - enters) * (rest?.rate ?? 0)) }
                     DispatchQueue.global(qos: .userInitiated).async {
@@ -216,7 +228,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                 var within: Rest?
                 if let rest, let final, case let frames = abs(final - enters) * rest.rate + 1, case let end = e.sourceTime(clip, at: back ? final : final + 1 / rest.rate), end != begin { within = Rest(end: end, rate: frames / abs(end - begin)) }
                 prepare(project, inner, from: begin, to: e.sourceTime(clip, at: leaves), isNew: isComing, rest: within, scale: large,
-                        outside: MediaPool.sparing ? e.reach(of: clip, from: enters, shows: start - clip.start...end - clip.start, outside: outside) : .init(), depth: depth + 1)
+                        outside: reach(clip, enters, start - clip.start...end - clip.start), path: "\(path)\(clip.id)>", depth: depth + 1)
             default: break
             }
         }

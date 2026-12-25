@@ -153,13 +153,16 @@ public enum EffectMemory: Sendable {
     public static let longest = 120
 
     /// How many seconds ago the oldest picture is that it asks for. Never less than 0: right where the next one is taken, rounding can put that a hair ahead of now.
-    public func past(_ v: ParamValues, fps: Double, time: Double) -> Double {
+    /// - Parameters:
+    ///   - time: where its own clock is, which begins with the clip or with what that was cut from.
+    ///   - own: for one that builds on its own last result: how many frames of the past it still needs of those it would need without that.
+    public func past(_ v: ParamValues, fps: Double, time: Double, own: (Int) -> Int = { $0 }) -> Double {
         switch self {
         case .none: 0
         case .held(let rate): rate(v) > 0 ? max(0, -EffectMemory.hold(rate(v), time)) : 0
         case .previousFrame: 1 / fps
         case .frames(let f): max(0, -(f(v, fps, time).min() ?? 0))
-        case .feedback(let warmup): Double(max(1, min(EffectMemory.longest, warmup(v))) + 1) / fps
+        case .feedback(let warmup): Double(max(0, own(min(max(1, min(EffectMemory.longest, warmup(v))), max(0, (time * fps).whole)) + 1))) / fps
         }
     }
 

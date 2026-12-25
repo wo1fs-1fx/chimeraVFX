@@ -17,6 +17,8 @@ struct FrameTable: Sendable {
     private(set) var stamps: [Int64] = []
     /// The picture it shows, or -1 when it is never shown.
     private(set) var pictures: [Int32] = []
+    /// All pictures it shows, in order, where that is more than one: an edit list can play a stretch several times.
+    private(set) var again: [Int: [Int]] = [:]
     /// No other picture is made from it, so it can be left out on the way to a later one.
     private(set) var spare: [Bool] = []
     /// It holds no data: the picture before stays on screen.
@@ -56,6 +58,11 @@ struct FrameTable: Sendable {
         var lo = 0, hi = times.count
         while lo < hi { let m = (lo + hi) / 2; if times[m] <= t { lo = m + 1 } else { hi = m } }
         return max(0, lo - 1)
+    }
+    /// The picture that a sample shows, or -1. Of several it is the first from a place in the film on (going backwards: the last up to there), or else the one closest to that.
+    func picture(of sample: Int, from place: Int, backward: Bool = false) -> Int {
+        guard !again.isEmpty, let all = again[sample] else { return Int(pictures[sample]) }
+        return backward ? all.last { $0 <= place } ?? all[0] : all.first { $0 >= place } ?? all[all.count - 1]
     }
     /// The picture that appears closest to a time.
     func nearest(_ time: Double) -> Int { let i = picture(at: time); return i + 1 < count && times[i + 1] - time < time - times[i] ? i + 1 : i }
@@ -147,7 +154,8 @@ struct FrameTable: Sendable {
             while i < order.count, time(i) < e.source + e.length - tiny {
                 times.append(e.start + max(0, time(i) - e.source) / e.speed)
                 samples.append(Int32(order[i]))
-                if pictures[order[i]] < 0 { pictures[order[i]] = Int32(times.count - 1) }
+                let p = times.count - 1, s = order[i]
+                if pictures[s] < 0 { pictures[s] = Int32(p) } else { again[s, default: [Int(pictures[s])]].append(p) }
                 i += 1
             }
             end = max(end, e.start + e.length / e.speed)

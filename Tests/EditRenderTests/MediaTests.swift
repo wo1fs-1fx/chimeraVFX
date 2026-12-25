@@ -529,14 +529,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
 
     /// An export knows beforehand how many pictures effects need at a time, back and ahead: all along, only now and then, or more and more. There is room for just
     /// these then, and none is decoded twice. (`short`: in a film with a key frame every second the decoder went to and fro between two of them at the beginning of a clip.
-    /// `uneven`: a recording with many more pictures than usual in the half second before the clip.)
-    @Test(arguments: ["filmStrip", "tapeRewind", "tapePause", "signalLoss", "a group", "an adjustment", "filmStrip short", "tapeRewind short", "filmStrip uneven"]) func roomForWhatEffectsNeed(_ way: String) async throws {
+    /// `uneven`: a recording with many more pictures than usual in the half second before the clip. Trails build on their own last result and need none of them, except for the
+    /// second part of a clip that was cut in two: that goes on from what was before.)
+    @Test(arguments: ["filmStrip", "tapeRewind", "tapePause", "signalLoss", "a group", "an adjustment", "filmStrip short", "tapeRewind short", "filmStrip uneven", "trails", "trails cut", "trails short"]) func roomForWhatEffectsNeed(_ way: String) async throws {
         let store = FrameStore.shared, usual = store.most, isShort = way.hasSuffix(" short"), isUneven = way.hasSuffix(" uneven"), n = isUneven ? 155 : 110
         let m = try await stage.film("large.mov", .hevc, times: isUneven ? beat(30) + beat(60, 120, from: 1) + beat(65, from: 1.5) : beat(n), group: isShort ? 30 : n,
                                      more: [AVVideoWidthKey: isUneven ? 1920 : 3840, AVVideoHeightKey: isUneven ? 1080 : 2160], compression: [AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 20_000_000])
         var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30)
         p.media = [m]
-        let fx = Effect(id: "e", type: isShort ? String(way.dropLast(6)) : way.contains(" ") ? "filmStrip" : way) // (“uneven” too.)
+        var fx = Effect(id: "e", type: way.hasPrefix("a ") || way.hasPrefix("an ") ? "filmStrip" : String(way.split(separator: " ")[0]))
+        if way.hasSuffix(" cut") { fx.ahead = 1 }
         var c = Clip(id: "c", kind: .video, name: "c", lane: 0, duration: 1.6)
         c.media = m.id
         c.sourceIn = 1.5
@@ -556,7 +558,8 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         defer { MediaPool.sparing = false; store.lock.withLock { store.most = usual } }
         store.lock.withLock { store.most = 1200 << 20 }
         let all = try cost(p, sparing: false), few = try cost(p, sparing: true)
-        #expect(few.count <= all.count + 6, "\(way): \(few.count) instead of \(all.count)")
+        // (What was before a cut it may go through once more, from the key frame on: keeping it all the time would take more than that costs.)
+        #expect(few.count <= all.count + (way == "trails cut" ? 56 : 6), "\(way): \(few.count) instead of \(all.count)")
         #expect(all.room == 1200 << 20 && few.room < 900 << 20, "\(way): \(few.room >> 20) MB")
     }
 
@@ -623,6 +626,14 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         // One that holds the picture asks for nothing at first, and for more and more.
         let pause = try reach([clip("a", .video, "tapePause")])
         #expect(isNear(pause.first, 0, 0) && pause.most.lowerBound < -1)
+        // One that builds on its own last result needs the frame before it to begin with, and those that are left out when it is drawn at eight times the speed.
+        let trails = try reach([clip("a", .video, "trails")])
+        #expect(isNear(trails.first, -1.0 / 30, 0) && isNear(trails.most, -1.0 / 30, 0))
+        let e = Evaluator(project: p, comp: try #require(p.comp("main"))), t = p.comps[0].clips[0]
+        #expect(isNear(e.reach(of: t, step: 8).most, -8.0 / 30, 0))
+        // Alone, or without that result, it needs what was before: from the beginning of the clip on, or of what that was cut from.
+        #expect(abs(e.past(of: t, at: 0) - 1.0 / 30) < 1e-6 && abs(e.past(of: t, at: 0.5) - 16.0 / 30) < 1e-6 && e.past(of: t, at: 3) > 0.6 && e.past(of: t, at: 3) == e.past(of: t, at: 3.5))
+        #expect(e.past(of: t, at: 3) { fx, def, all in fx.id == "ae" && def.id == "trails" && all > 20 ? 2 : 100 } == 2.0 / 30)
         // An adjustment above sees nothing of what was before the clip, and a part of it soon after its beginning. With both of them it is as much as both need.
         let over = clip("b", .adjustment, "filmStrip", lane: 1)
         let above = try reach([clip("a"), over]), later = try reach([clip("a"), over], from: 0.2), both = try reach([clip("a", .video, "tapeRewind"), over], from: 2)
@@ -709,6 +720,45 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         // (Backwards takes more: two seconds.)
         #expect(all.room == 1200 << 20 && (few.room < 700 << 20 || way.contains("-")), "\(way): \(few.room >> 20) MB")
         if isRow { #expect(few.count < 80 && few.room == 256 << 20) }
+    }
+
+    /// What an export knows beforehand has to be true. A clip shows longer when a transition leads to the next one, which is still far away when a long clip comes on screen, and a
+    /// group can be in use twice at once, at different places. (A picture that was taken for one that nobody needs any more was decoded anew from the beginning of the film.)
+    @Test(arguments: ["a transition", "a transition backwards", "a group twice", "a group in a group twice"]) func whatIsKnownBeforehand(_ way: String) async throws {
+        let store = FrameStore.shared, usual = store.most, n = 110
+        let m = try await stage.film("large.mov", .hevc, times: beat(n), group: n, more: [AVVideoWidthKey: 3840, AVVideoHeightKey: 2160], compression: [AVVideoAverageBitRateKey: 20_000_000])
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30)
+        p.media = [m]
+        func clip(_ id: ID, _ start: Double, _ long: Double, from: Double, comp: ID? = nil, lane: Int = 0) -> Clip {
+            var c = Clip(id: id, kind: comp == nil ? .video : .comp, name: id, lane: lane, start: start, duration: long)
+            if let comp { c.comp = comp } else { c.media = m.id }
+            c.sourceIn = from
+            return c
+        }
+        func inner(_ id: ID, _ clips: [Clip]) { p.comps.append(Comp(id: id, name: id, width: 320, height: 180, fps: 30)); p.edit(id) { $0.clips = clips } }
+        var fade = Transition(type: "crossfade")
+        fade.duration = 0.6
+        if way.hasPrefix("a transition") {
+            let isBack = way.hasSuffix("backwards")
+            var a = clip("a", 0, isBack ? 1.2 : 2.4, from: isBack ? 0 : 0.8), b = clip("b", a.duration, isBack ? 2.4 : 1.2, from: isBack ? 1 : 0)
+            if isBack { b.transitionIn = fade } else { a.transitionOut = fade }
+            if isBack {
+                inner("inner", [a, b])
+                var g = clip("g", 0, 3.6, from: 0, comp: "inner")
+                g.reversed = true
+                p.edit("main") { $0.clips = [g] }
+            } else { p.edit("main") { $0.clips = [a, b] } }
+        } else {
+            inner("inner", [clip("c", 0, 3.4, from: 0.1)])
+            var name = "inner"
+            if way.contains("in a group") { inner("outer", [clip("o", 0, 3.4, from: 0, comp: "inner")]); name = "outer" }
+            p.edit("main") { $0.clips = [clip("g", 0, 1.2, from: 0, comp: name), clip("h", 0, 1.2, from: 1.6, comp: name, lane: 1)] }
+        }
+        defer { MediaPool.sparing = false; store.lock.withLock { store.most = usual } }
+        store.lock.withLock { store.most = 1200 << 20 }
+        let all = try cost(p, sparing: false), few = try cost(p, sparing: true)
+        // (Some of what the second clip shows came by on the way to the first one. It isn't kept for so long.)
+        #expect(few.count <= all.count + (way.hasPrefix("a transition") ? 40 : 6), "\(way): \(few.count) instead of \(all.count)")
     }
 
     /// Clips that show the same film at different times: the first one decodes it, and the others find what they need, although that one shows other pictures.
@@ -839,6 +889,54 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(took < 5 && !g.isHopeless)
         took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
         #expect(took < 0.1)
+    }
+
+    /// An edit list can play a stretch more than once, so that one stored picture shows at several times. An export waited for ever for the second of them, and so did somebody who only
+    /// wanted to see that one: what was decoded for it was taken for the first, which is long over.
+    @Test(arguments: [false, true]) func stretchesThatPlayTwice(_ sparing: Bool) {
+        typealias Edit = FrameTable.Edit
+        let stamps = (0..<90).map { Int64($0) }, store = FrameStore.shared
+        func film(_ edits: [Edit]) -> Footage { Footage(table: FrameTable(stamps: stamps, scale: 30, starts: [0, 30], edits: edits), colors: .ours, hasAlpha: false, seed: 1) { let d = Deaf($0, viewer: $1, isSafe: $2); d.works = { true }; return d } }
+        MediaPool.sparing = sparing
+        defer { MediaPool.sparing = false }
+        let twice = film([Edit(source: 0, length: 3, start: 0), Edit(source: 0, length: 3, start: 3)]), t = twice.table
+        #expect(t.count == 180 && t.picture(of: 20, from: 0) == 20 && t.picture(of: 20, from: 21) == 110 && t.picture(of: 20, from: 170) == 110)
+        #expect(t.picture(of: 20, from: 109, backward: true) == 20 && t.picture(of: 20, from: 110, backward: true) == 110 && t.picture(of: 20, from: 5, backward: true) == 20)
+        // One of them alone, from the second time.
+        for k in [105, 20, 179, 90] { #expect(twice.frame(at: (Double(k) + 0.5) / 30, viewer: "one", patience: 5, single: true)?.place?.number == k, "\(k)") }
+        /// All of a film, or a part, as an export goes through it.
+        func through(_ f: Footage, _ a: Int, _ b: Int, _ v: ID) -> Int {
+            let before = store.lock.withLock { store.arrivals }, by = a < b ? 1 : -1
+            f.prepare((Double(a) + 0.5) / 30, viewer: v, backward: a > b, until: sparing ? ((Double(b) + 0.5) / 30, Double(abs(b - a))) : nil)
+            for k in stride(from: a, through: b, by: by) where f.frame(at: (Double(k) + 0.5) / 30, viewer: v, patience: 5)?.place?.number != k { Issue.record("picture \(k) of \(v)"); break }
+            return store.lock.withLock { store.arrivals } - before
+        }
+        #expect(through(twice, 6, 171, "on") <= 210)
+        #expect(through(film([Edit(source: 0, length: 3, start: 0), Edit(source: 0, length: 3, start: 3)]), 171, 6, "back") <= 210)
+        // The later half first, and a short piece again and again: that is decoded once.
+        #expect(through(film([Edit(source: 1.5, length: 1.5, start: 0), Edit(source: 0, length: 1.5, start: 1.5)]), 0, 89, "swapped") <= 130)
+        let again = film((0..<30).map { Edit(source: 0.5, length: 0.2, start: 0.2 * Double($0)) })
+        #expect(through(again, 0, 179, "again") <= 40)
+        for (i, k) in [40, 43, 45, 50, 41, 90, 93, 95, 100].enumerated() {
+            again.expect(from: Double(k - 20) / 30, to: (Double(k) + 0.5) / 30, viewer: "x", single: i % 2 == 0)
+            #expect(again.frame(at: (Double(k) + 0.5) / 30, viewer: "x", patience: 5, single: i % 2 == 0)?.place?.number == k, "\(k)")
+        }
+    }
+
+    /// A clip that goes on where it was said to end: from then on it is treated like one of which nothing is known. (Each picture was decoded from the beginning of the film before.)
+    @Test func wrongForecast() {
+        // Every third picture is made from the ones around it.
+        let stamps = [Int64(0)] + (0..<99).flatMap { k in [3, 1, 2].map { Int64(3 * k + $0) } }, store = FrameStore.shared
+        MediaPool.sparing = true
+        defer { MediaPool.sparing = false }
+        for isBack in [false, true] {
+            let f = Footage(table: FrameTable(stamps: stamps, scale: 30, starts: [0]), colors: .ours, hasAlpha: false, seed: 1) { let d = Deaf($0, viewer: $1, isSafe: $2); d.works = { true }; return d }
+            let all = isBack ? Array((40...240).reversed()) : Array(40...240), before = store.lock.withLock { store.arrivals }
+            f.prepare((Double(all[0]) + 0.5) / 30, viewer: "v", backward: isBack, until: ((Double(all[50]) + 0.5) / 30, 50))
+            for k in all { #expect(f.frame(at: (Double(k) + 0.5) / 30, viewer: "v", patience: 5)?.place?.number == k) }
+            let count = store.lock.withLock { store.arrivals } - before
+            #expect(count <= 900, "\(count)")
+        }
     }
 
     /// On a Mac that is short of memory a decoder can fail at good pictures. It takes two that say so before a film counts as one that macOS can't decode.

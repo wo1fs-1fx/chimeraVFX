@@ -234,15 +234,16 @@ public final class Evaluator: @unchecked Sendable {
     }
 
     /// How many seconds before a time of the composition the effects of a clip ask for.
-    public func past(of clip: Clip, at time: Double) -> Double { -moments(of: clip, at: time).lowerBound }
+    /// - Parameter own: how many frames of the past one that builds on its own last result still needs, of those it would need without that.
+    public func past(of clip: Clip, at time: Double, own: (Effect, EffectDef, Int) -> Int = { $2 }) -> Double { -moments(of: clip, at: time, own).lowerBound }
 
     /// The oldest and the newest moment that they ask for, in seconds from that time.
-    private func moments(of clip: Clip, at time: Double) -> ClosedRange<Double> {
+    private func moments(of clip: Clip, at time: Double, _ own: (Effect, EffectDef, Int) -> Int) -> ClosedRange<Double> {
         clip.effects.reduce(0...0) { all, fx in
             guard fx.enabled, let def = EffectRegistry.shared[fx.type] else { return all }
             if case .none = def.memory { return all }
             let t = time - clip.start, v = values(fx, def, clip: clip, at: t), fps = comp.rate.value
-            return all.lowerBound - def.memory.past(v, fps: fps, time: t + fx.ahead)...all.upperBound + def.memory.future(v, fps: fps, time: t + fx.ahead)
+            return all.lowerBound - def.memory.past(v, fps: fps, time: t + fx.ahead) { own(fx, def, $0) }...all.upperBound + def.memory.future(v, fps: fps, time: t + fx.ahead)
         }
     }
 
@@ -261,18 +262,21 @@ public final class Evaluator: @unchecked Sendable {
         public init() {}
     }
 
-    /// What effects need of its source besides what a clip shows, those of adjustments above it included. (Looked up at forty moments, as it only tells how much to keep.)
+    /// What effects need of its source besides what a clip shows, those of adjustments above it included, when it is drawn frame after frame. (Looked up at forty moments,
+    /// as it only tells how much to keep.)
     /// - Parameters:
+    ///   - step: how many of its frames it goes on by each time. One that builds on its own last result needs those it leaves out.
     ///   - start: the moment of the clip that shows first.
     ///   - shows: from when to when it shows at all; longer than it is itself where there are transitions.
     ///   - outside: what those need that work on the whole composition.
-    public func reach(of clip: Clip, from start: Double = 0, shows: ClosedRange<Double>? = nil, outside: Reach = Reach()) -> Reach {
+    public func reach(of clip: Clip, step: Int = 1, from start: Double = 0, shows: ClosedRange<Double>? = nil, outside: Reach = Reach()) -> Reach {
         func remembers(_ c: Clip) -> Bool {
             c.effects.contains { if $0.enabled, let def = EffectRegistry.shared[$0.type], case .none = def.memory { false } else { $0.enabled } }
         }
         let above = comp.clips.filter { $0.kind == .adjustment && $0.enabled && $0.lane > clip.lane && $0.start < clip.end && $0.end > clip.start && remembers($0) }, isOwn = remembers(clip)
         guard outside != Reach() || isOwn || !above.isEmpty else { return Reach() }
         let shows = shows ?? 0...clip.duration
+        func moments(of c: Clip, at time: Double) -> ClosedRange<Double> { self.moments(of: c, at: time) { min($2, step) } }
         func now(_ t: Double, _ outside: ClosedRange<Double>) -> ClosedRange<Double> {
             let at = clip.start + t, others = above.filter { $0.contains(at) }.map { moments(of: $0, at: at) }, own = isOwn ? moments(of: clip, at: at) : 0...0
             // Who works on the whole composition sees nothing of the clip where that doesn't show. Its own effects see what comes before and after that in its source, too.

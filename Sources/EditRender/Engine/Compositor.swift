@@ -121,8 +121,17 @@ extension FrameContext {
         return canvas
     }
 
-    /// How many seconds before a time the effects of a clip ask for.
-    private func past(of clip: Clip, _ comp: Comp, at time: Double) -> Double { evaluator(comp).past(of: clip, at: time) }
+    /// How many seconds before a time the effects of a clip ask for, when somebody wants to know. One that builds on its own last result needs what lies between that and now.
+    private func past(of clip: Clip, _ comp: Comp, at time: Double) -> Double {
+        let use = engine.media?.expecting ?? .nothing
+        guard use != .nothing else { return 0 }
+        return evaluator(comp).past(of: clip, at: time) { fx, def, all in
+            let now = comp.rate.frame(at: time - clip.start), (key, mark) = own(fx, def, clip, comp)
+            if let last = engine.memory.find(key, near: time - clip.start, { (now - all + 1..<now).contains($0.frame) && $0.mark == mark && !$0.rough }) { return now - last.frame - 1 }
+            // In a film it goes through what was before picture by picture then, as if that was played: nothing has to be kept for it.
+            return use == .single ? all : 1
+        }
+    }
 
     /// Transitions that run at a time, in the order they began.
     private func running(_ comp: Comp, at time: Double) -> [TransitionWindow] {
@@ -352,7 +361,7 @@ extension FrameContext {
             let known = item.width > 0 && item.height > 0 ? layout(Double(item.width), Double(item.height)) : nil
             let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
             let shown = clip.kind == .image ? (now: 0, next: nil, part: 0) : moment(of: clip, item, comp, at: t), at = shown.now, way = slowMotion(of: clip)
-            let viewer = "\(comp.id).\(clip.id)", back = clip.kind == .video ? past + past(of: clip, comp, at: clip.start + t) : 0
+            let viewer = "\(path)\(comp.id).\(clip.id)", back = clip.kind == .video ? past + past(of: clip, comp, at: clip.start + t) : 0
             if back > 0 { engine.media?.expect(item, project: project.id, from: e.pictureTime(clip, at: t - back), to: at, viewer: viewer) }
             func frame(_ at: Double) -> SourceFrame? { engine.media?.frame(item, project: project.id, at: at, viewer: viewer, longSide: wanted) }
             guard var f = frame(at) else {

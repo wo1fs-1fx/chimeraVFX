@@ -77,6 +77,8 @@ public protocol MediaSource: AnyObject, Sendable {
     /// Effects will ask for what a clip showed before, too, back to `from`. Said before the picture at `to` is asked for: what is decoded on the way
     /// there is worth keeping then.
     func expect(_ item: MediaItem, project: ID, from: Double, to: Double, viewer: ID)
+    /// Whether it is of use to say so now, and for what.
+    var expecting: Expecting { get }
     /// The picture of a video if it happens to be decoded already. Doesn't wait, and nobody goes to get it.
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame?
     /// Where a time is between two pictures of a video: when the next one appears, how far on the way to it the time is (0…1), and how many
@@ -85,8 +87,11 @@ public protocol MediaSource: AnyObject, Sendable {
     /// A picture of a video by its number (`SourceFrame.place`). Waits until it is there; nil when there is none.
     func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame?
 }
+/// What somebody asks for who says beforehand what effects need: single pictures, or all of a film one after the other.
+public enum Expecting: Sendable { case nothing, single, film }
 public extension MediaSource {
     func expect(_ item: MediaItem, project: ID, from: Double, to: Double, viewer: ID) {}
+    var expecting: Expecting { .nothing }
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame? { nil }
     func way(_ item: MediaItem, project: ID, at time: Double) -> (next: Double, part: Double, rate: Double)? { nil }
     func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame? { nil }

@@ -140,6 +140,13 @@ extension FrameContext {
         return out
     }
 
+    /// Where a feedback effect's results are kept, and what has to be the same for one of them to be of use.
+    func own(_ effect: Effect, _ def: EffectDef, _ clip: Clip, _ comp: Comp) -> (key: String, mark: Int) {
+        var h = Hasher()
+        h.combine(fingerprint); h.combine(def.version)
+        return ("\(path)\(comp.id)/\(clip.id)/\(effect.id)", h.finalize())
+    }
+
     /// Feedback effects build on their own last frame. When that one isn't at hand (after a jump, or when frames are left out), the
     /// frames in between are made up for first.
     private func feedback(_ effect: Effect, _ def: EffectDef, _ program: EffectProgram, _ values: ParamValues, _ pic: Picture, _ moment: EffectMoment, covers: Bool, mix: Double, warmup: Int,
@@ -147,10 +154,7 @@ extension FrameContext {
         let rate = moment.comp.rate, now = rate.frame(at: moment.t), t = moment.t
         // Right after a cut it goes on from what was before the cut.
         let first = max(-rate.frame(at: effect.ahead), now - warmup)
-        let key = "\(path)\(moment.comp.id)/\(moment.clip.id)/\(effect.id)"
-        var h = Hasher()
-        h.combine(fingerprint); h.combine(def.version)
-        let mark = h.finalize()
+        let (key, mark) = own(effect, def, moment.clip, moment.comp)
         /// The time a frame before this one was drawn for, when frames are drawn at an even pace.
         func time(_ n: Int) -> Double { t + Double(n - now) / rate.value }
         // While playing, a state of nearly the same size (playback changes its resolution) or from between two frames will do.

@@ -148,6 +148,11 @@ class Decoder: @unchecked Sendable {
 
     func ask(_ picture: Int) { if !asked.contains(picture) { asked.append(picture); wake() } }
     func forget(_ a: Int, _ b: Int) { asked.removeAll { $0 == a || $0 == b } }
+    /// Somebody waits for what this sample shows.
+    func isAsked(_ sample: Int) -> Bool { asked.contains { Int(table.samples[$0]) == sample } }
+
+    /// The picture that a sample shows here: when it does so several times, the one it gets to next.
+    func picture(of sample: Int) -> Int { table.picture(of: sample, from: forward ? front - max(span, trail) : front + max(span, trail), backward: !forward) }
 
     /// How many pictures to have ready ahead: a quarter of a second, or a whole one when going backwards, as groups are decoded from
     /// their beginning for that. Less when memory is short.
@@ -181,8 +186,11 @@ class Decoder: @unchecked Sendable {
     /// it needs next to the one that is drawn now, would begin again at the key frame, and all of it would take longer still.
     func isAtWork(_ now: Double) -> Bool { now - used < 1 || store.sparing && takesTurns }
 
-    /// It gets to this picture some time and shows it, for another clip than the one that has decoded it.
-    func awaits(_ picture: Int) -> Bool { takesTurns && (forward ? picture >= front : way != nil && picture <= front) && !isPassed(picture) }
+    /// It gets to what this sample shows some time, for another clip than the one that has decoded it.
+    func awaits(_ sample: Int) -> Bool {
+        let p = picture(of: sample)
+        return takesTurns && (forward ? p >= front : way != nil && p <= front) && !isPassed(p)
+    }
 
     /// It is at work side by side with others.
     var isInStep: Bool { !single && takesTurns }
@@ -246,7 +254,7 @@ class Decoder: @unchecked Sendable {
         if flying.isEmpty { busyFrom = CACurrentMediaTime() }
         flying[s] = origin
         defer { isFresh = false }
-        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && isUnwanted(s, toward: goal))
+        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && s != Int(table.samples[goal]) && isUnwanted(s, toward: goal))
     }
 
     private func isMissing(_ picture: Int) -> Bool { flying[Int(table.samples[picture])] == nil && footage?.isHere(picture) == false }
@@ -262,7 +270,7 @@ class Decoder: @unchecked Sendable {
         for k in 0...reach {
             let p = front + (forward ? k : -k) * stride
             // (In thrift not beyond the end of the clip, unless another one goes on there.)
-            guard p >= 0, p < table.count, !store.sparing || !isBeyond(p) || footage?.isAwaited(p) == true else { break }
+            guard p >= 0, p < table.count, !store.sparing || !isBeyond(p) || footage?.isAwaited(Int(table.samples[p])) == true else { break }
             if isMissing(p) { fuel -= 1; return p }
         }
         return nil
@@ -287,11 +295,11 @@ class Decoder: @unchecked Sendable {
     }
 
     private func isUnwanted(_ s: Int, toward picture: Int) -> Bool {
-        let p = Int(table.pictures[s])
+        // A few before it come along, for a step back.
+        let first = picture - max(span, forward ? (stride > 1 ? 0 : 6) : reach), p = table.picture(of: s, from: first)
         // Any of those on the way can be next while its steps differ. (Nothing comes next after a single picture.)
         if forward, stride > 1, !single, !isSteady { return p < 0 || p < min(front, picture) || footage?.isHere(p) != false }
-        // A few before it come along, for a step back.
-        return p < 0 || p < picture - max(span, forward ? (stride > 1 ? 0 : 6) : reach) || footage?.isHere(p) != false
+        return p < 0 || p < first || footage?.isHere(p) != false
     }
 
     /// Begins later.
@@ -316,9 +324,9 @@ class Decoder: @unchecked Sendable {
         if let frame {
             frameBytes = max(1, frame.bytes)
             troubles = 0
-            // (In thrift only what will be asked for is kept: the rest would push that out.)
-            let p = Int(table.pictures[sample]), isIdle = store.sparing && isPassed(p) && footage?.isAwaited(p) != true
-            footage?.took(sample, frame, self, keep: single ? !job.onTheWay : !isIdle)
+            // What somebody waits for is kept in any case. (In thrift, of the rest only what will be asked for: the others would push that out.)
+            let isIdle = single ? job.onTheWay : store.sparing && isPassed(picture(of: sample)) && footage?.isAwaited(sample) != true
+            footage?.took(sample, frame, self, keep: isAsked(sample) || !isIdle)
         } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
             // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
             footage?.falseStarts.insert(begin)

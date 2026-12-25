@@ -60,6 +60,10 @@ final class Footage: FrameOwner, @unchecked Sendable {
         /// Of a fast one that goes evenly only each second is needed, or third.
         var step: Int { pace == pace.rounded() ? max(1, Int(pace.magnitude)) : 1 }
         func shows(_ picture: Int) -> Bool { rest()?.contains(picture) == true && (picture - at) % step == 0 }
+        /// The picture that a sample shows there next.
+        func picture(of sample: Int, _ table: FrameTable) -> Int { table.picture(of: sample, from: at, backward: pace < 0) }
+        /// It has gone on where it should have ended.
+        func isOver(at picture: Int) -> Bool { (pace < 0 ? last - picture : picture - last) > 2 }
     }
     private var recalls: [ID: Recall] = [:]
     /// The right picture, when another was given instead while scrubbing, and who wants to know when it is there.
@@ -194,6 +198,9 @@ final class Footage: FrameOwner, @unchecked Sendable {
         if let until, case let last = table.picture(at: until.time) {
             recalls[viewer, default: Recall()].way = Way(at: p, last: last, pace: until.frames >= 1 ? Double(last - p) / until.frames.rounded() : Double((last - p).signum()))
             store.needsChanged()
+        } else if recalls[viewer]?.way != nil {
+            recalls[viewer]?.way = nil
+            store.needsChanged()
         }
         // Somebody else who is about to get there will bring it along. (Or ends right there: then this is the second part of a clip that was cut in two.)
         if CACurrentMediaTime() < hopelessUntil || decoders.contains(where: { $0.viewer != viewer && ($0.covers(p) || $0.way?.leads(to: p) == true) }) { return }
@@ -241,7 +248,10 @@ final class Footage: FrameOwner, @unchecked Sendable {
         d.turn = store.turn
         d.way = single ? nil : recalls[viewer]?.way
         d.look(at: picture, now)
-        if d.way != nil { recalls[viewer]?.way?.at = d.front }
+        if let w = d.way {
+            // Then nobody knows where it goes. (What was believed to be of no use would be decoded from the beginning of the group for each picture.)
+            if w.isOver(at: d.front) { d.way = nil; recalls[viewer]?.way = nil; store.needsChanged() } else { recalls[viewer]?.way?.at = d.front }
+        }
         return d.isSafe ? tryHardware(insteadOf: d, picture, now) : d
     }
 
@@ -332,7 +342,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
             }
             frame.isSingle = d.single
             // (What only came by goes as soon as the picture is finished.)
-            frame.turn = d.asked.contains(Int(table.pictures[sample])) ? store.turn : store.turn - 1
+            frame.turn = d.isAsked(sample) ? store.turn : store.turn - 1
             if keep { store.put(id, sample, frame) }
         } else {
             broken.insert(sample)
@@ -389,7 +399,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     func isHere(_ picture: Int) -> Bool { let s = Int(table.samples[picture]); return store[id, s] != nil || broken.contains(s) }
 
     /// Whether the next single picture may show it: often that is only a little later than this one, and effects look back as far.
-    func isRecalled(_ sample: Int) -> Bool { let p = Int(table.pictures[sample]); return looks.values.contains { $0.turn == store.turn && abs(p - $0.first) < $0.far } }
+    func isRecalled(_ sample: Int) -> Bool { looks.values.contains { $0.turn == store.turn && abs(table.picture(of: sample, from: $0.first - $0.far + 1) - $0.first) < $0.far } }
 
     func end(_ d: Decoder) { d.close(); decoders.removeAll { $0 === d }; recalls[d.viewer] = nil }
     /// These clips are over.
@@ -412,8 +422,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
 
     private func shared(_ ways: [Way], _ few: Int) -> Int {
         // (What comes by on the way to the first one of each is of use to others, too.)
-        let from = ways.map { w in isHere(w.at) || ways.contains { $0.leads(to: w.at) } ? w.at : max(0, Int(table.pictures[table.start(for: Int(table.samples[w.at]), except: falseStarts)])) }
-        return Footage.shared(ways, from: from, here: store.all(of: id).keys.map { Int(table.pictures[$0]) }, few: few)
+        let from = ways.map { w in isHere(w.at) || ways.contains { $0.leads(to: w.at) } ? w.at : max(0, table.picture(of: table.start(for: Int(table.samples[w.at]), except: falseStarts), from: w.at, backward: true)) }
+        return Footage.shared(ways, from: from, here: store.all(of: id).keys.flatMap { table.again[$0] ?? [Int(table.pictures[$0])] }, few: few)
     }
 
     /// How many pictures are here at most, now or later, because one clip has brought them and another one still needs them. `few` ahead of each are its own affair.
@@ -424,7 +434,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
         guard let low = ways.map({ min($0.at, $0.last) }).min(), let high = ways.map({ max($0.at, $0.last) }).max() else { return 0 }
         // When each picture is brought, and from when on nobody needs it any more, in frames from now.
         var come = [Double](repeating: .infinity, count: high - low + 1), gone = [Double](repeating: 0, count: high - low + 1)
-        let end = Int(ways.reduce(0) { max($0, $1.frames(to: $1.last)) }.rounded(.up))
+        // (A day at 60 frames a second at most.)
+        let end = Int(min(5_184_000, ways.reduce(0) { max($0, $1.frames(to: $1.last)) }.rounded(.up)))
         for p in here where p >= low && p <= high { come[p - low] = 0 }
         for (w, from) in zip(ways, from) {
             for p in max(low, min(from, w.at))...w.at { come[p - low] = 0 }
@@ -449,13 +460,12 @@ final class Footage: FrameOwner, @unchecked Sendable {
     }
 
     func wait(for sample: Int, now: Double) -> Double {
-        let p = Int(table.pictures[sample])
         // (In thrift, what nobody needs any more goes first, and what is known to be needed stays, also for a clip that is still to come.)
-        let best = decoders.reduce(now - used + (store.sparing ? 600 : 5)) { min($0, $1.asked.contains(p) ? 0 : $1.wait(for: p) + (store.sparing && $1.isAtWork(now) ? 0 : now - $1.used)) }
-        return !store.sparing ? best : coming.reduce(best) { $1.shows(p) ? min($0, $1.frames(to: p) / table.rate) : $0 }
+        let best = decoders.reduce(now - used + (store.sparing ? 600 : 5)) { min($0, $1.isAsked(sample) ? 0 : $1.wait(for: $1.picture(of: sample)) + (store.sparing && $1.isAtWork(now) ? 0 : now - $1.used)) }
+        return !store.sparing ? best : coming.reduce(best) { let p = $1.picture(of: sample, table); return $1.shows(p) ? min($0, $1.frames(to: p) / table.rate) : $0 }
     }
-    /// Somebody will show it.
-    func isAwaited(_ picture: Int) -> Bool { decoders.contains { $0.awaits(picture) } || coming.contains { $0.shows(picture) } }
+    /// Somebody will show what this sample holds.
+    func isAwaited(_ sample: Int) -> Bool { decoders.contains { $0.awaits(sample) } || coming.contains { $0.shows($0.picture(of: sample, table)) } }
     /// Where the clips go that no decoder works for at the moment: their first picture has been brought by another one, or shows there, too.
     private var coming: [Way] { recalls.count <= decoders.count ? [] : recalls.compactMap { v, r in decoders.contains { $0.viewer == v } ? nil : r.way } }
 }
