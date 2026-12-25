@@ -121,6 +121,22 @@ private struct AddToChimera: View {
     private func look() { state = head.state; videos = head.videos }
 }
 
+extension AppModel {
+    /// Chimera runs a copy of the Head that an update of this app leaves as it is, and one from before version 0.2 looks for chimeraVFX. Whoever is there to
+    /// read it hears of it once for each version.
+    func offerHead(_ head: ChimeraHead = ChimeraHead(), after wait: Double = 2) {
+        guard seen, Saved.text("headOffered", "") != About.version else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self, self.seen, Saved.text("headOffered", "") != About.version else { return }
+            Saved.set("headOffered", About.version)
+            guard head.state == .older else { return }
+            self.say("Chimera has an older version of the Head that makes videos with this app.", [.init(title: "Update") { [weak self] in
+                do { try head.add(); self?.say("Chats in Chimera make videos with this version now.") } catch { self?.say(error.localizedDescription, bad: true) }
+            }])
+        }
+    }
+}
+
 enum Connect {
     /// A path as a shell wants it.
     static func quoted(_ s: String) -> String {

@@ -39,13 +39,17 @@ ditto --hfsCompression dist/chimeraEDIT.app "$NEW" && codesign --verify --strict
 rm -rf /Applications/chimeraEDIT.app
 mv "$NEW" /Applications/chimeraEDIT.app
 OLD=/Applications/chimeraVFX.app
-if [ "$(defaults read "$OLD/Contents/Info" CFBundleIdentifier 2>/dev/null)" = engineering.chimera.vfx ]; then rm -rf "$OLD"; echo "removed $OLD, which this replaces"; fi
-
 TOOL=/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit
+if [ "$(defaults read "$OLD/Contents/Info" CFBundleIdentifier 2>/dev/null)" = engineering.chimera.vfx ]; then
+	rm -rf "$OLD"
+	echo "removed $OLD, which this replaces. An agent that was set up with a path in there needs the new one. Claude Code: claude mcp remove chimeravfx; claude mcp add chimeraedit -- $TOOL mcp"
+fi
 mkdir -p "$HOME/.local/bin"
 ln -sf "$TOOL" "$HOME/.local/bin/chimeraedit"
 [ -L "$HOME/.local/bin/chimeravfx" ] && ln -sf "$TOOL" "$HOME/.local/bin/chimeravfx"
 
 [ "${1:-}" = "--quiet" ] || open /Applications/chimeraEDIT.app
 echo "installed /Applications/chimeraEDIT.app and ~/.local/bin/chimeraedit"
+# Chimera runs a copy of its own of the Head, and one from before looks for chimeraVFX.
+case "$("$TOOL" chimera 2>/dev/null || true)" in *"older version"*) echo "The Head in Chimera is an older version. To bring it up to date: chimeraedit chimera add" ;; esac
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "To run chimeraedit by its name, add this line to ~/.zshrc and open a new Terminal window: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;; esac

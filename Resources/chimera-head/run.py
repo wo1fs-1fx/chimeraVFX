@@ -31,7 +31,14 @@ import unicodedata
 
 HOME = os.path.expanduser("~")
 HEAD = os.path.dirname(os.path.abspath(__file__))
-PROJECTS = os.path.join(os.environ.get("CHIMERAEDIT_HOME") or os.path.join(HOME, "Library/Application Support/chimeraEDIT"), "Projects")
+
+
+def setting(name):
+    """What somebody has set for this app in the environment. Until version 0.2 it was called chimeraVFX."""
+    return os.environ.get("CHIMERAEDIT_" + name) or os.environ.get("CHIMERAVFX_" + name)
+
+
+PROJECTS = os.path.join(setting("HOME") or os.path.join(HOME, "Library/Application Support/chimeraEDIT"), "Projects")
 OURS = {"chimeraedit", "chimeravfx"}       # The folders in Movies that finished videos go to, now and until version 0.2 of the app.
 FILE_MB, JOB_MB = 31, 62       # Chimera carries files up to 32 MB, and 64 MB in one answer
 LONGEST = 180.0                # seconds; more than that looks bad in 31 MB
@@ -1081,7 +1088,7 @@ def save_picture(att, cache):
 
 def tool_path():
     """The command inside the app, or the one tests name."""
-    own = os.environ.get("CHIMERAEDIT_TOOL")
+    own = setting("TOOL")
     for p in [own] if own else ["/Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit", os.path.join(HOME, "Applications/chimeraEDIT.app/Contents/Helpers/chimeraedit")]:
         if p and os.path.isfile(p) and os.access(p, os.X_OK):
             return p
@@ -2290,7 +2297,7 @@ def probe():
             missing.append("chimeraEDIT doesn't start")
     app = tool.split("/Contents/")[0] if tool and "/Contents/" in tool else tool and os.path.dirname(tool)
     read = []
-    for p in [app, os.environ.get("CHIMERAEDIT_RESOURCES"), PROJECTS] + media_folders():
+    for p in [app, setting("RESOURCES"), PROJECTS] + media_folders():
         if p and os.path.isdir(p):
             read += [os.path.abspath(p), os.path.realpath(p)]
     return {"have": not missing, "caps": [] if missing else ["video-editing", "image-to-video", "montage", "titles", "picture-effects"], "missing": missing, "sandbox": {"read": list(dict.fromkeys(read))}}

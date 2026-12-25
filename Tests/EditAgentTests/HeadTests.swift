@@ -29,12 +29,14 @@ import Testing
         var said: String { answer["summary"]?.text ?? answer["error"]?.text ?? "" }
     }
 
-    private func start(_ words: [String], input: String, into out: URL, tool: String? = nil) throws -> Process {
+    /// - Parameter old: with settings by the app's old name.
+    private func start(_ words: [String], input: String, into out: URL, tool: String? = nil, old: Bool = false) throws -> Process {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: try #require(Self.python))
         p.arguments = ["-E", "-s", head.folder.appendingPathComponent("run.py").path] + words
         p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory(), "PYTHONDONTWRITEBYTECODE": "1", "CHIMERA_OUT": out.path, "CHIMERA_CACHE": cache.path,
                          "CHIMERAEDIT_TOOL": tool ?? Bundle(for: Bench.self).bundleURL.deletingLastPathComponent().appendingPathComponent("chimeraedit").path, "CHIMERAEDIT_HOME": home.appendingPathComponent("app").path]
+        if old { p.environment = Dictionary(uniqueKeysWithValues: p.environment!.map { ($0.key.replacingOccurrences(of: "CHIMERAEDIT_", with: "CHIMERAVFX_"), $0.value) }) }
         p.currentDirectoryURL = out
         // Files, not pipes: nothing has to be read while it runs.
         for (name, text) in [("in", input), ("said", ""), ("steps", "")] { try text.write(to: out.appendingPathExtension(name), atomically: true, encoding: .utf8) }
@@ -74,8 +76,8 @@ import Testing
     // MARK: Whether it can run
 
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func sayingWhatIsThere() throws {
-        func probe(_ tool: String? = nil) throws -> JSON {
-            let out = try folder(), p = try start(["--probe"], input: "", into: out, tool: tool)
+        func probe(_ tool: String? = nil, old: Bool = false) throws -> JSON {
+            let out = try folder(), p = try start(["--probe"], input: "", into: out, tool: tool, old: old)
             p.waitUntilExit()
             return try JSON.parse(Data(contentsOf: out.appendingPathExtension("said")))
         }
@@ -84,6 +86,7 @@ import Testing
         // Only folders that are there, and nothing of a home folder but them.
         let read = here["sandbox"]?["read"]?.strings ?? []
         #expect(read.contains(home.path + "/Movies") && !read.contains { $0.hasSuffix("nowhere") || $0 == home.path } && Set(read).count == read.count)
+        #expect(try probe(old: true) == here)
         let gone = try probe("/nowhere/chimeraedit")
         #expect(gone["have"]?.bool == false && gone["missing"]?.strings?.joined().contains("Applications") == true)
     }
@@ -336,7 +339,7 @@ struct ChimeraHeadTests {
         var p = Project(id: "cat", name: "Cat", width: 64, height: 64, fps: 30)
         p.media = [MediaItem(id: "m1", name: "cat.png", kind: .image, path: picture.path)]
         try ProjectStore(folder: kept.appendingPathComponent("home/Projects", isDirectory: true)).save(p)
-        #expect(head.state == .older && head.videos.map(\.id) == ["cat"])
+        #expect(head.state == .older && head.videos.map(\.id) == ["cat"] && fm.contents(atPath: head.mediaFolders.path) == Data("/Volumes/Clips".utf8))
         // A copy that can't be made changes nothing.
         try fm.moveItem(at: source, to: source.appendingPathExtension("away"))
         #expect(throws: (any Error).self) { try head.add() }

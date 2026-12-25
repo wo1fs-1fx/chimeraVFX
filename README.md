@@ -173,6 +173,7 @@ Chimera asks you before it does.
 - Until version 0.2 this app was called chimeraVFX. Projects, settings and looks from then come along by themselves when chimeraEDIT is first
   used, and a link stays in the old folder's place. The `chimeravfx` command and settings named `CHIMERAVFX_…` go on working where they were in use.
   Videos that agents have exported stay where they are, in `Movies/chimeraVFX`. New ones go to `Movies/chimeraEDIT`.
+  An agent that was set up with a path in `chimeraVFX.app` needs the new one (see above), and a Head in Chimera an update: Agents → Chimera → Update.
 - Captions from speech use the Mac's own speech recognition. macOS asks for your permission the first time.
 - What sticks to something in a video holds best to things with clear edges. When it loses one (it turned round, left the picture or was covered
   for long), the app says where, and you can go on from there.

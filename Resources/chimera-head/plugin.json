@@ -30,6 +30,6 @@
   "interpreter": "python3",
   "network": "",
   "lend": false,
-  "env": ["CHIMERAEDIT_TOOL", "CHIMERAEDIT_HOME", "CHIMERAEDIT_RESOURCES"],
+  "env": ["CHIMERAEDIT_TOOL", "CHIMERAEDIT_HOME", "CHIMERAEDIT_RESOURCES", "CHIMERAVFX_TOOL", "CHIMERAVFX_HOME", "CHIMERAVFX_RESOURCES"],
   "timeout_s": 1800
 }

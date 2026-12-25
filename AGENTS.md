@@ -7,6 +7,8 @@ edit in it with the `chimeraedit` command, over MCP, or over a local HTTP API. A
 same projects. With the app open, every change shows up there at once, and the person can undo it like one of their
 own; without the app the commands work on the project files. Nothing leaves the Mac. Until version 0.2 it was called
 chimeraVFX: the `chimeravfx` command, `CHIMERAVFX_…` variables and the old folder go on working where they were in use.
+An MCP server that was set up with a path in `chimeraVFX.app` needs the new one (below), and a Head in Chimera an update:
+`chimeraedit chimera add`.
 
 Working on tool calls, here or in another app? `docs/TOOL-CALLS.md` in the repository says what small models really send,
 how it is read here, and how to test that, with a model and without one.

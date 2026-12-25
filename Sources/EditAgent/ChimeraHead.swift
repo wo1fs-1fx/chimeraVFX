@@ -21,7 +21,7 @@ public struct ChimeraHead: Sendable {
     /// Where Chimera finds it.
     public var folder: URL { chimera.appendingPathComponent("plugins/chimeraedit", isDirectory: true) }
     /// The folders it looks in for clips and songs, for the person to change.
-    public var mediaFolders: URL { folder.appendingPathComponent("media-folders.txt") }
+    public var mediaFolders: URL { (ChimeraHead.exists(folder) ? folder : before ?? folder).appendingPathComponent("media-folders.txt") }
 
     public init(chimera: URL = Places.chimera, source: URL = Places.resources.appendingPathComponent("chimera-head", isDirectory: true)) { self.chimera = chimera; self.source = source }
 

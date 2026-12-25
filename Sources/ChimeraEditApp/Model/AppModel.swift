@@ -61,7 +61,13 @@ final class AppModel {
     }
     private(set) var gist = Gist()
     /// Whether anybody can see the window: what is only for the eye waits while nobody can.
-    var seen = true { didSet { if seen != oldValue { player.screen.setVisible(seen); start.posters.visible = seen } } }
+    var seen = true {
+        didSet {
+            guard seen != oldValue else { return }
+            player.screen.setVisible(seen); start.posters.visible = seen
+            if seen { offerHead() }
+        }
+    }
     private func sum() {
         let p = project, c = comp
         let g = Gist(id: p?.id, name: p?.name ?? "", media: p?.media ?? [], path: trail.map { p?.comp($0)?.name ?? $0 }, width: c.width, height: c.height, rate: c.rate, duration: c.duration, magnetic: c.magnetic, isEmpty: c.clips.isEmpty)

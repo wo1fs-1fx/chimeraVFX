@@ -389,6 +389,29 @@ struct ShellTests {
         #expect(m.comp.clips[0].name == "1" && m.toast?.text == "Now at: Added Glow to “Lamp”")
     }
 
+    /// Chimera runs a copy of the Head, which an update of the app leaves as it is: one from before version 0.2 looks for chimeraVFX.
+    @Test func anOlderHeadIsOffered() async throws {
+        let m = try ModelBench.open(), chimera = ModelBench.home.appendingPathComponent("Chimera \(UUID().uuidString)"), old = chimera.appendingPathComponent("plugins/chimeravfx"), head = ChimeraHead(chimera: chimera)
+        Saved.set("headOffered", nil)
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        try #"{"id": "chimeravfx", "name": "chimeraVFX", "version": "1.0.0"}"#.write(to: old.appendingPathComponent("plugin.json"), atomically: true, encoding: .utf8)
+        // Not to a window that nobody sees, and once.
+        m.seen = false
+        m.offerHead(head, after: 0)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.toast == nil && Saved.text("headOffered", "").isEmpty)
+        m.seen = true
+        m.offerHead(head, after: 0)
+        #expect(await ModelBench.until { m.toast?.buttons.first?.title == "Update" })
+        m.toast?.buttons.first?.run()
+        #expect(head.state == .ready && m.toast?.bad == false && m.toast?.buttons.isEmpty == true)
+        m.endToast()
+        try FileManager.default.removeItem(at: head.folder.appendingPathComponent("run.py"))
+        m.offerHead(head, after: 0)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(head.state == .older && m.toast == nil)
+    }
+
     @Test func exportsOfAgentsShowInTheApp() async throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
         let id = try #require(m.project?.id), e = CommandEngine(host: AppHost(m))
