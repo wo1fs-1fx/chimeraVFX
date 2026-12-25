@@ -130,10 +130,11 @@ private func start() {
 /// The tables of looks are kept on the disk: not among those of the person who runs this.
 private let home: Void = {
     guard getenv("CHIMERAEDIT_HOME") == nil else { return }
-    let u = FileManager.default.temporaryDirectory.appendingPathComponent("chimeraedit-look-tests-\(getpid())")
-    setenv("CHIMERAEDIT_HOME", u.path, 1)
-    atexit { try? FileManager.default.removeItem(at: Places.home) }
+    setenv("CHIMERAEDIT_HOME", ours.path, 1)
+    // (By its own name. Whatever home may be then, it isn't for a test to take away.)
+    atexit { try? FileManager.default.removeItem(at: ours) }
 }()
+private let ours = FileManager.default.temporaryDirectory.appendingPathComponent("chimeraedit-look-tests-\(getpid())")
 
 /// A look from lists of tools: (type, settings). One list for each pass.
 private func layered(_ passes: [(tools: [(String, JSON)], more: [String: JSON])], top: [(String, JSON)] = [], strength: Double = 1) -> String {

@@ -27,14 +27,12 @@ struct SavingTests {
 
     /// What was chosen while the app was called chimeraVFX comes along, once, and nothing that was chosen since is written over.
     @Test func settingsFromBeforeTheNewName() throws {
-        let old = "engineering.chimera.edit.test-\(UUID().uuidString)", new = old + ".new"
+        // (In a folder of their own. Among the settings of whoever runs the tests macOS would write empty files, however they are removed.)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chimeraedit-settings-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let old = folder.path + "/old", new = folder.path + "/new"
         let d = try #require(UserDefaults(suiteName: new))
-        defer {
-            for n in [old, new] {
-                d.removePersistentDomain(forName: n)
-                try? FileManager.default.removeItem(at: URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Preferences/\(n).plist"))
-            }
-        }
         d.setPersistentDomain(["lastProject": "untitled", "recentEffects": ["glow", "vhs"], "snapping": false], forName: old)
         d.set(true, forKey: "snapping")
         Saved.carryOver(from: old, to: d, as: new)
